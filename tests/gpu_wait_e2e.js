@@ -20,8 +20,8 @@ function gateway(G) {
     const u = new URL(route.request().url()), p = u.pathname, m = route.request().method();
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
     const seen = () => G.picture === 'making' && !G.late;   // late: the page's status is from before the picture started
-    const status = () => ({ engine: G.engine, ready: !G.slow, profile: G.engine === 'image' ? 'fast' : null, image: 'off', llm: G.engine === 'llm', code: false, code_ready: true,
-      chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: seen() ? 1 : 0, switching: G.slow && G.engine === 'llm' ? { engine: 'llm', profile: null, stage: 'loading', elapsed: 3 } : null, pending: 0, tasks: 0, saved: 0, answering: 0, clip: null, parked: false,
+    const status = () => ({ engine: G.engine, ready: !G.slow, profile: G.engine === 'image' ? (Date.now() < G.oldUntil ? 'before' : 'fast') : null, image: 'off', llm: G.engine === 'llm', code: false, code_ready: true,
+      chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: seen() ? 1 : 0, switching: G.slow && G.engine !== 'llm' ? { engine: G.engine, profile: 'fast', stage: 'loading', elapsed: 3 } : G.slow && G.engine === 'llm' ? { engine: 'llm', profile: null, stage: 'loading', elapsed: 3 } : null, pending: 0, tasks: 0, saved: 0, answering: 0, clip: null, parked: false,
       cost: { today_c: 1, idle_c: 1, w: 80 }, running: seen() ? [{ id: 'other1', kind: 'img_gen', mode: 'image', title: 'a picture from another device' }] : [],
       installed: { music: true, quality: true, edit: true, image: true, video: true, voice: true, fast: true, code: true, chat: true } });
     const file = p === '/' ? 'index.html' : /^\/[\w-]+\.(html|js|css|webmanifest)$/.test(p) ? p.slice(1) : null;
@@ -34,6 +34,7 @@ function gateway(G) {
       if (G.picture === 'making') { if (!b.force) return json({ error: 'media-busy', status: status() }, 409); G.picture = 'lost'; }
       G.engine = b.engine; return json({ ok: true, switching: true }, 202);
     }
+    if (p === '/sdcpp/v1/img_gen') { G.made.push(p); return json({ id: 'mine1', status: 'queued' }, 202); }
     if (p === '/gw/voice/tts' || p === '/gw/music') { G.made.push(p); return json({ id: 'mine1', task: 'mine1', status: 'running' }, 202); }
     if (p.startsWith('/gw/task/')) return json({ status: 'running', kind: 'voice' });
     if (p.startsWith('/sdcpp/v1/jobs/')) return json({ id: 'other1', status: G.picture === 'making' ? 'generating' : 'completed' });
@@ -109,6 +110,13 @@ function gateway(G) {
       const { G, ctx, page } = await open(); await go(page, 'voice'); await page.click('#sleepCancel').catch(() => {}); await page.waitForTimeout(300);
       const said = await page.evaluate(() => document.body.innerText.includes('The other job goes on.')), before = G.asks.length; await page.waitForTimeout(3500);
       check(`${sz}: Cancel drops the new job, the picture goes on`, said && G.asks.length === before && G.picture === 'making' && !G.made.length, { said, before, G }); await ctx.close();
+    }
+    {   // Today's gateway names the picture model of before for up to 3 seconds after another one was loaded: that is no lost turn.
+      const { G, ctx, page } = await open(); G.picture = 'done'; G.engine = 'llm'; await page.waitForTimeout(4500);
+      await page.evaluate(() => { window.said = []; setInterval(() => { const t = document.querySelector('#sleep.on') && document.querySelector('.sleep-card').innerText; if (/Couldn.t|needed the graphics/.test(t || '')) window.said.push(t); }, 100); });
+      G.slow = true; await page.fill('#imgPrompt', 'a lighthouse'); await page.click('#goBtn'); await until(() => G.asks.length); await page.waitForTimeout(4500);
+      G.oldUntil = Date.now() + 2800; G.slow = false; await until(() => G.made.length); const said = await page.evaluate(() => window.said);
+      check(`${sz}: from Chat to another picture model: no false "couldn't load", and it is made`, !said.length && G.made.length === 1, { said, G }); await ctx.close();
     }
     {
       const { G, ctx, page } = await open(); G.late = true; await page.waitForTimeout(3000);

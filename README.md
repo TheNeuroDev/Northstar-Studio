@@ -82,7 +82,7 @@ One small PowerShell gateway serves the page and switches the GPU between engine
  laptop / phone  ──(Tailscale, private)──►  host computer
    browser or                                 gateway.ps1  :1240  (serves the page, switches engines)
    NorthstarLauncher.pyw                       ├─ sd-server   :1234  images / video  (stable-diffusion.cpp)
-                                               ├─ llama-server:8099  chat + code LLM (llama.cpp, or Magnitude)
+                                               ├─ llama-server:8099  chat + code LLM (llama.cpp)
                                                ├─ voice       :8002  Chatterbox-Turbo
                                                ├─ speech      :8003  Talk: Parakeet + Kokoro (CPU)
                                                ├─ music       :8001  ACE-Step 1.5

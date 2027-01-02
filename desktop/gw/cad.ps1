@@ -26,8 +26,8 @@ $CadJobs = "$CadDir\jobs"
 $CadExt = [ordered]@{ step = 'step'; stl = 'stl'; '3mf' = '3mf'; glb = 'glb'; py = 'py'; mesh = 'mesh.json' }
 
 # A job left running by the last gateway (restart or crash) has no task to report to: end it, then clear old work.
-foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*cad_run.py*' -or $_.CommandLine -like '*cad_worker.py*' })) {
-    & taskkill.exe /PID $p.ProcessId /T /F 2>$null | Out-Null; Log "cad: ended a job left over from before the restart (pid $($p.ProcessId))"
+foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$Root\*cad_run.py*" -or $_.CommandLine -like "*$Root\*cad_worker.py*" })) {
+    End-Tree $p.ProcessId; Log "cad: ended a job left over from before the restart (pid $($p.ProcessId))"
 }
 foreach ($d in @(Get-ChildItem -LiteralPath $CadJobs -Directory -ErrorAction SilentlyContinue)) {
     try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop } catch {}
@@ -146,7 +146,7 @@ function Tick-CadStatus($t, [string]$save, [string]$stopped) {
     # cad_run.py stops itself within a second of a cancel; this is the backstop if it hangs.
     if ($t.cancelAt -and ((Get-Date) - $t.cancelAt).TotalSeconds -gt 8 -and -not $t.proc.HasExited) {
         Log "$($t.kind) $($t.id): did not stop on its own, ending it"
-        & taskkill.exe /PID $t.proc.Id /T /F 2>$null | Out-Null
+        End-Tree $t.proc.Id
     }
     if ($t.proc.HasExited) {
         Start-Sleep -Milliseconds 300   # let the last status write land

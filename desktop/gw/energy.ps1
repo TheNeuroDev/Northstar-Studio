@@ -164,7 +164,7 @@ function Energy-Keys($s) {
     }
     # 2. gateway tasks: upscale, voice, music
     foreach ($t in @($Tasks.Values)) {
-        if ($t.status -ne 'running' -or $t.kind -eq 'import') { continue }
+        if ($t.status -ne 'running' -or $t.kind -in 'import', 'model') { continue }
         $kind = switch ($t.kind) { 'upscale' { 'image' } 'voice' { 'voice' } 'music' { 'music' } 'clip' { 'video' } default { 'other' } }
         $label = if ($t.kind -eq 'voice') { [string]$t.text } elseif ($t.kind -eq 'upscale' -and $t.source) { [string]$t.source['prompt'] } elseif ($t.prompt) { [string]$t.prompt } else { '' }
         [void](Energy-Item "task:$($t.id)" @{ kind = $kind; sub = $(if ($t.kind -eq 'upscale') { 'upscale' } else { $t.kind }); label = $label })

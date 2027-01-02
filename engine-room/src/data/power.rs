@@ -96,7 +96,7 @@ impl Data {
     }
 
     /// Takes in what the old list has beyond what was put into it from here. It is looked at before it is first written, and again when the old
-    /// gateway changed it. Err: it can't be read. Then nothing changed, and it is not written either.
+    /// gateway changed it. A list that the old gateway had to begin anew takes nothing away. Err: it can't be read. Then nothing changed, and it is not written either.
     pub fn take_ledger(&self, p: &Path) -> Res<bool> {
         let Some(b) = there(p, |p| std::fs::read(p))? else { return Ok(false) };
         let (l, hash) = (rows_of(&ledger(&b)?), crate::sha256_hex(&b));
@@ -112,7 +112,7 @@ impl Data {
             t.execute(if there { "UPDATE power_old SET given = want" } else { "UPDATE power_old SET want = given" }, [])?;
         }
         for ((name, kind), (sum, body)) in &l {
-            t.prepare_cached("INSERT INTO power_old(owner, name, kind, old, body) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(owner, name, kind) DO UPDATE SET old = max(0, ?4 - given), body = CASE WHEN ?5 = 'null' THEN body ELSE ?5 END")?.execute((ME, name, kind, sum, json::write(body)))?;
+            t.prepare_cached("INSERT INTO power_old(owner, name, kind, old, body) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(owner, name, kind) DO UPDATE SET old = max(old, ?4 - given), body = CASE WHEN ?5 = 'null' THEN body ELSE ?5 END")?.execute((ME, name, kind, sum, json::write(body)))?;
         }
         old::saw(&t, NAME, &hash)?;
         t.commit()?;
@@ -129,7 +129,7 @@ impl Data {
             INSERT OR IGNORE INTO power_old(owner, name, kind, body) SELECT owner, item, '', json_object('kind', kind, 'sub', max(sub), 'start', min(first), 'end', max(last), 'status', 'done') FROM power WHERE item <> '' GROUP BY owner, item;
             UPDATE power_old SET want = coalesce((SELECT sum(wh) FROM power w WHERE w.owner = power_old.owner AND w.day = power_old.name AND w.kind = power_old.kind), 0) WHERE kind <> '';
             UPDATE power_old SET want = coalesce((SELECT sum(wh) FROM power w WHERE w.owner = power_old.owner AND w.item = power_old.name), given) WHERE kind = '';
-            UPDATE power_old SET body = json_set(body, '$.end', max(coalesce(json_extract(body, '$.end'), 0), (SELECT max(last) FROM power w WHERE w.item = power_old.name))) WHERE kind = '' AND want <> given;")?;
+            UPDATE power_old SET body = json_set(body, '$.end', max(coalesce(json_extract(body, '$.end'), 0), (SELECT max(last) FROM power w WHERE w.owner = power_old.owner AND w.item = power_old.name))) WHERE kind = '' AND want <> given;")?;
         if !t.query_row("SELECT EXISTS(SELECT 1 FROM power_old WHERE want <> given)", [], |r| r.get::<_, bool>(0))? { return Ok(()); }
         let text = json::write(&made(&t)?);
         let hash = crate::sha256_hex(text.as_bytes());

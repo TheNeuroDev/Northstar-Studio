@@ -1,6 +1,6 @@
 //! Chat's answers. The engine room reads them from the model and keeps every line, so an answer goes on when the phone locks or the
 //! page closes, and the page picks it up where it was. Also the plain way to a language model, for the page and other programs.
-use super::{Engines, Need, Talking, keeper::UseSay, run::At};
+use super::{Engines, Need, Talking, keeper::{By, FREED, UseSay}, run::At};
 use crate::{data::json, files, log};
 use axum::{body::{Body, Bytes}, http::{HeaderName, HeaderValue, Method, Request, Response, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
@@ -11,11 +11,17 @@ use tokio_util::sync::CancellationToken;
 
 const CUT: &str = "The model stopped before finishing. Press Regenerate to try again.";
 pub const RESTARTED: &str = "Northstar was restarted while this was being written. Press Regenerate to try again.";
+/// Run now, "load it now" or the power button took the model away.
+const NEEDED: &str = "This was cut off: the graphics card was needed for something else. Press Regenerate to try again.";
 const PING: Duration = Duration::from_secs(8);
 /// How often what is new is written down.
 const FLUSH: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 /// How long an answer waits for its model: other work goes first.
 const WAIT: Duration = Duration::from_secs(3600);
+/// How often it says that it still waits, when nothing happens. A wish ends without that (keeper.rs).
+const RENEW: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 20 });
+/// How long somebody may leave what a model wrote unread before the answer is let go.
+const UNREAD: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 120 });
 /// How long an ended answer stays at hand. After that it is read from the store.
 const KEEP: Duration = Duration::from_secs(600);
 
@@ -44,9 +50,12 @@ fn sse(rx: mpsc::Receiver<Bytes>) -> Response<Body> { files::answer(StatusCode::
 /// POST /gw/llm/start?id=<id>, with the page's question.
 pub async fn start(e: &Arc<Engines>, id: String, chat: Option<String>, body: Body, most: usize) -> Response<Body> {
     if !good_id(&id) { return files::problem(400, "bad stream id"); }
-    let b = match Limited::new(body, most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "That request is too big.") };
+    let b = match Limited::new(body, most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "The request is too large.") };
     if b.is_empty() { return files::problem(400, "empty request"); }
     let chat = chat.filter(|c| crate::data::chats::good_id(c)).unwrap_or_default();
+    let ok = || files::answer(StatusCode::ACCEPTED, &[(header::CONTENT_TYPE, "application/json; charset=utf-8")], r#"{"ok":true}"#);
+    // The same question again, because its first "ok" was lost on the way: it is being answered.
+    if e.answers.get(&id).is_some_and(|a| a.chat == chat) { return ok(); }
     let (d, i, c) = (e.data.clone(), id.clone(), chat.clone());
     match tokio::task::spawn_blocking(move || d.answer_begins(&i, &c)).await { Ok(Ok(true)) => {} Ok(Ok(false)) => return files::problem(400, "bad stream id"), Ok(Err(f)) => log::line(&format!("an answer can't be kept: {f}")), Err(_) => {} } // the answer is still written, only not kept
     let a = Arc::new(Answer { chat, lines: Mutex::default(), state: watch::channel((0, false)).0, stop: CancellationToken::new(), ended: Mutex::new(None), readers: Mutex::default() });
@@ -58,12 +67,12 @@ pub async fn start(e: &Arc<Engines>, id: String, chat: Option<String>, body: Bod
     }
     let e = e.clone();
     tokio::spawn(async move { write(&e, &id, &a, b).await; });
-    files::answer(StatusCode::ACCEPTED, &[(header::CONTENT_TYPE, "application/json; charset=utf-8")], r#"{"ok":true}"#)
+    ok()
 }
 async fn write(e: &Arc<Engines>, id: &str, a: &Arc<Answer>, ask: Bytes) {
     let keep = tokio::spawn(keeps(e.clone(), id.to_string(), a.clone()));
-    let end = match model(e, &a.stop).await {
-        Ok(at) => { let _t = e.talking(&if a.chat.is_empty() { "chat".into() } else { format!("chat:{}", a.chat) }, a.stop.clone()); tokio::select! { r = pump(&at, a, ask) => r, () = a.stop.cancelled() => Ok(()) } }
+    let end = match model(e, id, &a.stop).await {
+        Ok(at) => { let t = e.talking(&if a.chat.is_empty() { "chat".into() } else { format!("chat:{}", a.chat) }, CancellationToken::new()); tokio::select! { r = pump(&at, a, ask) => r, () = a.stop.cancelled() => Ok(()), () = t.stop.cancelled() => Err(NEEDED.into()) } }
         Err(t) => Err(t),
     };
     a.add(match end { Err(t) if !a.stop.is_cancelled() => trouble(&t), _ => "data: [DONE]".into() });
@@ -72,16 +81,26 @@ async fn write(e: &Arc<Engines>, id: &str, a: &Arc<Answer>, ask: Bytes) {
     let _ = keep.await;
 }
 /// The Chat model, loaded for this if need be: the page may be closed by now.
-async fn model(e: &Arc<Engines>, stop: &CancellationToken) -> Result<At, String> {
-    let end = Instant::now() + WAIT;
+async fn model(e: &Arc<Engines>, id: &str, stop: &CancellationToken) -> Result<At, String> {
+    let by = format!("answer:{id}");
+    let r = tokio::select! { r = turn(e, &by) => r, () = stop.cancelled() => Err("Stopped.".into()), () = tokio::time::sleep(WAIT) => Err("The model had no turn within an hour. Press Regenerate to try again.".into()) };
+    if r.is_err() { e.send(super::Msg::Unwish(by)); }
+    r
+}
+async fn turn(e: &Arc<Engines>, by: &str) -> Result<At, String> {
     let mut seen = e.watch();
+    // It asks once, again when something changed that can concern it, and now and then so that its wish goes on.
+    let what = |s: &super::Seen| (s.stage, s.loaded.clone(), s.working.is_some(), s.stopped, s.trouble.as_ref().map(|t| t.at));
+    let mut again = false;
     loop {
-        let s = seen.borrow_and_update().clone();
-        if s.stage == super::Stage::Ready && s.loaded.as_ref().is_some_and(Need::talks) && s.working.is_none() && let Some(at) = s.at.get("llm") { return Ok(at.clone()); }
-        match e.want(Need::Chat, false, None).await { UseSay::No(t) => return Err(t), UseSay::Ready | UseSay::Coming | UseSay::Busy => {} }
-        if e.now().trouble.as_ref().is_some_and(|t| t.need == Some(Need::Chat)) && e.now().stage == super::Stage::Off { return Err(e.now().trouble.as_ref().map(|t| t.why.clone()).unwrap_or_default()); }
-        if Instant::now() > end { return Err("The model had no turn within an hour. Press Regenerate to try again.".into()); }
-        tokio::select! { _ = seen.changed() => {} () = tokio::time::sleep(Duration::from_secs(5)) => {} () = stop.cancelled() => return Err("Stopped.".into()) }
+        let was = what(&seen.borrow_and_update());
+        match e.want(Need::Chat, false, By::person(by).again(again)).await {
+            UseSay::Ready => if let Some(at) = model_now(e) { return Ok(at); },
+            UseSay::No(t) => return Err(if t == FREED { format!("{t} Press Regenerate to try again.") } else { t }),
+            UseSay::Coming | UseSay::Busy => {}
+        }
+        again = true;
+        let _ = tokio::time::timeout(RENEW, seen.wait_for(|s| what(s) != was)).await;
     }
 }
 /// The lines from the model as they come. Ok: it finished.
@@ -173,12 +192,18 @@ pub async fn relay(at: &At, req: Request<Body>, path: &str, talks: Option<Talkin
         loop {
             // The one who asked hung up: letting go of the answer here tells the engine to stop.
             let f = tokio::select! { f = b.frame() => f, () = tx.closed() => return, () = stop.cancelled() => return };
-            match f { Some(Ok(f)) => if let Ok(d) = f.into_data() && tx.send(d).await.is_err() { return; }, _ => return }
+            // One who doesn't read on (a laptop that sleeps, a program that hangs) must not hold the graphics card.
+            match f { Some(Ok(f)) => if let Ok(d) = f.into_data() { let sent = tokio::select! { r = tokio::time::timeout(UNREAD, tx.send(d)) => matches!(r, Ok(Ok(()))), () = stop.cancelled() => false }; if !sent { return; } }, _ => return }
         }
     });
     let mut out = files::answer(code, &[(header::CACHE_CONTROL, "no-store"), (HeaderName::from_static("x-accel-buffering"), "no"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], Body::from_stream(Pipe(rx)));
     out.headers_mut().insert(header::CONTENT_TYPE, kind.unwrap_or(HeaderValue::from_static("application/json")));
     out
+}
+/// What was asked, whole, before it counts as a question: one that is sent slowly, or never to its end, holds nothing up.
+pub async fn whole(req: Request<Body>, most: usize) -> Result<Request<Body>, Response<Body>> {
+    let (p, body) = req.into_parts();
+    match Limited::new(body, most).collect().await { Ok(b) => Ok(Request::from_parts(p, Body::from(b.to_bytes()))), Err(_) => Err(files::problem(413, "The request is too large, or it broke off.")) }
 }
 /// The language model that is loaded now, for a request that doesn't wait for one.
 pub fn model_now(e: &Engines) -> Option<At> { let s = e.now(); (s.stage == super::Stage::Ready).then(|| s.at.get("llm").cloned()).flatten() }

@@ -16,8 +16,8 @@ Put-StandIns $Root $StandIn
 function JsonBody($obj) { return (New-Object System.Net.Http.StringContent($Json.Serialize($obj), $Utf8, 'application/json')) }
 function Log($t) { "  log: $t" | Out-Host }
 $Quick = New-Object System.Net.Http.HttpClient; $Quick.Timeout = [TimeSpan]::FromSeconds(2)
-$Tasks = @{}; $EnergySync = @{ on = $true }; $SpeechStart = @{ error = $null }; $Code = 'http://127.0.0.1:1'
-function Get-LlmCfg($r) { $r }; function Get-LlmSig($c) { "sig-$c" }; function Ping($u) { 0 }; function Get-OwnProcess($n) { @() }
+$Tasks = @{}; $EnergySync = @{ on = $true }; $SpeechStart = @{ error = $null }; $ReadyCache = @{}; $Code = 'http://127.0.0.1:1'
+function Get-LlmCfg($r) { $r }; function Get-LlmSig($c) { "sig-$c" }; function Ping($u) { 0 }; function Code-Of($t) { if ($t.Status -eq 'RanToCompletion') { [int]$t.Result.StatusCode } else { 0 } }; function Get-OwnProcess($n) { @() }
 function AgentJob-Fail($j, $m) { $j.stage = 'returning'; $j.error = $m }; function AgentJob-Done($j, $rels) { $j.files = $rels; $j.stage = 'returning' }
 $script:bad = 0
 function T($n, $c, $got = '') { if ($c) { "  ok   $n" } else { "  FAIL $n   $got"; $script:bad++ } }
@@ -41,6 +41,9 @@ try {
     T 'as long as it works' (@((Inside-State)['holds']) -contains 'clip')
     $Tasks.Clear(); $HoldsAt.next = [DateTime]::MinValue; Tick-Holds; Start-Sleep -Milliseconds 300; $InsideCache.at = [DateTime]::MinValue
     T 'and no longer' (@((Inside-State)['holds']).Count -eq 0)
+    $Tasks['d'] = @{ kind = 'model'; status = 'running' }; $HoldsAt.next = [DateTime]::MinValue; Tick-Holds
+    T 'the computer stays awake for a download' (Until { "$(powercfg /requests)" -match 'northstar' } 5) "$(powercfg /requests)"
+    $Tasks.Clear(); $HoldsAt.next = [DateTime]::MinValue; Tick-Holds; T 'and may sleep after it' (Until { "$(powercfg /requests)" -notmatch 'northstar' } 5)
     $r = $Quick.PostAsync("$Llm/v1/chat/completions", (JsonBody @{ stream = $false })).Result; T 'Voice Control reaches the model' ([int]$r.StatusCode -eq 200) ([int]$r.StatusCode)
     Start-Speech; T 'the speech server starts beside it' (Until { (Speech-State) -eq 'ready' }) (Speech-State); T 'and is ready' (Engine-Ready 'speech')
     foreach ($j in @{ mode = 'image'; image = @{ body = @{ prompt = 'x'; width = 64; height = 48; batch_count = 2; sample_params = @{ sample_steps = 4 } }; meta = @{ mode = 'create'; model = 'FAST' } }; profile = 'fast' }, @{ mode = 'voice'; prompt = 'hi'; opts = @{} }, @{ mode = 'music'; prompt = 'calm'; opts = @{} }) {
@@ -52,6 +55,37 @@ try {
     Start-Switch 'image' 'gone'; [void](Until { Tick-Switch; $script:Switch.next = [DateTime]::MinValue; $script:Switch.stage -in 'done', 'error' } 8); T 'a model that is not there is an error with a reason' ($script:Switch.stage -eq 'error' -and $script:Switch.error) $script:Switch.stage
     $w = [Net.WebRequest]::Create("$EngineRoom/state".Replace($EngineRoom.Split('/')[3], '0' * 64)); $code = try { $w.GetResponse().Dispose(); 200 } catch { [int]$_.Exception.InnerException.Response.StatusCode }
     T 'nobody else gets in without the word' ($code -in 401, 403, 404) $code
+    $HoldsAt.next = [DateTime]::MinValue; Tick-Holds; T 'and gives it back' (Until { $InsideCache.at = [DateTime]::MinValue; @((Inside-State)['holds']).Count -eq 0 })
+    # The agent's picture asked for twice, because no answer came the first time: one job.
+    $j = @{ mode = 'image'; image = @{ body = @{ prompt = 'only one of these'; width = 64; height = 48; batch_count = 1; sample_params = @{ sample_steps = 4 } }; meta = @{ mode = 'create' } }; profile = 'fast'; job = $null; stage = 'running'; nextPoll = [DateTime]::MinValue; files = @() }
+    AgentJob-Inside $j; $first = $j.job; $j.job = $null; $j.nextPoll = [DateTime]::MinValue; AgentJob-Inside $j
+    T 'an ask without an answer is not a second job' ($first -and $j.job -eq $first) "$first $($j.job)"
+    [void](Until { AgentJob-Inside $j; $j.nextPoll = [DateTime]::MinValue; $j.stage -ne 'running' } 40); T 'and is made' (@($j.files).Count -eq 1) $j.error
+    # Code's model after it. A model that can't load is tried once, and the agent hears why.
+    $starts = { @(Get-Content "$Root\llama.cpp\stand-in.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'starts' }).Count }
+    Set-StandIns $Root @{ refuse = 'CUDA error: out of memory' }; $n = & $starts
+    Start-Switch 'code' $null; [void](Until { Tick-Switch; $script:Switch.stage -in 'done', 'error' }); T 'a model that can''t load is an error with its reason' ($script:Switch.stage -eq 'error' -and $script:Switch.error -match 'memory') "$($script:Switch.stage) $($script:Switch.error)"
+    1..8 | ForEach-Object { Tick-Switch; Start-Sleep -Milliseconds 250 }; T 'after one try' ((& $starts) - $n -eq 1) ((& $starts) - $n)
+    # The agent's job is stopped while Code's model waits to come back: nobody asks for it any more. (A load that has begun goes on: nothing is lost by it.)
+    Set-StandIns $Root @{ load_ms = 60000 }; $wish = { $InsideCache.at = [DateTime]::MinValue; $w = (Inside-State)['wish']; if ($w) { [string]$w['engine'] } else { '' } }
+    Start-Switch 'code' $null; Tick-Switch; $was = & $wish; Stop-Switch
+    T 'what nobody waits for any more is not asked for' ($was -eq 'code' -and (Until { (& $wish) -eq '' } 5)) "$was, then $(& $wish)"
+    # The power button while Code's model loads: it stays off, however often the gateway looks.
+    Set-StandIns $Root @{ load_ms = 60000 }; Start-Switch 'code' $null; Tick-Switch; [void](Until { $InsideCache.at = [DateTime]::MinValue; (Inside-State)['stage'] -eq 'loading' })
+    [void](Inside-Ask 'POST' '/free' @{ force = $true }); $n = & $starts; [void](Until { Tick-Switch; $script:Switch.stage -in 'done', 'error' } 10); $InsideCache.at = [DateTime]::MinValue
+    T 'a card that was freed stays free' ($script:Switch.stage -eq 'error' -and (Inside-State)['stage'] -eq 'off' -and (& $starts) -eq $n) "$($script:Switch.stage) $((Inside-State)['stage'])"
+    # A picture that Code's agent asked for just before: it waits for a press too, here and in the line.
+    $fn = [Management.Automation.Language.Parser]::ParseFile("$repo\desktop\gw\agentjob.ps1", [ref]$null, [ref]$null).Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Tick-AgentJob' }, $true)
+    . ([scriptblock]::Create($fn.Extent.Text)); function Status { @{ busy = 0; answering = 0 } }; function AgentJob-Stage($j, $s) { $j.stage = $s }
+    $AgentJobs = @(@{ stage = 'waiting'; idle = $true; nextPoll = [DateTime]::MinValue; wait = '' }); Tick-AgentJob
+    T 'the agent''s job waits as well' ($AgentJobs[0].stage -eq 'waiting' -and $AgentJobs[0].wait -match 'freed on purpose') "$($AgentJobs[0].stage) $($AgentJobs[0].wait)"
+    $j.job = $null; $j.ask_id = $null; $j.stage = 'running'; $j.nextPoll = [DateTime]::MinValue; AgentJob-Inside $j; Start-Sleep -Milliseconds 1500; $InsideCache.at = [DateTime]::MinValue
+    T 'and starts nothing in the line' ($j.job -and (Inside-State)['stopped'] -and (Inside-State)['stage'] -eq 'off' -and (& $starts) -eq $n) "$($j.job) $((Inside-State)['stage']) $((Inside-State)['stopped'])"
+    Set-StandIns $Root @{ load_ms = 200 }
+    # OpenCode takes the call and says nothing: looking at it again must not hold up the gateway.
+    $deaf = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $deaf.Start(); $Code = "http://127.0.0.1:$($deaf.LocalEndpoint.Port)"; $ReadyCache.Clear(); [void](Engine-Ready 'ws')
+    $t = [Diagnostics.Stopwatch]::StartNew(); 1..6 | ForEach-Object { [void](Engine-Ready 'ws'); Start-Sleep -Milliseconds 500 }; $deaf.Stop(); $Code = 'http://127.0.0.1:1'
+    T 'a workspace that hangs holds nothing up' ($t.Elapsed.TotalMilliseconds -lt 4000) "$([int]$t.Elapsed.TotalMilliseconds) ms"
     # A crash: no engine is left behind.
     Start-Switch 'llm' $null; [void](Until { Tick-Switch; $script:Switch.stage -in 'done', 'error' })
     $mine = { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Root) }) }

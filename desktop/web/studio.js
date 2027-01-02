@@ -231,9 +231,8 @@ function syncGo() {
   else if (S.pending && sameNeed(S.pending.need, need)) { label = 'Loading model…'; disabled = true; }
   else if (isReady(need) || (lineOn() && IN_LINE.includes(mode))) {
     if (lineOn() ? S.jobs.size + S.tasks.size : need.engine === 'image' && S.jobs.size) label = 'Add to queue';
-    sub = fmtEst(estimate(mode));
   } else sub = '+ load model';
-  go.disabled = disabled; $('#goWhy').hidden = !sub.startsWith('≈');
+  go.disabled = disabled;
   $('#goLabel').textContent = label; $('#goSub').textContent = sub;
   heroEyebrow();
 }
@@ -661,8 +660,8 @@ function renderClipFile() {
   box.append(btns);
 }
 function fmtLeft(u) {
-  const rate = u.loaded / Math.max(1, Date.now() - u.t0) * 1000, s = (u.size - u.loaded) / Math.max(1, rate);
-  return s < 60 ? 'under a minute left' : s < 3600 ? `about ${Math.round(s / 60)} min left` : `about ${(s / 3600).toFixed(1)} h left`;
+  const rate = u.loaded / Math.max(1, Date.now() - u.t0) * 1000;
+  return howLong((u.size - u.loaded) / Math.max(1, rate)) + ' left';
 }
 function runUpscale(it) {
   if (Math.max(it.width, it.height) * 4 > 8192) { toast('This image is too large to upscale 4× (the limit is 8192 px).', 'info', 4000); return; }
@@ -691,7 +690,7 @@ function addTask(id, kind, label, title, source) {
 function activeWork() { return (S.activeId && (S.jobs.get(S.activeId) || S.tasks.get(S.activeId))) || null; }
 function pickActive() {
   let pick = null;
-  for (const j of S.jobs.values()) { if (j.status === 'generating') { pick = j; break; } if (!pick) pick = j; }
+  for (const j of S.jobs.values()) { if (j.status === 'generating') { pick = j; break; } if (!pick || (lineOn() && (j.queue || 0) < (pick.queue || 0))) pick = j; }
   const task = [...S.tasks.values()].sort((a, b) => (a.queue || 0) - (b.queue || 0))[0];
   if (task && (!pick || (lineOn() && pick.status !== 'generating' && (task.queue || 0) < (pick.queue || 0)))) pick = task;
   S.activeId = pick ? pick.id : null;
@@ -705,7 +704,7 @@ async function pump() {
           const d = await api.job(j.id);
           j.errors = 0;
           if (d.status === 'generating' && j.status !== 'generating') j.startedAt = Date.now();
-          j.status = d.status; j.state = d.state; j.progress = d.progress; j.queue = d.queue_position || 0;
+          j.status = d.status; j.state = d.state; j.progress = d.progress; j.left = d.left; j.queue = d.queue_position || 0;
           if (d.preview && d.preview.b64_json) j.preview = 'data:image/png;base64,' + d.preview.b64_json;
           if (d.status === 'completed') { S.jobs.delete(j.id); await onJobDone(j, d); }
           else if (d.status === 'failed' || d.status === 'cancelled') {
@@ -723,7 +722,7 @@ async function pump() {
         try {
           const d = await api.task(t.id);
           t.errors = 0; t.queue = d.queue_position || 0;
-          if (t.stage === 'waiting' && d.stage !== 'waiting') t.startedAt = Date.now();
+          if (['waiting', 'loading'].includes(t.stage) && !['waiting', 'loading'].includes(d.stage)) t.startedAt = Date.now();   // the time in line is not the time it took
           t.stage = d.stage || t.stage; t.progress = d.progress || ''; t.pct = d.pct;
           if (t.kind === 'clip' && d.title && !/^https?:/.test(d.title)) t.title = d.title;
           if (d.status === 'done') { S.tasks.delete(t.id); await onTaskDone(t, d.entry, d); }
@@ -777,5 +776,5 @@ async function onTaskDone(t, entry, d) {
   if (it) { showEntry(it, { animate: true }); flashTiles([it.id]); }
   if (t.kind === 'cad') cadAfterDone(it);   // the next prompt changes this part
   const what = { voice: 'Voice clip', music: 'Song', upscale: 'Upscaled image', cad: '3D model' }[t.kind] || 'Result';
-  toast(`${what} saved to your computer · ${fmtMs(Date.now() - t.t0)}`, 'ok', 2800);
+  toast(`${what} saved to your computer · ${fmtMs(Date.now() - (t.startedAt || t.t0))}`, 'ok', 2800);
 }

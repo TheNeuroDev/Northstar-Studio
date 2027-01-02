@@ -1,15 +1,16 @@
 //! The page's own addresses for everything that needs the graphics card, answered here once the engines are in Rust. The page of
 //! today asks them as before. What is new for it: an ask is written down and waits its turn, so nothing says "not ready" any more.
-use super::{Engines, Need, Stage, answers, inside, keeper::{FreeSay, UseSay}, new_id, power, spec::{self, Models}};
+use super::{Engines, Need, Stage, answers, inside, keeper::{By, FreeSay, UseSay}, new_id, parts, power, spec::{self, Models}};
 use crate::{Door, data::{Fault, jobs::{self, Job, State}, json, now}, files, log};
-use axum::{body::{Body, Bytes}, http::{HeaderMap, Method, Request, Response, StatusCode, header}};
+use axum::{body::{Body, Bytes}, http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
 use serde_json::{Map, Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 pub fn say(code: u16, v: &Value) -> Response<Body> { files::answer(StatusCode::from_u16(code).unwrap_or(StatusCode::OK), &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], json::write(v)) }
-fn no(f: &Fault) -> Response<Body> { log::line(&format!("the waiting list: {f}")); files::problem(500, if crate::data::disk_is_full(f) { "Your computer's disk is full, so this could not be put in line." } else { "Northstar could not save or read this. The log (front-door.log) says more." }) }
+fn not_kept(f: &Fault) -> &'static str { log::line(&format!("the waiting list: {f}")); if crate::data::disk_is_full(f) { "Your computer's disk is full, so this could not be put in line." } else { "Northstar could not save or read this. The log (front-door.log) says more." } }
+fn no(f: &Fault) -> Response<Body> { files::problem(500, not_kept(f)) }
 
 /// The engines, when this address is one that they answer.
 pub fn mine(door: &Door, path: &str) -> Option<Arc<Engines>> {
@@ -18,7 +19,7 @@ pub fn mine(door: &Door, path: &str) -> Option<Arc<Engines>> {
     let exact = ["/gw/use", "/gw/unload", "/gw/status", "/gw/upscale", "/gw/voice/tts", "/gw/music", "/api/v1/connections"];
     door.engines.clone().filter(|_| exact.contains(&path.as_str()) || ["/sdcpp", "/v1", "/sdapi", "/llm", "/gw/llm", "/gw/task", "/gw/energy", "/api/v1/jobs", "/api/v1/engines"].iter().any(|p| under(p)))
 }
-pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, req: Request<Body>) -> Response<Body> {
+pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, who: &crate::Caller, req: Request<Body>) -> Response<Body> {
     let most = door.settings.body_most();
     let (path, query) = (req.uri().path().to_string(), req.uri().query().unwrap_or_default().to_string());
     let low = path.to_ascii_lowercase();
@@ -31,26 +32,27 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, req: Request<Body>) -> Res
         (true, "/gw/llm/start") => return answers::start(&e, arg("id"), chat, req.into_body(), most).await,
         (false, p) if p.starts_with("/gw/llm/stream/") => return answers::read(&e, &last("/gw/llm/stream/"), arg("from").parse().unwrap_or(0), &arg("c")).await,
         (_, p) if p.starts_with("/llm/") => {
+            let req = match answers::whole(req, most).await { Ok(r) => r, Err(no) => return no };
             let Some(at) = answers::model_now(&e) else { return files::problem(503, "The chat model is not running.") };
             let talks = post.then(|| e.talking(&chat.map_or("chat".into(), |c| format!("chat:{c}")), CancellationToken::new()));
             let to = req.uri().path_and_query().and_then(|q| q.as_str().get(4..)).unwrap_or("/").to_string();
-            return answers::relay(&at, req.map(|b| Body::new(Limited::new(b, most))), &to, talks).await;
+            return answers::relay(&at, req, &to, talks).await;
         }
         (false, "/gw/energy" | "/gw/energy/details" | "/api/v1/connections") => return power::serve(&e, &low, arg("range"), None).await,
-        (false, "/api/v1/engines") => return say(200, &inside::state(&e)),
+        (false, "/api/v1/engines") => { let mut s = inside::state(&e); if let (Some(o), Some(i)) = (s.as_object_mut(), &door.inside) { o.insert("model".into(), i.model().into()); } return say(200, &s); }
         (false, "/api/v1/jobs") => return list(&e).await,
         (false, p) if p.starts_with("/sdcpp/v1/jobs/") => return picture_job(&e, &last("/sdcpp/v1/jobs/")).await,
-        (false, p) if p.starts_with("/gw/task/") => return match find(&e, &last("/gw/task/")).await { Ok(Some(j)) => task(&e, &j).await, Ok(None) => door.pass(req, &crate::Caller::Owner).await, Err(f) => no(&f) },
+        (false, p) if p.starts_with("/gw/task/") => return match find(&e, &last("/gw/task/")).await { Ok(Some(j)) => task(&e, &j).await, Ok(None) => door.pass(req, who).await, Err(f) => no(&f) },
         (true, p) if p.starts_with("/sdcpp/v1/jobs/") && p.ends_with("/cancel") => return stop(&e, last("/sdcpp/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/')).await,
         (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/stop") => return stop(&e, last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/')).await,
-        (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/now") => return match e.job_now(last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/').to_string()).await { Ok(true) => say(200, &json!({ "ok": true })), Ok(false) => files::problem(404, "That one isn't waiting any more."), Err(f) => no(&f) },
+        (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/now") => return match e.job_now(last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/').to_string()).await { Ok(true) => say(200, &json!({ "ok": true })), Ok(false) => files::problem(404, "This job is no longer waiting."), Err(f) => no(&f) },
         (true, "/api/v1/jobs/go-on") => { e.send(super::Msg::Look); return say(200, &json!({ "ok": true })); }
         (true, "/gw/use" | "/gw/unload" | "/gw/upscale" | "/gw/voice/tts" | "/gw/music" | "/gw/llm/stop" | "/gw/task/cancel" | "/gw/energy/rate" | "/sdcpp/v1/img_gen" | "/sdcpp/v1/vid_gen") => {}
         _ => return files::problem(404, "not found"),
     }
     let (p, body) = req.into_parts();
-    let b = match Limited::new(body, most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "That request is too big.") };
-    let Some(Value::Object(a)) = (if b.is_empty() { Some(json!({})) } else { json::read(&b).map(|v| v.0) }) else { return files::problem(400, "That request can't be read.") };
+    let b = match Limited::new(body, most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "The request is too large.") };
+    let Some(Value::Object(a)) = (if b.is_empty() { Some(json!({})) } else { json::read(&b).map(|v| v.0) }) else { return files::problem(400, "The request can't be read.") };
     match low.as_str() {
         "/gw/use" => use_it(door, &e, &a).await,
         "/gw/unload" => match e.free(json::yes(a.get("force")), None).await {
@@ -63,11 +65,11 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, req: Request<Body>) -> Res
         "/gw/task/cancel" => {
             let id = json::text(a.get("task")).to_string();
             if jobs::good_id(&id) { return stop(&e, &id).await; }
-            door.pass(Request::from_parts(p, Body::from(b)), &crate::Caller::Owner).await
+            door.pass(Request::from_parts(p, Body::from(b)), who).await
         }
         _ => {
             let kind = match low.as_str() { "/sdcpp/v1/img_gen" => "img_gen", "/sdcpp/v1/vid_gen" => "vid_gen", "/gw/upscale" => "upscale", "/gw/voice/tts" => "voice", _ => "music" };
-            let meta = p.headers.get("x-northstar-meta").and_then(|v| v.to_str().ok()).and_then(|t| json::read(t.as_bytes())).and_then(|v| if let Value::Object(o) = v.0 { Some(o) } else { None }).unwrap_or_default();
+            let Some(meta) = about(p.headers.get("x-northstar-meta")) else { return files::problem(400, "The model that this is for can't be read.") };
             match add(&e, kind, named(&p.headers), a, &meta, false).await {
                 Ok(j) if kind.ends_with("_gen") => say(202, &json!({ "id": j.id, "status": "queued" })),
                 Ok(j) => say(202, &json!({ "task": j.id })),
@@ -75,6 +77,13 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, req: Request<Body>) -> Res
             }
         }
     }
+}
+/// Which model, mode and picture the ask is for. None: it can't be read, and then no other model may take its place.
+fn about(h: Option<&HeaderValue>) -> Option<Map<String, Value>> {
+    let Some(h) = h else { return Some(Map::new()) };
+    // A model's name can have any letter in it, and a browser sends those of Latin as one byte each.
+    let v = json::read(h.as_bytes()).filter(|v| !v.1).or_else(|| json::read(h.as_bytes().iter().map(|c| char::from(*c)).collect::<String>().as_bytes()))?;
+    if let Value::Object(o) = v.0 { Some(o) } else { None }
 }
 /// The name that the page gave its ask: sent twice (a phone that lost the answer), it is still one job.
 fn named(h: &HeaderMap) -> Option<String> { h.get("x-northstar-ask").and_then(|v| v.to_str().ok()).filter(|i| jobs::good_id(i)).map(str::to_string) }
@@ -108,7 +117,7 @@ pub async fn add(e: &Arc<Engines>, kind: &'static str, id: Option<String>, a: Ma
         }
         "voice" => {
             let t = text("text");
-            if t.trim().is_empty() { return Err(bad("There is nothing to say.")); }
+            if t.trim().is_empty() { return Err(bad("There is no text to speak.")); }
             (Need::Voice, json!({ "text": t, "voice": text("voice"), "temperature": a.get("temperature") }), t)
         }
         _ => {
@@ -120,18 +129,26 @@ pub async fn add(e: &Arc<Engines>, kind: &'static str, id: Option<String>, a: Ma
         }
     };
     // What can't be made is said now, not after an hour in the line.
-    spec::of(&e.root, &e.card, &need).map_err(|t| (409, t))?;
+    // One whose engine is still being installed waits for that in the line. The Code agent sits and waits for its answer, so it is told instead.
+    if agent || !parts::coming(&e.root, &need) { spec::of(&e.root, &e.card, &need).map_err(|t| (409, t))?; }
     more.insert("title".into(), short(title).into());
     if agent { more.insert("agent".into(), true.into()); }
-    e.add(id.unwrap_or_else(new_id), kind, need, more, ask).await.map_err(|f| { log::line(&format!("the waiting list: {f}")); (500, "Northstar could not put this in line. The log (front-door.log) says more.".into()) })
+    e.add(id.unwrap_or_else(new_id), kind, need, more, ask).await.map_err(|f| (500, not_kept(&f).into()))
 }
 
 async fn use_it(door: &Arc<Door>, e: &Arc<Engines>, a: &Map<String, Value>) -> Response<Body> {
     let (engine, profile) = (json::text(a.get("engine")), json::text(a.get("profile")));
+    // One wish for each page. What it says again while it waits is no new press, and it can take it back.
+    let page: String = json::text(a.get("page")).chars().filter(char::is_ascii_alphanumeric).take(40).collect();
+    let who = if page.is_empty() { page } else { format!("page:{page}") };
+    if json::yes(a.get("cancel")) { e.send(super::Msg::Unwish(who)); return say(200, &json!({ "ok": true })); }
     let Some(need) = Need::of(engine, profile) else { return files::problem(400, "unknown engine") };
     if let Need::Image(p) = &need && !p.is_empty() && !Models::read(&e.root).is_ok_and(|m| m.known(p)) { return files::problem(400, "unknown profile"); }
-    log::line(&format!("the graphics card is asked for: {engine} {profile}{}", if json::yes(a.get("force")) { ", now" } else { "" }));
-    match e.want(need, json::yes(a.get("force")), None).await {
+    if !json::yes(a.get("again")) { log::line(&format!("the graphics card is asked for: {engine} {profile}{}", if json::yes(a.get("force")) { ", now" } else { "" })); }
+    // Before anything is stopped for it: the page keeps the wish and asks again, or hears why it can't work.
+    if let Some((code, v)) = parts::say(&e.root, &need) { return say(code, &v); }
+    if need.talks() && !spec::chat_is_added(&e.root, &e.card) { return files::problem(503, &parts::not_added("llm")); }
+    match e.want(need, json::yes(a.get("force")), By::person(who).again(json::yes(a.get("again")))).await {
         UseSay::Ready => say(200, &json!({ "ok": true, "ready": true })),
         UseSay::Coming => say(202, &json!({ "ok": true, "switching": true })),
         UseSay::Busy => say(409, &json!({ "error": "media-busy", "status": status(door, e).await })),
@@ -157,11 +174,11 @@ fn word(j: &Job) -> &'static str { match j.state { State::Done => "done", State:
 fn ahead(e: &Engines, j: &Job) -> usize { let s = e.now(); s.line.iter().take_while(|o| o.id != j.id).count() }
 fn progress(e: &Engines, j: &Job) -> Map<String, Value> { if e.now().working.as_ref().is_some_and(|w| w.0 == j.id) { e.progress.lock().map(|p| p.clone()).unwrap_or_default() } else { Map::new() } }
 
-/// As sd-server says it, which is what the page reads.
+/// As sd-server says it, which is what the page reads. `left`: seconds for the remaining steps, measured on this job, or null.
 async fn picture_job(e: &Engines, id: &str) -> Response<Body> {
     let j = match find(e, id).await { Ok(Some(j)) => j, Ok(None) => return files::problem(404, "unknown task"), Err(f) => return no(&f) };
     let mut p = progress(e, &j);
-    let mut o = json!({ "id": j.id, "status": match j.state { State::Waiting | State::Loading => "queued", State::Running | State::Saving => "generating", State::Done => "completed", State::Failed => "failed", State::Stopped => "cancelled" }, "state": j.state.word(), "queue_position": ahead(e, &j), "progress": p.remove("progress"), "preview": p.remove("preview") });
+    let mut o = json!({ "id": j.id, "status": match j.state { State::Waiting | State::Loading => "queued", State::Running | State::Saving => "generating", State::Done => "completed", State::Failed => "failed", State::Stopped => "cancelled" }, "state": j.state.word(), "queue_position": ahead(e, &j), "progress": p.remove("progress"), "preview": p.remove("preview"), "left": p.remove("left") });
     if j.state == State::Failed && let Some(o) = o.as_object_mut() { o.insert("error".into(), json!({ "message": j.text("why") })); }
     say(200, &o)
 }
@@ -225,4 +242,19 @@ pub async fn status(door: &Arc<Door>, e: &Arc<Engines>) -> Value {
     if let Value::Object(set) = set { o.extend(set); }
     if let Some(n) = saved { o.insert("saved".into(), n.into()); }
     Value::Object(o)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    #[test]
+    fn a_models_name_may_have_any_letter() {
+        let name = |b: &[u8]| about(Some(&HeaderValue::from_bytes(b).unwrap())).map(|m| json::text(m.get("model")).to_string());
+        assert_eq!(name(b"{\"model\":\"Fine \xb7 v1\"}").as_deref(), Some("Fine \u{b7} v1"), "as a browser sends it");
+        assert_eq!(name("{\"model\":\"Mod\u{e8}le \u{2728}\"}".as_bytes()).as_deref(), Some("Mod\u{e8}le \u{2728}"));
+        assert_eq!(name(br#"{"model":"Fine \u00b7 v1"}"#).as_deref(), Some("Fine \u{b7} v1"), "as the page sends it now");
+        assert_eq!((name(b"{\"model\":"), name(b"[1]")), (None, None), "never another model without a word");
+        assert_eq!(about(None), Some(Map::new()), "a page from before");
+    }
 }

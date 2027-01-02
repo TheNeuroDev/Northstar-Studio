@@ -57,13 +57,6 @@ Copy `desktop\config\chat-model.example.json` to `C:\Northstar\Engine\config\cha
 - If Chat and Code have identical settings they share one llama-server, so switching is instant.
 - **Without these files the code falls back to a placeholder path that won't exist on your machine, and the LLM will fail to start.** Create them before first use.
 
-### Chat / Code engine: llama.cpp or Magnitude
-llama.cpp is the default. [Magnitude](https://magnitude.dev) is an optional second engine: often faster to answer on big mixture-of-experts models (it streams experts from RAM and the SSD and tunes the model for your GPU), but slower to load. Choose in the page: **Manage > Chat & Code engine**, which also lists the pros and cons. It applies the next time Chat or Code loads its model (the page offers **Reload now**); the gateway needs no restart.
-- Install Magnitude yourself (its own installer, or its CLI) and get a model in it. Magnitude runs models from its own list, named by a **Magnitude model ID** (`magnitude models list` on the host computer, or its Models page): `hf:owner/repo/file.gguf` or `local:...`. A GGUF you already have can be added with `magnitude models folders add <folder>`. **Manage > Chat & Code models** shows Magnitude's models once you tap Magnitude: **Use for Chat** or **Use for Code** picks the model and the engine together, so there is no ID to paste. Vision files are not used by Magnitude.
-- Northstar starts `magnitude serve` when neither it nor the Magnitude app is running, and `tools\magnitude-bridge.ps1` on llama-server's port (8099), so Chat, Code and Clip need no other change. The first load of a model can take minutes (Magnitude tunes it); later loads about 40 s.
-- Magnitude tunes models on the GPU while it waits. With **Quit Magnitude when Studio needs the GPU** on (the default), Northstar quits it completely before any other engine starts, including a Magnitude app you opened yourself. Off: only its model is unloaded. If you registered `magnitude serve` as a service that restarts itself, it will come back: turn that off, or the switch.
-- Saved in `C:\Northstar\Engine\config\northstar.json`: `"llmEngine": "llama" | "magnitude"` and a `"magnitude"` block (`chat`, `code`, `exe`, `port`, `quitForGpu`, `loadTimeoutSec`); see `desktop\llm-config.ps1`.
-
 ### Image / video
 Video takes the most GPU memory of anything in Northstar, and how much depends on the model and clip size you pick. stable-diffusion.cpp's [video guide](https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/wan.md) notes that even ~12 GB cards need `--vae-tiling` for some video models.
 
@@ -73,7 +66,7 @@ Put the files under `C:\Northstar\Engine\image-models\` in sd-server's layout: `
 
 These two slots are the part of Northstar that is **code-defined, not config-defined.** `desktop\audio\voice_server.py` is a small server around one voice engine, and the music engine is installed by `desktop\tools\setup-audio.ps1` and driven by the music task in `desktop\gateway.ps1`. The names the page shows can be changed under `ui.engines` in `models.json`, but the engine itself needs a code change. `install-ffmpeg.ps1` is needed for MP3 output.
 
-**Swapping weights inside the same engine** (a different checkpoint of the engine already installed) needs no Northstar change: setup's *Your Studio* step lists the engine's own models, searched live (`desktop\gw\picker-audio.json`). For Music, ACE-Step 1.5's models from its Hugging Face organization, each with the biggest song planner (its language model) that fits the GPU; the pick downloads them into `audio\ace-step\checkpoints` and sets `ACESTEP_CONFIG_PATH` and `ACESTEP_LM_MODEL_PATH` in `audio\ace-step\.env` (also saved in `config\music.json`). For Voice, Chatterbox Turbo, the original Chatterbox or Chatterbox Multilingual (with its language); the pick downloads into `audio\voice\models` and writes `config\voice.json`, which `voice_server.py` reads. Either takes effect the next time that engine starts. A newer checkpoint of ACE-Step 1.5 appears by itself; a new Chatterbox model needs a line in `picker-audio.json` and its class in `voice_server.py`. `prefetch-music-models.ps1` is an optional by-hand download of one fixed set.
+**Swapping weights inside the same engine** (a different checkpoint of the engine already installed) needs no Northstar change: setup's *Your Studio* step lists the engine's own models, searched live (`desktop\gw\picker-audio.json`). For Music, ACE-Step 1.5's models from its Hugging Face organization, each with the biggest song planner (its language model) that fits the GPU; the pick downloads them into `audio\ace-step\checkpoints` and sets `ACESTEP_CONFIG_PATH` and `ACESTEP_LM_MODEL_PATH` in `audio\ace-step\.env` (also saved in `config\music.json`). For Voice, Chatterbox Turbo, the original Chatterbox or Chatterbox Multilingual (with its language); the pick downloads into `audio\voice\models` and writes `config\voice.json`, which `voice_server.py` reads. Either takes effect the next time that engine starts. A newer checkpoint of ACE-Step 1.5 appears by itself; a new Chatterbox model needs a line in `picker-audio.json` and its class in `voice_server.py`.
 
 **Swapping the engine itself.** Research current options first (section 2; do not default to one). Then the cleanest route is to leave the gateway and page alone and make the new engine **speak the same small HTTP contract** the old one does, on the same loopback port. Then change only the install and start steps. The gateway handles tasks, progress, saving and the gallery.
 
@@ -117,11 +110,11 @@ Music is more tightly tied to its engine than voice is (lyric writing, tempo and
 | `C:\Northstar\Engine\image-models\diffusion_models\`, `text_encoders\`, `vae\`, `upscale_models\` | Image and video components |
 | `C:\Northstar\Engine\audio\...` | Voice and music engines and weights (created by `setup-audio.ps1`) |
 
-A finished download gets a `<file>.done` marker so reruns skip it.
+A finished download gets a `<file>.done` marker so reruns skip it. A file that you copy in yourself needs none.
 
 ## 5. Download scripts
 
-`desktop\tools\download-gguf.ps1 -Repo owner/Some-Model-GGUF -Files ...` downloads the GGUF files you chose into the models folder: resumable, retries slow connections, and writes a `.done` marker per finished file. The welcome screen and Manage's model picker use the same kind of download. `prefetch-music-models.ps1` fetches the files the music engine (ACE-Step 1.5) needs; it is part of the voice and music install, not a model choice.
+`desktop\tools\download-gguf.ps1 -Repo owner/Some-Model-GGUF -Files ...` downloads the GGUF files you chose into the models folder: resumable, retries slow connections, and writes a `.done` marker per finished file. The welcome screen and Manage's model picker use the same kind of download.
 
 ## 6. Hugging Face tokens
 

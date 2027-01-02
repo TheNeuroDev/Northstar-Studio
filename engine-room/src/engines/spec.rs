@@ -1,6 +1,6 @@
 //! How each engine is started: its program, what it is told, and how to see that it is ready. The settings are today's files in
 //! config\. A file that can't be read is said, never taken for an empty one.
-use super::{Need, card::{Card, Vendor}};
+use super::{Need, card::{Card, Vendor}, parts::{self, NotIn}};
 use crate::{data::{json, read_file}, platform};
 use serde_json::{Map, Value};
 use std::{path::{Path, PathBuf}, time::Duration};
@@ -58,6 +58,14 @@ impl Model {
     /// Everything that needs another start of llama-server when it differs.
     pub fn same(&self) -> String { format!("{}|{}|{}|{}|{}|{}|{}", self.server.display(), self.gguf.display(), self.mmproj.as_deref().map(shown).unwrap_or_default(), self.ctx, self.cpu_moe, self.kv, self.extra) }
 }
+fn server(root: &Path, card: &Card, given: String) -> PathBuf { match given { s if s.is_empty() || Path::new(&s) == root.join("llama.cpp").join(exe("llama-server")) => root.join(format!("llama.cpp{}", card.vendor.folder())).join(exe("llama-server")), s => root.join(s) } }
+/// The build that the page adds. Another card's lies in a folder of its own, and then the message names that.
+fn usual(card: &Card) -> bool { card.vendor.folder().is_empty() }
+/// Chat's own program, there or not: Code, Talk and Clip use it too. Someone's own (`server` in the settings) is another matter.
+pub fn chat_is_added(root: &Path, card: &Card) -> bool {
+    let given = settings(root, "chat-model.json").ok().flatten().map(|o| json::text(o.get("server")).trim().to_string()).unwrap_or_default();
+    !usual(card) || server(root, card, given).is_file()
+}
 pub fn model(root: &Path, card: &Card, role: &str) -> Told<Model> {
     let has = |o: &Map<String, Value>| !json::text(o.get("gguf")).trim().is_empty();
     let own = settings(root, &format!("{role}-model.json"))?;
@@ -67,11 +75,12 @@ pub fn model(root: &Path, card: &Card, role: &str) -> Told<Model> {
     if !has(&o) { return Err("No model is picked yet. Choose one in Manage.".into()); }
     let gguf = root.join(text("gguf"));
     let or = |k: &str, usual: String| { let t = text(k); if t.is_empty() { usual } else { t } };
-    let server = match text("server") { s if s.is_empty() || Path::new(&s) == root.join("llama.cpp").join(exe("llama-server")) => root.join(format!("llama.cpp{}", card.vendor.folder())).join(exe("llama-server")), s => root.join(s) };
+    let server = server(root, card, text("server"));
     Ok(Model { name: or("name", gguf.file_stem().unwrap_or_default().to_string_lossy().into_owned()), mmproj: Some(text("mmproj")).filter(|m| !m.is_empty()).map(|m| root.join(m)), gguf, ctx: whole("ctx", 32768), cpu_moe: whole("cpu_moe", 0), kv: or("kv_type", "q8_0".into()), extra: text("extra_args"), server })
 }
 /// Is there anything in the way before minutes go into loading? The reason, in a sentence.
-fn model_files(m: &Model) -> Told<()> {
+fn model_files(root: &Path, card: &Card, m: &Model) -> Told<()> {
+    if usual(card) && m.server == server(root, card, String::new()) && !m.server.exists() { return Err(parts::not_added("llm")); }
     missing("The program that runs Chat and Code is missing", &m.server)?;
     missing("The model's file is missing", &m.gguf)?;
     let file = m.gguf.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -82,7 +91,7 @@ fn model_files(m: &Model) -> Told<()> {
     m.mmproj.as_deref().map_or(Ok(()), |p| missing("The model's file for pictures is missing", p))
 }
 fn llm(root: &Path, card: &Card, m: &Model, names: &str) -> Told<Spec> {
-    model_files(m)?;
+    model_files(root, card, m)?;
     let mut a: Vec<String> = vec!["-m".into(), shown(&m.gguf), "-a".into(), names.into()];
     // -1: llama.cpp decides itself what fits on the card.
     if card.vendor == Vendor::None { a.extend(["--device".into(), "none".into()]); } else if m.cpu_moe >= 0 { a.extend(["-ngl".into(), "99".into(), "--n-cpu-moe".into(), m.cpu_moe.to_string()]); }
@@ -122,16 +131,24 @@ impl Models {
         Ok(serde_json::json!({ "recipe": p.get("recipe"), "models": p.get("models") }))
     }
 }
-/// The upscale model that Upscale uses: the one picked in setup, else the first that is there.
+/// The upscale model that Upscale uses, without its ending: the one picked (models.json names it that way), else the first that is there. Only a
+/// file that has arrived whole counts, as in gw\picker.ps1 Upscaler-File.
 pub fn upscaler(root: &Path, m: &Models) -> Told<Option<String>> {
     let dir = root.join("image-models").join("upscale_models");
-    let all: Vec<String> = crate::data::list(&dir).map_err(|e| e.0)?.into_iter().filter(|p| p.extension().is_some_and(|e| ["pth", "safetensors", "gguf"].iter().any(|k| e.eq_ignore_ascii_case(k)))).filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
+    let all: Vec<String> = crate::data::list(&dir).map_err(|e| e.0)?.into_iter().filter(|p| p.extension().is_some_and(|e| ["pth", "safetensors"].iter().any(|k| e.eq_ignore_ascii_case(k)))).filter(|p| { let mut d = p.clone().into_os_string(); d.push(".done"); Path::new(&d).is_file() }).filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).collect();
     let want = m.upscaler();
-    Ok(all.iter().find(|f| **f == want).or(all.first()).and_then(|f| Some(f.rsplit_once('.')?.0.to_string())))
+    Ok(all.iter().find(|f| f.eq_ignore_ascii_case(&want)).or(all.first()).cloned())
+}
+/// An upscale that waited: its upscaler can have been renamed or deleted meanwhile. Then it is made with the one that Upscale uses now.
+pub fn upscaler_now(root: &Path, asked: &str) -> Told<String> {
+    let dir = root.join("image-models").join("upscale_models");
+    if ["pth", "safetensors"].iter().any(|e| dir.join(format!("{asked}.{e}")).is_file()) { return Ok(asked.into()); }
+    Models::read(root).and_then(|m| upscaler(root, &m))?.ok_or_else(|| "No upscaler yet. Pick one in Manage.".into())
 }
 fn image(root: &Path, card: &Card, m: &Models, profile: &str) -> Told<Spec> {
     let dir = root.join("image-models");
     let exe = root.join(format!("sd{}", card.vendor.folder())).join(exe("sd-server"));
+    if usual(card) && !exe.exists() { return Err(parts::not_added("image")); }
     missing("The image engine is missing", &exe)?;
     let mut a = vec!["--model-dir".to_string(), shown(&dir), "--hires-upscalers-dir".into(), shown(&dir.join("upscale_models"))];
     let pre = m.preload();
@@ -147,7 +164,7 @@ fn image(root: &Path, card: &Card, m: &Models, profile: &str) -> Told<Spec> {
 fn python(root: &Path, name: &'static str, title: &'static str, script: &str, folder: &str, log: &str) -> Told<Spec> {
     let folder = root.join("audio").join(folder);
     let exe = folder.join(".venv").join(platform::PYTHON);
-    if !exe.is_file() { return Err(format!("{title} is not installed yet (tools\\setup-audio.ps1).")); }
+    if !exe.is_file() { return Err(parts::not_added("voice")); }
     let env = [("NORTHSTAR_ENGINE_PORT", PORT), ("NORTHSTAR_SPEECH_PORT", PORT), ("NORTHSTAR_ENGINE_KEY", KEY)].map(|(k, v)| (k.to_string(), v.to_string())).to_vec();
     Ok(Spec { name, title, exe, args: vec!["-u".into(), shown(&root.join("audio").join(script))], env, folder, log: root.join("logs").join(log), ready: "/health", loose: false, within: Duration::from_secs(600), same: name.into(), model: String::new() })
 }
@@ -159,19 +176,35 @@ fn voice(root: &Path) -> Told<Spec> {
     Ok(s)
 }
 /// Talk's hearing and its stand-in voice, on the processor. It is no engine of the card, so it runs beside any of them.
-pub fn speech(root: &Path) -> Told<Spec> { python(root, "speech", "Talk's speech server", "speech_server.py", "speech", "speech-server.log") }
+pub fn speech(root: &Path) -> Told<Spec> { all_in(root, &["voice"])?; python(root, "speech", "Talk's speech server", "speech_server.py", "speech", "speech-server.log") }
+/// Its own Python, which is signed. Not acestep-api.exe: uv made that file on this computer, and Windows' Smart App Control blocks such a file.
 fn music(root: &Path) -> Told<Spec> {
     let folder = root.join("audio").join("ace-step");
-    let uv = root.join("tools").join("uv").join(exe("uv"));
-    if !folder.join(".venv").is_dir() || !uv.is_file() { return Err("The music engine is not installed yet (tools\\setup-audio.ps1).".into()); }
-    let tools = root.join("tools");
-    let env = vec![("ACESTEP_API_KEY".into(), KEY.into()), ("UV_PYTHON_INSTALL_DIR".into(), shown(&tools.join("python"))), ("UV_CACHE_DIR".into(), shown(&tools.join("uv-cache"))), ("UV_OFFLINE".into(), "1".into())];
+    let exe = folder.join(".venv").join(platform::PYTHON);
+    if !exe.is_file() { return Err(parts::not_added("music")); }
+    let env = vec![("ACESTEP_API_KEY".into(), KEY.into())];
     let cfg = settings(root, "music.json")?.unwrap_or_default();
-    Ok(Spec { name: "music", title: "The music engine", exe: uv, args: ["run", "--no-sync", "acestep-api", "--host", "127.0.0.1", "--port", PORT].map(String::from).to_vec(), env, folder, log: root.join("logs").join("music-server.log"), ready: "/health", loose: true, within: Duration::from_secs(900), same: format!("music|{}", json::write(&Value::Object(cfg))), model: "ACE-Step 1.5".into() })
+    Ok(Spec { name: "music", title: "The music engine", exe, args: ["-u", "-c", "from acestep.api_server import main; main()", "--host", "127.0.0.1", "--port", PORT].map(String::from).to_vec(), env, folder, log: root.join("logs").join("music-server.log"), ready: "/health", loose: true, within: Duration::from_secs(900), same: format!("music|{}", json::write(&Value::Object(cfg))), model: "ACE-Step 1.5".into() })
 }
 
+/// What ACE-Step keeps for itself: a copy of every song, and its words. Studio has its own, in the sealed store, so nobody reads them, and they would
+/// outlive a song that is deleted. The songs go once one is saved, all of it when the engine has ended (it holds the words open until then).
+/// The same as llm-config.ps1's Clear-MusicLeftovers, which the gateway runs at its start: it puts aside once what older versions left, and until
+/// it has said so, nothing here is deleted.
+pub fn music_leaves(root: &Path, ended: bool) {
+    if !root.join("logs").join("music-put-aside.txt").is_file() { return; }
+    let own = root.join("audio").join("ace-step").join(".cache").join("acestep");
+    for d in if ended { ["tmp", "local_redis"].as_slice() } else { ["tmp/api_audio"].as_slice() } {
+        if let Err(e) = std::fs::remove_dir_all(own.join(d)) && e.kind() != std::io::ErrorKind::NotFound { crate::log::line(&format!("the music engine's own files stay for now ({d}: {e})")); }
+        if !ended { let _ = std::fs::create_dir_all(own.join(d)); } // it goes on writing there
+    }
+}
+
+/// A part that is still being installed can have its folder already.
+fn all_in(root: &Path, keys: &[&'static str]) -> Told<()> { match parts::missing(root, keys) { Some(NotIn::Coming(k)) => Err(parts::soon(k)), Some(NotIn::Failed(t)) => Err(t), None => Ok(()) } }
 /// The programs that this needs, in the order they start.
 pub fn of(root: &Path, card: &Card, need: &Need) -> Told<Vec<Spec>> {
+    all_in(root, parts::of(need))?;
     let mut l = match need {
         Need::Chat | Need::Code | Need::Freefall => {
             let role = match need { Need::Chat => "chat", Need::Code => "code", _ => "freefall" };

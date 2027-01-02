@@ -23,7 +23,7 @@ async fn old(State(o): State<Old>, r: Request) -> Response<Body> {
     let wait = *o.slow.lock().unwrap();
     tokio::time::sleep(wait).await;
     if path != "/gw/status" { o.heard.lock().unwrap().push(format!("{path} {} {by}", String::from_utf8_lossy(&b))); }
-    let v = if path == "/gw/status" { json!({ "engine": "off", "ready": false, "ws": true, "busy": 1, "installed": { "image": true }, "running": [{ "id": "clip_1", "kind": "clip", "title": "a clip" }], "chat_model": "Made up" }) } else { json!({ "old": path }) };
+    let v = if path == "/gw/status" { json!({ "engine": "off", "ready": false, "ws": true, "busy": 1, "installed": { "image": true }, "install": { "parts": [{ "key": "cad", "state": "running", "done": 5, "total": 9 }], "ready": 2 }, "running": [{ "id": "clip_1", "kind": "clip", "title": "a clip" }], "chat_model": "Made up" }) } else { json!({ "old": path }) };
     Response::builder().header("content-type", "application/json").body(Body::from(v.to_string())).unwrap()
 }
 struct Room { r: Root, to: PathBuf, door: Child, port: u16, old: Old, old_port: u16 }
@@ -141,9 +141,9 @@ async fn what_cant_be_made_is_said_at_once() {
     assert_eq!(no("/gw/use", &[], json!({ "engine": "image", "profile": "gone" })).await, "unknown profile");
     assert_eq!(no("/gw/use", &[], json!({ "engine": "toaster" })).await, "unknown engine");
     assert_eq!(no("/gw/upscale", &[], json!({ "id": "nothing" })).await, "image not found");
-    assert_eq!(no("/gw/voice/tts", &[], json!({ "text": "  " })).await, "There is nothing to say.");
+    assert_eq!(no("/gw/voice/tts", &[], json!({ "text": "  " })).await, "There is no text to speak.");
     std::fs::remove_dir_all(m.r.0.join("audio/ace-step/.venv")).unwrap();
-    assert!(no("/gw/music", &[], json!({ "prompt": "x" })).await.contains("not installed"));
+    assert!(no("/gw/music", &[], json!({ "prompt": "x" })).await.contains("Music isn't added yet"));
     std::fs::remove_file(m.r.0.join("image-models/fine.gguf")).unwrap();
     assert!(no("/sdcpp/v1/img_gen", &[("x-northstar-meta", r#"{"profile":"fine"}"#)], picture("x")).await.contains("missing"));
     for (method, path) in [("GET", "/sdcpp/v1/models"), ("POST", "/sdcpp/v1/models/load"), ("GET", "/v1/models"), ("GET", "/sdapi/v1/options"), ("POST", "/gw/inside/notify"), ("POST", "/GW/Inside/let-go"), ("GET", "/sdcpp/v1/jobs/j_12345678"), ("GET", "/gw/llm/stream/s_123456789")] { assert_eq!(m.ask(method, path, &[], Value::Null).await.0, 404, "{path}"); }
@@ -152,12 +152,26 @@ async fn what_cant_be_made_is_said_at_once() {
     assert!(m.old.heard.lock().unwrap().is_empty());
 }
 #[tokio::test(flavor = "multi_thread")]
+async fn a_job_says_how_long_its_own_steps_still_take() {
+    let m = room(json!({ "job_ms": 8000 })).await;
+    let mut p = picture("slow"); p["sample_params"] = json!({ "sample_steps": 16 });
+    let (_, a) = m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], p).await;
+    let at = format!("/sdcpp/v1/jobs/{}", a["id"].as_str().unwrap());
+    let first = m.until(&at, "it works", |v| v["status"] == "generating" && v["progress"]["total"] == 16).await;
+    assert!(first["left"].is_null(), "nothing measured yet: {first}");
+    let v = m.until(&at, "a time", |v| v["left"].is_u64()).await;
+    let (left, rest) = (v["left"].as_u64().unwrap(), 16 - v["progress"]["completed"].as_u64().unwrap());
+    assert!(left >= 1 && left <= rest && rest < 15, "half a second a step: {v}"); // twice that on a busy computer
+    m.until(&at, "it is made", |v| v["status"] == "completed" && v["left"].is_null()).await;
+}
+#[tokio::test(flavor = "multi_thread")]
 async fn one_ask_is_one_job_and_the_line_can_be_changed() {
     let m = room(json!({ "job_ms": 1500 })).await;
     let ask = async |n: u32| m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", &format!("j_0000000{n}")), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture(&format!("p{n}"))).await;
     for n in [1, 1, 2, 3, 3] { let (c, a) = ask(n).await; assert_eq!((c, &a["id"]), (202, &json!(format!("j_0000000{n}")))); }
-    m.until("/sdcpp/v1/jobs/j_00000001", "the first runs", |v| v["status"] == "generating" && v["preview"]["b64_json"].is_string() && v["progress"]["steps"] == 4).await;
+    m.until("/sdcpp/v1/jobs/j_00000001", "the first runs", |v| v["status"] == "generating" && v["preview"]["b64_json"].is_string() && v["progress"]["total"] == 4).await;
     assert_eq!((&m.get("/sdcpp/v1/jobs/j_00000002").await.1["queue_position"], &m.get("/sdcpp/v1/jobs/j_00000003").await.1["queue_position"]), (&json!(1), &json!(2)));
+    assert!(m.get("/sdcpp/v1/jobs/j_00000002").await.1["left"].is_null(), "what waits has no measured time");
     // The card is asked for: it says what is in the way, and that it is asked for.
     let (c, a) = m.post("/gw/use", json!({ "engine": "llm" })).await;
     assert_eq!((c, &a["error"], a["status"]["running"].as_array().unwrap().len()), (409, &json!("media-busy"), 4));
@@ -175,13 +189,23 @@ async fn one_ask_is_one_job_and_the_line_can_be_changed() {
 async fn a_job_survives_a_crash_and_is_made_once() {
     let mut m = room(json!({ "job_ms": 1200 })).await;
     for n in 1..=3 { m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", &format!("j_0000000{n}")), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture(&format!("p{n}"))).await; }
+    const HERON: &str = "nine herons at the blue door";
+    m.ask("POST", "/gw/voice/tts", &[("x-northstar-ask", "j_00000004")], json!({ "text": HERON })).await;
     m.until("/sdcpp/v1/jobs/j_00000002", "the second runs", |v| v["status"] == "generating").await;
+    m.door.kill().unwrap();
+    m.door.wait().unwrap();
+    // What waits lies in the store and nowhere else, and the store is sealed.
+    let files: Vec<PathBuf> = std::fs::read_dir(&m.to).unwrap().flatten().map(|f| f.path()).filter(|p| p.is_file()).collect();
+    assert!(files.iter().any(|p| p.ends_with("northstar.db")) && !files.iter().any(|p| std::fs::read(p).unwrap().windows(HERON.len()).any(|w| w == HERON.as_bytes())), "{files:?}");
+    let asks: i64 = open::open(&m.to).query_row("SELECT count(*) FROM jobs WHERE id = 'j_00000004' AND (body LIKE '%nine herons%' OR ask LIKE '%nine herons%')", [], |r| r.get(0)).unwrap();
+    assert_eq!(asks, 1, "with the key it is there");
     m.crash_and_start();
     m.until("/sdcpp/v1/jobs/j_00000003", "the last one", done).await;
     let g = m.get("/gw/gallery").await.1;
-    let mut l: Vec<String> = g["items"].as_array().unwrap().iter().map(|e| e["prompt"].as_str().unwrap().into()).collect();
+    let mut l: Vec<String> = g["items"].as_array().unwrap().iter().filter(|e| e["kind"] == "image").map(|e| e["prompt"].as_str().unwrap().into()).collect();
     l.sort();
     assert_eq!(l, ["p1", "p2", "p3"]);
+    assert_eq!(g["items"][0]["seed"], "3", "as text: a browser would round a long number");
 }
 async fn begin(m: &Room, id: &str, chat: &str) -> u16 { m.ask("POST", &format!("/gw/llm/start?id={id}"), &[("x-northstar-chat", chat)], json!({ "stream": true, "messages": [{ "role": "user", "content": "hi" }] })).await.0 }
 #[tokio::test(flavor = "multi_thread")]
@@ -189,16 +213,19 @@ async fn an_answer_goes_on_without_the_page() {
     let mut m = room(json!({ "words": 20, "word_ms": 60 })).await;
     // Nothing is loaded: the answer waits for its model by itself.
     assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0001").await, 202);
-    assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0001").await, 400, "the same name again");
+    assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0001").await, 202, "the same question again: its first answer was lost on the way");
+    assert_eq!(begin(&m, "s_aaaaaaaaaa", "c_chat0002").await, 400, "that name is taken");
     let all = m.stream("s_aaaaaaaaaa", 0).await;
     assert_eq!((all.len(), all[0].contains("word0"), all[20].as_str()), (21, true, "data: [DONE]"));
     assert_eq!(m.stream("s_aaaaaaaaaa", 18).await, all[18..], "from where the phone was");
     assert_eq!(m.stream("s_aaaaaaaaaa", 99).await, Vec::<String>::new());
+    // Long ones from here on: on a slow computer a short one was finished before it could be stopped.
+    m.r.do_this(&json!({ "words": 400, "word_ms": 60 }));
     // The same chat asks again: the older answer ends. Another chat's goes on.
     begin(&m, "s_bbbbbbbbbb", "c_chat0001").await;
     m.until("/gw/status", "it writes", |s| s["answering"] == 1).await;
     begin(&m, "s_cccccccccc", "c_chat0001").await;
-    assert!(m.stream("s_bbbbbbbbbb", 0).await.len() < 20);
+    assert!(m.stream("s_bbbbbbbbbb", 0).await.len() < 400);
     // Stop is stop, also for the model.
     tokio::time::sleep(Duration::from_millis(300)).await;
     m.post("/gw/llm/stop", json!({ "id": "s_cccccccccc" })).await;
@@ -288,4 +315,123 @@ async fn the_old_way_goes_on_with_the_cost_that_was_measured_here() {
     assert_eq!(l["days"]["2026-12-05"]["image"].as_f64(), Some(2.5));
     assert_eq!(m.get("/gw/energy").await.1["old"], "/gw/energy", "the old gateway answers");
     assert!(!m.r.0.join("energy/ledger.json").exists(), "a test copy leaves the real one alone");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn the_door_for_programs() {
+    let mut m = room(json!({ "words": 60, "word_ms": 50 })).await;
+    let (port, key, _) = m.inside();
+    // Any other address of this computer: Linux gives all of 127.x.x.x to it.
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() && std::net::TcpStream::connect(("127.0.0.2", port)).is_err(), "only on 127.0.0.1");
+    m.gateway("POST", "/use", json!({ "engine": "code" })).await;
+    for _ in 0..200 { if m.gateway("GET", "/state", Value::Null).await.1["stage"] == "ready" { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    let _r = m.to(port, "POST", "/v1/chat/completions", &[("authorization", &format!("Bearer {key}")), ("content-type", "application/json")], "{\"stream\":true}").await;
+    assert_eq!(m.gateway("GET", "/state", Value::Null).await.1["answering"], 1, "Code's question counts as use");
+    assert_eq!(m.post("/gw/unload", json!({})).await.0, 409);
+    drop(_r);
+    assert_eq!(m.post("/llm/v1/chat/completions", json!({ "stream": false })).await.1["choices"][0]["message"]["content"], "a title");
+    m.crash_and_start();
+    assert_eq!(m.inside().1, key, "the key that OpenCode's settings hold stays right");
+}
+/// The engines can't be run from here at this start: the old gateway does it, says so, and nobody has to switch back.
+#[tokio::test(flavor = "multi_thread")]
+async fn when_the_engines_cant_start_the_old_way_goes_on() {
+    let mut m = room(json!({})).await;
+    m.door.kill().unwrap();
+    m.door.wait().unwrap();
+    let key = m.r.0.join("secrets/model-key.txt");
+    std::fs::remove_file(&key).unwrap();
+    std::fs::create_dir(&key).unwrap();
+    (m.door, m.port) = start(&m.r, &m.to, m.old_port);
+    assert_eq!(m.get("/gw/energy").await.1["old"], "/gw/energy", "the old gateway answers");
+    assert_eq!(m.get("/api/v1/engines").await.0, 404, "how mode.ps1 knows that the engines are its own");
+    let d = m.get("/api/v1/data").await.1;
+    assert!(d["notices"][0].as_str().is_some_and(|t| t.contains("the old way for now")), "{d}");
+}
+/// A page and a program of the old gateway can take back what they wait for. The same job asked for twice is one.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_waits_can_take_it_back() {
+    let m = room(json!({ "job_ms": 60_000 })).await;
+    m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("long")).await;
+    m.until("/sdcpp/v1/jobs/j_00000001", "it runs", |v| v["status"] == "generating").await;
+    let wish = async || { tokio::time::sleep(Duration::from_millis(200)).await; m.get("/api/v1/engines").await.1["wish"].clone() };
+    m.post("/gw/use", json!({ "engine": "voice", "page": "p1" })).await;
+    assert_eq!(wish().await["engine"], "voice");
+    m.post("/gw/use", json!({ "cancel": true, "page": "p2" })).await;
+    assert_eq!(wish().await["engine"], "voice", "another page has no say in it");
+    m.post("/gw/use", json!({ "cancel": true, "page": "p1" })).await;
+    assert_eq!(wish().await, Value::Null);
+    m.gateway("POST", "/use", json!({ "engine": "code", "holder": "agent" })).await;
+    assert_eq!(wish().await["engine"], "code");
+    m.gateway("POST", "/use", json!({ "cancel": true, "holder": "agent" })).await;
+    assert_eq!(wish().await, Value::Null);
+    let ask = json!({ "id": "j_agent0001", "kind": "image", "ask": picture("for the agent"), "meta": { "profile": "fast", "mode": "create" } });
+    for _ in 0..2 { assert_eq!(m.gateway("POST", "/job", ask.clone()).await.1["id"], "j_agent0001"); }
+    assert_eq!(m.get("/api/v1/jobs").await.1["jobs"].as_array().unwrap().len(), 2);
+}
+/// The card was freed, and pictures wait. What the old gateway asks for (Clip, Voice chat, Code's agent) is no press of a person: the line
+/// stays stopped, whatever the ask says about itself. A press in the page starts it.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_persons_press_starts_a_line_that_was_stopped() {
+    let m = room(json!({ "job_ms": 60_000 })).await;
+    m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("one")).await;
+    m.until("/sdcpp/v1/jobs/j_00000001", "it runs", |v| v["status"] == "generating").await;
+    m.post("/gw/unload", json!({ "force": true })).await;
+    m.until("/api/v1/engines", "free", |v| v["stage"] == "off" && v["stopped"] == true).await;
+    let starts = m.did("starts");
+    for more in [json!({}), json!({ "holder": "clip" }), json!({ "force": true }), json!({ "holder": "agent", "again": true }), json!({ "page": "p1", "person": true })] {
+        let mut ask = json!({ "engine": "code" });
+        ask.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        assert_eq!(m.gateway("POST", "/use", ask.clone()).await.1["is"], "no", "{ask}");
+    }
+    m.gateway("POST", "/job", json!({ "id": "j_agent0001", "kind": "image", "ask": picture("for the agent"), "meta": { "profile": "fast", "mode": "create" } })).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let now = m.get("/api/v1/engines").await.1;
+    assert!(now["stopped"] == true && now["stage"] == "off" && m.did("starts") == starts, "{now}");
+    m.post("/gw/use", json!({ "engine": "image", "profile": "fast", "page": "p1" })).await;
+    m.until("/sdcpp/v1/jobs/j_00000001", "it goes on", |v| v["status"] == "generating").await;
+}
+/// A program (or a phone on a bad line) that sends half a question and stops: the model is not kept for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn half_a_question_holds_nothing() {
+    use std::io::Write;
+    let m = room(json!({})).await;
+    let (port, key, _) = m.inside();
+    m.gateway("POST", "/use", json!({ "engine": "code" })).await;
+    for _ in 0..200 { if m.gateway("GET", "/state", Value::Null).await.1["stage"] == "ready" { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    let half = |port: u16, path: &str, more: &str| { let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap(); write!(c, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{more}Content-Type: application/json\r\nContent-Length: 900\r\n\r\n{{\"stream\":").unwrap(); c };
+    let _open = (half(port, "/v1/chat/completions", &format!("Authorization: Bearer {key}\r\n")), half(m.port, "/llm/v1/chat/completions", &format!("Origin: http://127.0.0.1:{}\r\n", m.port)));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(m.gateway("GET", "/state", Value::Null).await.1["answering"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_that_is_still_being_installed_is_waited_for() {
+    let m = room(json!({ "job_ms": 100 })).await;
+    let part = |k: &str, state: &str| m.r.write(&format!("install/{k}.json"), &json!({ "state": state, "error": "no room" }).to_string());
+    assert_eq!(m.get("/gw/status").await.1["install"]["parts"][0]["done"], 5, "the page sees how far it is");
+    for (engine, k) in [("llm", "llm"), ("code", "code"), ("code", "llm"), ("talk", "voice"), ("voice", "voice"), ("image", "image")] {
+        for state in ["waiting", "running"] {
+            part(k, state);
+            assert_eq!(m.post("/gw/use", json!({ "engine": engine, "again": true })).await, (409, json!({ "error": "installing", "part": k })), "{engine} {k} {state}");
+        }
+        part(k, "failed");
+        let (c, a) = m.post("/gw/use", json!({ "engine": engine })).await;
+        assert!(c == 503 && a["error"].as_str().unwrap().ends_with("could not be installed: no room"), "{engine} {k}: {c} {a}");
+        // Files of an older Northstar that nobody has asked for since count as not added: what they start may be blocked by Windows.
+        part(k, "old");
+        let (c, a) = m.post("/gw/use", json!({ "engine": engine })).await;
+        assert!(c == 503 && a["error"].as_str().unwrap().ends_with("isn't added yet. Add it in Manage > Add or remove features."), "{engine} {k}: {c} {a}");
+        part(k, "off");
+    }
+    assert_eq!((m.get("/gw/status").await.1["wish"].clone(), m.did("start")), (Value::Null, 0), "nothing was loaded and nothing is waited for here: the page asks again. {:?}", m.r.log());
+    // What the page asks to be made waits in the line. The Code agent waits for its answer, so it hears at once.
+    part("voice", "running");
+    let (c, a) = m.post("/gw/voice/tts", json!({ "text": "hello" })).await;
+    assert_eq!(c, 202, "{a}");
+    let (c, a) = m.gateway("POST", "/job", json!({ "kind": "voice", "ask": { "text": "hello" }, "meta": {} })).await;
+    assert!((400..500).contains(&c) && a["error"].as_str().unwrap().starts_with("Voice is still being installed"), "{c} {a}");
+    part("voice", "ok");
+    // Chat was left out in setup.
+    std::fs::remove_dir_all(m.r.0.join("llama.cpp")).unwrap();
+    for engine in ["llm", "code", "talk"] { assert_eq!(m.post("/gw/use", json!({ "engine": engine })).await, (503, json!({ "error": "Chat isn't added yet. Add it in Manage > Add or remove features." })), "{engine}"); }
 }

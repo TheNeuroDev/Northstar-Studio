@@ -151,6 +151,7 @@ const STEPS: [&str; 4] = ["
     CREATE TABLE answers(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, id TEXT NOT NULL, chat TEXT NOT NULL, asked INTEGER NOT NULL, ended INTEGER, body TEXT NOT NULL DEFAULT '', UNIQUE(owner, id));
 ", "
     CREATE TABLE power(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, day TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, sub TEXT NOT NULL, wh REAL NOT NULL, ms INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, UNIQUE(owner, day, kind, item));
+    CREATE INDEX power_item ON power(owner, item);
     CREATE TABLE power_old(n INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES owners, name TEXT NOT NULL, kind TEXT NOT NULL, old REAL NOT NULL DEFAULT 0, given REAL NOT NULL DEFAULT 0, want REAL NOT NULL DEFAULT 0, body TEXT NOT NULL DEFAULT '{}', UNIQUE(owner, name, kind));
 "];
 
@@ -160,9 +161,11 @@ impl From<rusqlite::Error> for Bad {
     fn from(e: rusqlite::Error) -> Self { match e.sqlite_error_code() { Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) => Bad::Damaged(e.to_string()), _ => Bad::Now(e.into()) } }
 }
 fn connect(p: &Path, k: &key::Key) -> rusqlite::Result<Connection> {
-    let c = Connection::open(p)?;
+    let mut c = Connection::open(p)?;
     // Before anything else: until then nothing in it can be read. An error says what went wrong and never the words that were sent: the key is in them.
     c.execute_batch(&k.pragma()).map_err(|e| rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(e.sqlite_error().map_or(rusqlite::ffi::SQLITE_ERROR, |e| e.extended_code.into())), Some("the key was not taken".into())))?;
+    // Every transaction here writes. One that only finds that out halfway is refused at once when another program writes, without the wait.
+    c.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
     c.busy_timeout(Duration::from_secs(5))?;
     // FULL: what was saved is still there after a power cut, not only whole.
     c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;

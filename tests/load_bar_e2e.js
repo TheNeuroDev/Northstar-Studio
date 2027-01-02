@@ -119,6 +119,11 @@ async function route(r) {
       S.down = true; await page.evaluate(async () => { await refreshStatus(); await refreshStatus(); }); ok(await page.isVisible('#boot'), `${sz}: an unreachable desktop covers Chat`);
       S.down = false; await page.evaluate(() => refreshStatus()); ok(!(await page.isVisible('#boot')), `${sz}: and uncovers it when it is back`);
     });
+    await part({ busy: 1 }, 'chat', async ({ page, bar, uses }) => {
+      await page.fill('#chatInput', 'and then?'); await page.click('#sendBtn'); const asks = /still making something/.test(await bar()), none = !uses();
+      S.busy = 0; for (let n = 0; n < 90 && S.chats !== 1; n++) await page.waitForTimeout(100);
+      ok(asks && none && uses() === 1 && S.chats === 1 && !S.sent.some(x => x.body.force), `${sz}: once that work has ended, the message goes out without another press`);
+    });
     await part({ engine: 'off', parked: true }, 'chat', async ({ uses }) => ok(!uses(), `${sz}: a GPU freed on purpose stays free`));
     await part({ engine: 'llm' }, 'code', async ({ uses }) => ok(!uses(), `${sz}: opening Code leaves Chat's other model running`));
     await part({ engine: 'voice' }, null, async ({ page, uses }) => { S.engine = 'off'; await page.evaluate(() => refreshStatus()); await page.click('#views [data-view="chat"]'); await page.waitForTimeout(900); ok(uses() === 1, `${sz}: an idle GPU loads by itself`); });

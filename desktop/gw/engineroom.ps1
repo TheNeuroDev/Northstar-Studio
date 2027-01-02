@@ -5,11 +5,13 @@
 # the Code agent's Studio jobs. Its addresses for this gateway ($EngineRoom) start with a word that changes at every start.
 #
 #   GET  /state                          what is loaded, what is made, what waits
-#   POST /use {engine, profile}          -> {is: ready | coming | busy | no, why}
+#   POST /use {holder, engine, profile, again} -> {is: ready | coming | busy | no, why}. again: it still waits for the same thing. It is
+#                                           never a person's press: a card that was freed stays free. {holder, cancel} takes it back
 #   POST /free {holder, force}           -> {is: ready | coming | busy}
 #   POST /hold {holder, engine}          -> {ok}: the graphics card (with that model, or empty) is this program's until
-#   POST /holds {all: []}                   a list goes out without its name (Tick-Holds, every 3 seconds)
-#   POST /job {kind, ask, meta}, GET /job/<id>, POST /job/<id>/stop      the Code agent's jobs, in the same line as all others
+#   POST /holds {all: [], awake}            a list goes out without its name (Tick-Holds, every 3 seconds). awake: a model
+#                                           is being downloaded, so the computer stays awake
+#   POST /job {id, kind, ask, meta}, GET /job/<id>, POST /job/<id>/stop      the Code agent's jobs, in the same line as all others
 #   *    /llm/*, /voice/*, /speech/*     an engine itself, with its key
 $Llm = "$EngineRoom/llm"; $Voice = "$EngineRoom/voice"; $Speech = "$EngineRoom/speech"
 $Sd = "$EngineRoom/none"; $Music = "$EngineRoom/none"   # nothing here talks to these any more
@@ -45,7 +47,7 @@ function Tick-Holds {
     if ((Get-Date) -lt $HoldsAt.next) { return }
     $HoldsAt.next = (Get-Date).AddSeconds(3)
     $l = @(foreach ($t in @($Tasks.Values)) { if ($t.status -eq 'running') { if ($t.kind -eq 'clip') { 'clip' } elseif ($t.kind -eq 'cad' -and $t.mode -eq 'mesh') { 'mesh' } elseif ($t.kind -eq 'cad' -and $t.mode -eq 'cad') { 'cad' } } })
-    try { [void]$Quick.PostAsync("$EngineRoom/holds", (JsonBody @{ all = [string[]]$l })) } catch {}
+    try { [void]$Quick.PostAsync("$EngineRoom/holds", (JsonBody @{ all = [string[]]$l; awake = [bool]@($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.status -eq 'running' }).Count })) } catch {}
 }
 
 # ---- in the place of gw\engines.ps1
@@ -54,12 +56,20 @@ function Engine-Running {
     return [ordered]@{ llm = [bool]($on -in 'llm', 'code', 'freefall', 'talk'); image = [bool]($on -eq 'image'); voice = [bool]($on -in 'voice', 'talk'); music = [bool]($on -eq 'music')
                        code = [bool](Get-OwnProcess opencode) }
 }
+# OpenCode answers. Looked at in the background, as in gw\engines.ps1: one that hangs must not hold up the only loop at every status.
+function Workspace-Ready {
+    $c = $ReadyCache['ws']
+    if (-not $c) { $c = $ReadyCache['ws'] = @{ at = Get-Date; value = (Ping "$Code/") -gt 0; tasks = $null } }
+    elseif ($c.tasks) { if ($c.tasks[0].IsCompleted) { $c.value = (Code-Of $c.tasks[0]) -gt 0; $c.at = Get-Date; $c.tasks = $null } }
+    elseif (((Get-Date) - $c.at).TotalSeconds -ge 2) { $c.tasks = @($Quick.GetAsync("$Code/")) }
+    return $c.value
+}
 function Engine-Ready($engine) {
     $on = Inside-Loaded -Ready
     switch ($engine) {
         'speech' { return (Inside-State)['speech'] -eq 'ready' }
-        'ws' { return (Ping "$Code/") -gt 0 }
-        'code' { return $on -in 'llm', 'code', 'freefall', 'talk' -and (Ping "$Code/") -gt 0 }
+        'ws' { return Workspace-Ready }
+        'code' { return $on -in 'llm', 'code', 'freefall', 'talk' -and (Workspace-Ready) }
         'llm' { return $on -in 'llm', 'code', 'freefall', 'talk' }
         'voice' { return $on -in 'voice', 'talk' }
     }
@@ -70,7 +80,7 @@ function Image-Profile { $s = Inside-State; if ((Inside-Loaded -Ready) -eq 'imag
 function Get-LlmState { $on = Inside-Loaded -Ready; $role = @{ llm = 'chat'; talk = 'chat'; code = 'code'; freefall = 'freefall' }[$on]; if (-not $role) { return $null }; return @{ role = $role; engine = 'llama'; sig = (Get-LlmSig (Get-LlmCfg $role)) } }
 function Set-LlmRole($role) { }
 function Start-Switch($engine, $profile) {
-    $script:Switch = @{ engine = $engine; profile = $profile; stage = 'wait'; started = Get-Date; error = $null; next = [DateTime]::MinValue }
+    $script:Switch = @{ engine = $engine; profile = $profile; stage = 'wait'; started = Get-Date; error = $null; next = [DateTime]::MinValue; again = $false }
     Log "asks for $engine $profile"
 }
 function Tick-Switch {
@@ -78,13 +88,16 @@ function Tick-Switch {
     if (-not $cur -or $cur.stage -in 'done', 'error') { return }
     if ((Get-Date) -lt $cur.next) { return }
     $cur.next = (Get-Date).AddSeconds(2); $InsideCache.at = [DateTime]::MinValue
-    $r = Inside-Ask 'POST' '/use' @{ engine = $cur.engine; profile = [string]$cur.profile }
+    $r = Inside-Ask 'POST' '/use' @{ holder = 'agent'; engine = $cur.engine; profile = [string]$cur.profile; again = [bool]$cur.again }
     if (-not $r) { return }   # it starts again just now
-    if ($r['is'] -eq 'ready') { $cur.stage = 'done'; return }
-    $s = Inside-State; $t = $s['trouble']
-    if ($r['is'] -eq 'no') { $cur.stage = 'error'; $cur.error = [string]$r['why'] }
-    elseif ($r['error']) { $cur.stage = 'error'; $cur.error = [string]$r['error'] }
-    elseif ($t -and $t['need'] -and $t['need']['engine'] -eq $cur.engine -and $s['stage'] -eq 'off' -and -not $s['wish']) { $cur.stage = 'error'; $cur.error = [string]$t['why'] }
+    $cur.again = $true
+    if ($r['is'] -eq 'ready') { $cur.stage = 'done' }
+    elseif ($r['is'] -eq 'no' -or $r['error']) { $cur.stage = 'error'; $cur.error = [string]$(if ($r['why']) { $r['why'] } else { $r['error'] }) }
+}
+# The agent's job was stopped: nobody needs its model any more.
+function Stop-Switch {
+    $cur = $script:Switch; if (-not $cur -or $cur.stage -in 'done', 'error') { return }
+    $cur.stage = 'done'; [void](Inside-Ask 'POST' '/use' @{ holder = 'agent'; cancel = $true })
 }
 
 # ---- in the place of gw\talk.ps1
@@ -108,7 +121,9 @@ function AgentJob-Inside($j) {
             'voice' { @{ text = $j.prompt; voice = [string]$j.opts['voice'] }; @{} }
             'music' { @{ prompt = $j.prompt; lyrics = [string]$j.opts['lyrics']; duration = $j.opts['duration']; instrumental = [bool]$j.opts['instrumental']; auto_lyrics = (-not $j.opts['lyrics'] -and -not $j.opts['instrumental']) }; @{} }
         }
-        $r = Inside-Ask 'POST' '/job' @{ kind = $j.mode; ask = $ask; meta = $meta }
+        # The name is made here: asked again because no answer came in time, it is still one job.
+        if (-not $j.ask_id) { $j.ask_id = 'j_' + [guid]::NewGuid().ToString('N') }
+        $r = Inside-Ask 'POST' '/job' @{ id = $j.ask_id; kind = $j.mode; ask = $ask; meta = $meta }
         if ($r -and $r['id']) { $j.job = [string]$r['id'] } elseif ($r) { AgentJob-Fail $j ([string]$r['error']) }
         return
     }

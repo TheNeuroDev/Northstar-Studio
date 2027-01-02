@@ -123,3 +123,24 @@ fn the_way_back_writes_the_old_list() {
     // A test copy never touches the real one.
     assert_ne!(h.places().copy(&h.0.join("copy")).ledger(), h.places().ledger());
 }
+#[test]
+fn a_list_that_was_begun_anew_takes_nothing_away() {
+    let h = home();
+    h.write("Engine/energy/ledger.json", BEFORE);
+    let (d, p) = (h.open(), h.0.join("Engine/energy/ledger.json"));
+    d.take_ledger(&p).unwrap();
+    let was = all(&d);
+    // The old gateway could not read its list and began a new one the same day.
+    h.write("Engine/energy/ledger.json", r#"{"days":{"2026-12-01":{"image":0.5,"wh":0.5,"jobs":0.5}},"items":{}}"#);
+    d.take_ledger(&p).unwrap();
+    assert!(all(&d) >= was, "{} of {was}", all(&d));
+}
+#[test]
+fn a_long_history_is_written_in_a_moment() {
+    let h = home();
+    let d = h.open();
+    d.db().unwrap().execute_batch("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000) INSERT INTO power(owner, day, kind, item, sub, wh, ms, first, last) SELECT 1, '2026-12-01', 'image', 'job:j_' || i, '', 1, 1, 1, 1 FROM n").unwrap();
+    let t = std::time::Instant::now();
+    d.write_ledger(&h.0.join("Engine/energy/ledger.json")).unwrap();
+    assert!(t.elapsed() < std::time::Duration::from_secs(3), "{:?}: the store stands still for as long", t.elapsed());
+}

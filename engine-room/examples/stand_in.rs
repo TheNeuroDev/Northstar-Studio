@@ -12,7 +12,8 @@ struct Me { what: &'static str, key: String, home: PathBuf, born: Instant, jobs:
 impl Me {
     fn set(&self, name: &str) -> Value { std::fs::read(self.home.join("stand-in.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| v.get(self.what).and_then(|w| w.get(name)).or(v.get(name)).cloned().unwrap_or_default()).unwrap_or_default() }
     fn ms(&self, name: &str, usual: u64) -> u64 { self.set(name).as_u64().unwrap_or(usual) }
-    fn note(&self, t: &str) { let mut f = std::fs::OpenOptions::new().create(true).append(true).open(self.home.join("stand-in.log")).unwrap(); writeln!(f, "{} {} {t}", self.what, std::process::id()).unwrap(); }
+    /// The whole line at once: two that write at the same moment would tear each other's apart, and a test would miss one.
+    fn note(&self, t: &str) { let mut f = std::fs::OpenOptions::new().create(true).append(true).open(self.home.join("stand-in.log")).unwrap(); f.write_all(format!("{} {} {t}\n", self.what, std::process::id()).as_bytes()).unwrap(); }
     fn dies(&self, when: &str) { if self.set("die") == when { self.note("dies"); eprintln!("error: made up trouble during {when}"); std::process::exit(9); } }
 }
 fn wav(seconds: u32) -> Vec<u8> { let n = 8000 * seconds; let mut b = b"RIFF".to_vec(); b.extend((36 + n).to_le_bytes()); b.extend(b"WAVEfmt "); b.extend(16u32.to_le_bytes()); b.extend([1, 0, 1, 0]); b.extend(8000u32.to_le_bytes()); b.extend(8000u32.to_le_bytes()); b.extend([1, 0, 8, 0]); b.extend(b"data"); b.extend(n.to_le_bytes()); b.resize(44 + n as usize, 128); b }
@@ -27,11 +28,13 @@ fn main() {
     if a.iter().any(|x| x == "--sleep") { std::thread::sleep(Duration::from_secs(600)); return; } // a child of an engine
     if a.iter().any(|x| x == "--list-devices") { println!("Available devices:\n  Vulkan0: Built in (512 MiB)\n  Vulkan1: Red (12288 MiB, 12000 MiB free)"); return; }
     let env = |n: &str| std::env::var(n).unwrap_or_default();
-    let (what, port, key) = if a.iter().any(|x| x == "-m") { ("llm", after("--port"), env("LLAMA_API_KEY")) } else if a.iter().any(|x| x == "--listen-port") { ("image", after("--listen-port"), String::new()) } else if a.iter().any(|x| x == "acestep-api") { ("music", after("--port"), env("ACESTEP_API_KEY")) } else if a.iter().any(|x| x.contains("speech_server")) { ("speech", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) } else { ("voice", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) };
+    let (what, port, key) = if a.iter().any(|x| x == "-m") { ("llm", after("--port"), env("LLAMA_API_KEY")) } else if a.iter().any(|x| x == "--listen-port") { ("image", after("--listen-port"), String::new()) } else if a.iter().any(|x| x.contains("acestep.api_server")) { ("music", after("--port"), env("ACESTEP_API_KEY")) } else if a.iter().any(|x| x.contains("speech_server")) { ("speech", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) } else { ("voice", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) };
     let me = Arc::new(Me { what, key, home, born: Instant::now(), jobs: Mutex::default(), loaded: Mutex::default(), talks: Mutex::default(), busy: Mutex::default() });
     me.note(&format!("starts {}", json!({ "args": a[1..], "cuda": env("CUDA_VISIBLE_DEVICES"), "vulkan": env("GGML_VK_VISIBLE_DEVICES"), "offline": env("HF_HUB_OFFLINE"), "door": env("NORTHSTAR_DOOR_KEY") })));
     if me.set("child") == true { std::process::Command::new(std::env::current_exe().unwrap()).arg("--sleep").spawn().unwrap(); }
     if let Some(why) = me.set("refuse").as_str() { std::thread::sleep(Duration::from_millis(me.ms("load_ms", 50))); println!("load: {why}"); std::process::exit(1); }
+    // Another program was faster: only at the first start.
+    if me.set("taken") == true && std::fs::read_to_string(me.home.join("stand-in.log")).unwrap().matches(" starts ").count() == 1 { println!("couldn't bind HTTP server socket"); std::process::exit(1); }
     let l = match TcpListener::bind(("127.0.0.1", port.unwrap().parse().unwrap())) { Ok(l) => l, Err(e) => { println!("couldn't bind: {e}"); std::process::exit(1); } };
     for s in l.incoming().flatten() { let me = me.clone(); std::thread::spawn(move || { let _ = serve(&me, s); }); }
 }
@@ -63,6 +66,7 @@ fn send(w: &mut TcpStream, code: u16, v: &Value) -> std::io::Result<()> { let b 
 fn talk(me: &Me, w: &mut TcpStream, ask: &Value) -> std::io::Result<()> {
     *me.talks.lock().unwrap() += 1;
     me.note("answers");
+    if let Some(t) = me.set("blurts").as_str() { println!("srv: unparsed output: {t}\nValueError: {t}"); eprintln!("{t}"); }   // as real engines do
     let (n, each) = (me.ms("words", 5), me.ms("word_ms", 20));
     if ask.get("stream") != Some(&Value::Bool(true)) { std::thread::sleep(Duration::from_millis(each)); return send(w, 200, &json!({ "choices": [{ "message": { "content": "a title" } }] })); }
     write!(w, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")?;
@@ -117,7 +121,7 @@ fn answer(me: &Me, post: bool, path: &str, ask: &Value) -> (u16, Value) {
             let part = (j.begun.unwrap().elapsed().as_millis() as f64 / j.ms.max(1) as f64).min(1.0);
             if j.state == "generating" && part >= 1.0 { j.state = if fail.is_some() { "failed" } else { "completed" }; }
             let steps = j.ask["sample_params"]["sample_steps"].as_u64().unwrap_or(4);
-            let mut v = json!({ "id": p, "kind": j.kind, "status": j.state, "created": 1, "started": 1000, "completed": 1000 + j.ms, "progress": { "step": (part * steps as f64) as u64, "steps": steps }, "error": fail });
+            let mut v = json!({ "id": p, "kind": j.kind, "status": j.state, "created": 1, "started": 1000, "completed": 1000 + j.ms, "progress": { "stage": "sampling", "completed": (part * steps as f64) as u64, "total": steps }, "error": fail });
             if j.state == "generating" { v["preview"] = json!({ "b64_json": b64(&png(1)) }); }
             if j.state == "completed" {
                 let seed = j.ask["seed"].as_u64().unwrap_or(7);

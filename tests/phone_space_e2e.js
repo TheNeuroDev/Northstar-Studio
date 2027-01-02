@@ -52,7 +52,6 @@ const fake = async route => {
   if (p === '/gw/code/chats') return json({ chats: [{ id: 'ses_demo1', title: 'Demo chat', updated: NOW }] });
   if (p === '/gw/code/models') return json({ models: FILES(3), current: 'model-0.gguf' });
   if (p === '/gw/code/tree') return json({ project: 'demo', path: PROJ[0].path, files: [], count: 0, bytes: 0, last: 0, truncated: false });
-  if (p === '/gw/models/engine') return json({ engine: 'llamacpp', magnitude: { chat: null, code: null, exe: '', installed: false } });
   if (p === '/gw/models') return json({ llm: { dir: 'C:\\E\\models', files: FILES(4) }, image: { dir: 'C:\\E\\image-models', folders: ['vae'], files: [] }, free: 300 * GB, hf_token: false, downloads: [], engines: [], storage: [{ key: 'studio', label: 'Studio creations', path: 'C:\\N\\Studio', bytes: 5 * GB, files: 120 }] });
   if (p.startsWith('/gw/') || p.startsWith('/llm/') || p.startsWith('/sdcpp/')) return json({});
   return route.fulfill({ status: 404, body: '' });
