@@ -1,4 +1,4 @@
-// Chat: its settings on one open page, with a large heading for each part, and the small window at the first start. What can harm is red and says
+// Chat: its settings on one open page, with a large heading for each part. What can harm is red and says
 // why. Memory notes are the same as Code's (/gw/memory), the web search is config\search.json (/gw/search). Map: AGENTS.md "Code map".
 import { el, button, get, arrows } from 'kit';
 import { say } from 'say';
@@ -37,9 +37,9 @@ function draw() {
   const s = S.set, box = el('textarea', 'text');
   box.value = s.persona || ''; box.rows = 4; box.maxLength = 8000; box.placeholder = 'For example: Answer in short sentences. I know my way around cars and electronics.'; box.setAttribute('aria-label', 'How it should answer'); box.onchange = () => save({ persona: box.value.trim() });
   page.body.replaceChildren(...[
-    part('When Chat opens', '', pickOne('When Chat opens', [['last', 'The chat I had open last'], ['new', 'A new chat']], s.open || 'last', v => save({ open: v }))),
+    part('When Chat opens', '', pickOne('When Chat opens', [['new', 'A new chat'], ['last', 'The chat I had open last']], s.open || 'new', v => save({ open: v }))),
     part('Memory', 'Short notes about you that every new answer is given. They stay on your computer, and Code uses the same ones.',
-      pickOne('Memory', [['off', 'Off', 'Nothing is remembered, and no note is used.'], ['show', 'Save and show it', 'A line under the answer says what was saved, with Undo. After a web page or a file it asks first.'], ['ask', 'Always ask first', 'Nothing is saved until you press Keep.'], ['told', 'Only when told', 'Only when you say "remember this".']], s.memory || 'off', async v => { await save({ memory: v }); notes(); }), noteBox()),
+      pickOne('Memory', [['off', 'Off', 'Nothing is remembered, and no note is used.'], ['show', 'Save and show it', 'A line under the answer says what was saved, with Undo. After a web page or a file it asks first.'], ['ask', 'Always ask first', 'Nothing is saved until you press Keep.'], ['told', 'Only when told', 'Only when you say "remember this".']], s.memory || 'show', async v => { await save({ memory: v }); notes(); }), noteBox()),
     Object.assign(webPart(), {}),
     part('How it answers', '', wrap('Instructions for every chat', box), heat(s.creativity ?? .7, v => save({ creativity: v }), 'Creativity').row, turn('Think longer from the start', 'New chats begin with it. Slower, better at hard questions.', !!s.think, v => save({ think: v })), number('Longest answer', '0: as long as it needs. About four letters are one token.', s.longest || 0, 0, 100000, v => save({ longest: v }))),
     thisChat(),
@@ -67,7 +67,7 @@ function webPart() {
   if (web && !web.installed) {
     about = 'The search engine isn\'t on this computer yet (about 200 MB). Run this in PowerShell on it:'; const p = el('pre', 'raw', web.setup || ''), c = button('small', 'Copy', () => copyText(p.textContent, c).then(ok => ok ? say('Copied.') : getSelection().selectAllChildren(p))); l.push(p, c);
   } else {
-    l.push(turn('On in new chats', 'In a chat you turn it on and off with +.', !!s.web, v => save({ web: v }).then(() => v && web && !web.enabled && saveWeb({ enabled: true }))), turn('Show me the words first', 'Each search waits until you say yes, and you can change the words.', !!s.web_show, v => save({ web_show: v })));
+    l.push(turn('On in new chats', 'In a chat you turn it on and off with +.', !!s.web && s.web_ready !== false, v => save({ web: v }).then(() => v && web && !web.enabled && saveWeb({ enabled: true }))), turn('Show me the words first', 'Each search waits until you say yes, and you can change the words.', !!s.web_show, v => save({ web_show: v })));
     if (web) {
       l.push(turn('Read the pages it finds', 'Without cookies and scripts, on the same way out.', !!web.fetch, v => saveWeb({ fetch: v })), el('h4', null, 'The way out'));
       const proxy = el('input', 'text'); proxy.value = web.proxy || ''; proxy.placeholder = 'socks5h://127.0.0.1:1080'; proxy.spellcheck = false; proxy.setAttribute('aria-label', 'Address of your proxy'); proxy.onchange = () => saveWeb({ proxy: proxy.value.trim(), route: 'proxy' }); const pw = wrap('Address of your proxy', proxy); pw.hidden = web.route !== 'proxy';
@@ -98,17 +98,4 @@ function noteRow(n) {
     t.onkeydown = e => { if (e.isComposing) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); end(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } }; t.onblur = () => end(true); b.replaceWith(t); arrive(t, 'fade'); t.focus();
   }); b.title = 'Press to change it';
   r.replaceChildren(b, sign('Forget this', I.x, async () => { try { await get('/gw/memory/delete', { body: { ids: [n.id] } }); } catch (e) { return trouble(e, 'The note is still there.'); } notes(); say('Forgotten.', { action: { label: 'Undo', run: () => get('/gw/memory/restore', { body: { items: [n] } }).then(notes, trouble) } }); }, 'mini')); return r;
-}
-
-/* ---------------- the first time ---------------- */
-export function first() {
-  const w = win('chat-first', 'How should Chat work for you?', 'small-sheet first'), o = { open: 'last', memory: 'off', web: !!S.set.online && S.set.web_ready !== false }; let said = false;
-  const done = manual => { said = true; w.close(); save({ ...o, first: false }); if (manual) setTimeout(() => open(), 260); };
-  w.body.append(
-    el('h4', null, 'When you come back, open'), pickOne('When you come back, open', [['last', 'The chat I had open last'], ['new', 'A new chat']], o.open, v => { o.open = v; }),
-    turn('Memory', 'Northstar notes what you tell it about yourself, shows each note, and you can undo it.', false, v => { o.memory = v ? 'show' : 'off'; }),
-    turn('Web search', S.set.web_ready === false ? 'Not on this computer yet. Chat settings say how.' : 'The model may search when a question needs it. Only the search words go out.', o.web, v => { o.web = v; }));
-  if (S.set.web_ready === false) w.body.lastChild.disabled = true;
-  const row = el('div', 'sheet-row ends'); row.append(button('quiet', 'Manual setup', () => done(true)), button('btn main', 'Start', () => done(false))); w.body.append(row, el('p', 'note', 'You can change all of this later in Chat settings.'));
-  w.d.addEventListener('close', () => { if (!said) save({ ...o, first: false }); setTimeout(() => w.d.remove(), 600); }, { once: true }); w.open(); row.lastChild.focus();
 }

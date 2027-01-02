@@ -61,6 +61,8 @@ fn tip(c: &Connection, mut n: i64) -> Res<i64> {
     while let Some(next) = q.query_row([n], |r| r.get::<_, Option<i64>>(0))? { n = next; }
     Ok(n)
 }
+/// Letters of a file that are shown at once: a long book would hold up the page, and the file itself is one press further.
+const LOOK: usize = 300_000;
 pub fn address(file: String) -> String { format!("/api/v1/chat/file/{file}") }
 /// The store's file behind a mark, whichever of the three it is, with the end that says what it is. The file itself has none: its name tells nothing.
 pub fn file_of(s: &str) -> Option<String> {
@@ -102,6 +104,7 @@ fn page(r: &Row, of: &[i64]) -> Value {
         if !x.contains_key("chars") && let Some(t) = f.get("text").and_then(Value::as_str) { x.insert("chars".into(), t.chars().count().into()); }
         if json::yes(f.get("cut")) { x.insert("cut".into(), true.into()); }
         x.insert("open".into(), ["original", "text"].iter().find_map(|k| file_of(json::text(f.get(*k)))).map(address).into());
+        x.insert("look".into(), (f.get("text").and_then(Value::as_str).is_some_and(|t| !t.is_empty()) || ["frames", "sound"].iter().any(|k| f.contains_key(*k))).into());
         x.into()
     }).collect();
     if !files.is_empty() { o.insert("files".into(), files.into()); }
@@ -132,7 +135,7 @@ impl Data {
         let mut l = Vec::new();
         for n in all.get(first..end).unwrap_or_default() { if let Some(r) = row(&c, *n)? { let of = beside(&c, h.n, &r)?; l.push(page(&r, &of)); } }
         if before.is_some() { return Ok(Some(json!({ "first": first, "messages": l }))); }
-        let is = |k: &str| -> Res<bool> { Ok(match h.more.get(k) { Some(v) => json::yes(Some(v)), None => super::settings::get(&c, "chat", k)?.is_some_and(|v| json::yes(Some(&v))) }) };
+        let is = |k: &str| -> Res<bool> { Ok(match h.more.get(k) { Some(v) => json::yes(Some(v)), None => super::settings::get(&c, "chat", k)?.map_or(k == "web", |v| json::yes(Some(&v))) }) }; // as Chat's settings begin (chat/mod.rs)
         // How full the model's memory was at the last answer that says it.
         let mut used = None;
         for n in all.iter().rev().take(6) { if let Some(r) = row(&c, *n)? && let (Some(t), Some(a)) = (json::number(r.body.get("tokens")), json::number(r.body.get("ctx"))) { used = Some(json!({ "used": t as i64, "all": a as i64 })); break; } }
@@ -483,6 +486,16 @@ impl Data {
     pub fn prune_files(&self) -> Res<()> { self.db()?.execute("DELETE FROM files WHERE made < ?1", [now() - 86_400_000])?; Ok(()) }
     /// The text behind a mark, or the text itself. None: its file is gone.
     pub fn text_of(&self, s: &str) -> Res<Option<String>> { match s.strip_prefix(TEXT) { Some(_) => Ok(match file_of(s) { Some(f) => self.bytes_of(&f)?.map(|b| String::from_utf8_lossy(&b).into_owned()), None => None }), None => Ok(Some(unescaped(s).to_string())) } }
+    /// A file of a message, to look at where it stands: its text page by page, the pictures of a video, a recording.
+    pub fn look(&self, id: &str, n: i64, i: usize) -> Res<Option<Value>> {
+        let f = { let c = self.db()?; let Some(h) = here(&c, id)? else { return Ok(None) }; row_of(&c, h.n, n)?.and_then(|r| r.body.get("files")?.get(i)?.as_object().cloned()) };
+        let Some(f) = f else { return Ok(None) };
+        let text = self.text_of(json::text(f.get("text")))?.unwrap_or_default();
+        let part: String = text.chars().take(LOOK).collect();
+        let pages: Vec<&str> = if text.is_empty() { Vec::new() } else { part.split('\u{c}').collect() };
+        let at = |v: &Value| file_of(json::text(Some(v))).map(address);
+        Ok(Some(json!({ "pages": pages, "more": part.len() < text.len(), "pictures": f.get("frames").and_then(Value::as_array).into_iter().flatten().filter_map(at).collect::<Vec<_>>(), "times": f.get("times"), "sound": f.get("sound").and_then(at) })))
+    }
     /// What a mark stands for as a data: address, for the model.
     pub fn picture_of(&self, s: &str) -> Res<Option<String>> {
         let Some(f) = file_of(s) else { return Ok(s.starts_with("data:").then(|| s.to_string())) };

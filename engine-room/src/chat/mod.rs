@@ -187,10 +187,11 @@ impl Chats {
         let on = settings::get(&c, "memory", "enabled")?;
         let auto = settings::get(&c, "memory", "auto")?.is_none_or(|v| json::yes(Some(&v)));
         let kept = of("memory")?.map(|v| json::text(Some(&v)).to_string());
-        // Off until somebody turns it on. Who has notes already had it on.
-        let on = match &on { Some(v) => json::yes(Some(v)), None => !crate::data::memory::notes(&c)?.is_empty() };
+        // On until somebody turns it off, as today's page has it too.
+        let on = on.is_none_or(|v| json::yes(Some(&v)));
         let memory = if !on { "off" } else { match kept.as_deref() { Some("ask") => "ask", Some("told") => "told", Some("show") if auto => "show", _ if auto => "show", _ => "told" } };
-        Ok(Settings { first: yes("first", true)?, open: if of("open")?.is_some_and(|v| v == "new") { "new" } else { "last" }, memory, web: yes("web", false)?, web_show: of("web_show")?.map(|v| json::yes(Some(&v))), think: yes("think", false)?, persona: of("persona")?.map(|v| json::text(Some(&v)).to_string()).unwrap_or_default(), creativity: num("creativity", 0.7)?.clamp(0.0, 2.0), longest: num("longest", 0.0)?.clamp(0.0, 1_000_000.0) as i64, frames: num("frames", 8.0)?.clamp(2.0, 16.0) as i64, sound_secs: num("sound_secs", 120.0)?.clamp(10.0, 600.0) as i64, aloud: yes("aloud", false)? })
+        // Web search is on where the private search is: that one goes out only after somebody has installed it and switched it on (tools::web).
+        Ok(Settings { open: if of("open")?.is_some_and(|v| v == "last") { "last" } else { "new" }, memory, web: yes("web", true)?, web_show: of("web_show")?.map(|v| json::yes(Some(&v))), think: yes("think", false)?, persona: of("persona")?.map(|v| json::text(Some(&v)).to_string()).unwrap_or_default(), creativity: num("creativity", 0.7)?.clamp(0.0, 2.0), longest: num("longest", 0.0)?.clamp(0.0, 1_000_000.0) as i64, frames: num("frames", 8.0)?.clamp(2.0, 16.0) as i64, sound_secs: num("sound_secs", 120.0)?.clamp(10.0, 600.0) as i64, aloud: yes("aloud", false)? })
     }
     pub fn set(&self, a: &Map<String, Value>) -> Res<Result<(), String>> {
         let mut c = self.data.db()?;
@@ -198,7 +199,7 @@ impl Chats {
         let mut notes = false;
         for (k, v) in a {
             let v = match k.as_str() {
-                "first" | "web" | "web_show" | "think" | "aloud" => Value::Bool(json::yes(Some(v))),
+                "web" | "web_show" | "think" | "aloud" => Value::Bool(json::yes(Some(v))),
                 "open" if v == "last" || v == "new" => v.clone(),
                 "persona" => Value::String(json::text(Some(v)).chars().take(8000).collect()),
                 "creativity" | "longest" | "frames" | "sound_secs" => match json::number(Some(v)) { Some(n) if n >= 0.0 => json!(n), _ => return Ok(Err(format!("{k} has to be a number."))) },
@@ -222,7 +223,7 @@ impl Chats {
     }
 }
 #[derive(Clone)]
-pub struct Settings { pub first: bool, pub open: &'static str, pub memory: &'static str, pub web: bool, /// None: nobody has chosen in this Chat, so it is as today's search has it.
+pub struct Settings { pub open: &'static str, pub memory: &'static str, pub web: bool, /// None: nobody has chosen in this Chat, so it is as today's search has it.
     pub web_show: Option<bool>, pub think: bool, pub persona: String, pub creativity: f64, pub longest: i64, pub frames: i64, pub sound_secs: i64, pub aloud: bool }
 
 async fn on<T: Send + 'static>(d: Arc<Data>, f: impl FnOnce(&Data) -> Res<T> + Send + 'static) -> Res<T> { tokio::task::spawn_blocking(move || f(&d)).await.map_err(|_| Fault("the store did not answer".into()))? }

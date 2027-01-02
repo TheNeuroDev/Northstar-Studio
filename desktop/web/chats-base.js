@@ -21,7 +21,7 @@ export const I = {
 export const sign = (name, d, run, cls = 'ib') => { const b = button(cls, '', run, d); b.title = name; b.setAttribute('aria-label', name); return b; };
 
 // What is open. at: place of all[0] on the branch that shows. all: the numbers of the loaded messages, in order. of: number -> message.
-export const S = { id: '', win: null, at: 0, all: [], of: new Map(), set: store.get('chats.set', { web: false, think: false, model: {}, memory: 'off', open: 'last' }), sending: [], loaded: false, ended: new Set() };   // sending: what isn't in the store yet, of every chat. ended: private chats that are gone for good
+export const S = { id: '', win: null, at: 0, all: [], of: new Map(), set: store.get('chats.set', { web: false, think: false, model: {}, memory: 'show', open: 'new' }), sending: [], loaded: false, ended: new Set() };   // sending: what isn't in the store yet, of every chat. ended: private chats that are gone for good
 // A private chat: your computer has it only in its memory, and it is gone when you leave it.
 export const isPrivate = (id = S.id) => id.startsWith('p_');
 // This browser keeps of the settings only what it needs to draw the first picture, and nothing that you wrote.

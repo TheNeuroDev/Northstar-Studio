@@ -92,12 +92,13 @@ impl Chats {
         // Going on, it finishes its sentence and looks nothing up.
         if is("web", s.web) && !on { if let Some(d) = self.door() { j.web = tools::web(&d).await; }
             j.web_show = s.web_show.unwrap_or_else(|| j.web.as_ref().is_none_or(|w| w.shows));
-            if j.web.is_none() { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "Web search is on, but it is not ready on this computer." })); } }
+            // Nobody is told about a search that nobody asked for.
+            if j.web.is_none() && how.get("web").or_else(|| more.get("web")).is_some_and(|v| json::yes(Some(v))) { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "Web search is on, but it is not ready on this computer." })); } }
         let mut offered = if on { Vec::new() } else { tools::offered(j.web.as_ref(), s.memory) };
         let cost = if offered.is_empty() { 0 } else { ask::about(&json::write(&Value::Array(offered.clone()))) };
         let a: Asked = ask::make(self, rows, Want { chat: &room.id, at: Some(&at), props, settings: &s, web: j.web.is_some(), tools: cost, think }).await.map_err(trouble)?;
         j.foreign = a.foreign;
-        j.only_this = a.foreign.is_none() && !a.earlier && s.memory == "off" && s.persona.trim().is_empty();
+        j.only_this = a.foreign.is_none() && !a.earlier && !a.noted && s.persona.trim().is_empty();
         j.known.extend(a.known);
         j.asked = a.asked;
         for (k, v) in [("used", (!a.used.is_empty()).then(|| Value::Array(a.used))), ("left", (a.left > 0).then(|| a.left.into())), ("from", (a.from > 0).then(|| a.from.into()))] { match v { Some(v) => { j.body.insert(k.into(), v); } None => { j.body.shift_remove(k); } } }

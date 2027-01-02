@@ -97,7 +97,6 @@ function front(is) {
 const flush = () => { if (api && began) for (const f of queue.splice(0)) setTimeout(f); };
 function need(f) { if (api && began) return f && f(api); if (f) queue.push(() => f(api)); if (!old) { inside('studio'); setTimeout(() => { if (!api) missing(); }, 10000); } }
 const forChat = {
-  opened: new Promise(r => heard.addEventListener('open', r, { once: true })),
   tell(o) { if (!inChat) return; shows = { ...shows, ...o }; draw(); settle(); }, ready() { if (inChat) ready(); }, go: where => go(where),
   act: k => need(a => a.act(k)),
 };

@@ -28,6 +28,7 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
         return match path.as_str() {
             "list" => match c.store(|d| d.talks()).await { Ok(mut l) => { let w = c.writing(); for t in &mut l { if let Some(o) = t.as_object_mut() { let is = w.iter().any(|w| o.get("id").is_some_and(|i| i == w)); o.insert("writing".into(), is.into()); } } packed(&req, &json!({ "sync": c.sync.load(Relaxed), "chats": l })) } Err(e) => trouble(&e) },
             "before" => { let (id, n) = (arg("chat"), arg("n").parse::<i64>().unwrap_or(0)); match c.of(&id.clone(), move |d| d.window(&id, Some(n), crate::data::tree::WINDOW)).await { Ok(Some(v)) => packed(&req, &v), Ok(None) => no(404, "gone", "This chat is not there any more."), Err(e) => trouble(&e) } }
+            "look" => { let (id, n, i) = (arg("chat"), arg("n").parse::<i64>().unwrap_or(0), arg("i").parse::<usize>().unwrap_or(usize::MAX)); match c.of(&id.clone(), move |d| d.look(&id, n, i)).await { Ok(Some(v)) => packed(&req, &v), Ok(None) => no(404, "gone", "This file is not there any more."), Err(e) => trouble(&e) } }
             "find" => { let q = arg("q"); match c.store(move |d| d.find(&q)).await { Ok(l) => say(200, &json!({ "found": l })), Err(e) => trouble(&e) } }
             "export" => export(&c, arg("chat")).await,
             "settings" => settings(door, &c).await,
@@ -195,7 +196,7 @@ async fn settings(door: &Arc<Door>, c: &Arc<Chats>) -> Response<Body> {
     let (p, web) = tokio::join!(async { match &at { Some(at) => ask::props(at).await, None => ask::Props::default() } }, tools::web(door));
     let sees = p.sees.or_else(|| m.as_ref().map(|m| m.mmproj.is_some()));
     let ctx = if p.ctx > 0 { p.ctx as i64 } else { m.as_ref().map_or(0, |m| m.ctx) };
-    let mut v = json!({ "first": s.first, "open": s.open, "memory": s.memory, "web": s.web, "web_ready": web.is_some(), "online": web.is_some(), "web_show": s.web_show.unwrap_or_else(|| web.as_ref().is_none_or(|w| w.shows)), "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "aloud": s.aloud, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice });
+    let mut v = json!({ "open": s.open, "memory": s.memory, "web": s.web, "web_ready": web.is_some(), "online": web.is_some(), "web_show": s.web_show.unwrap_or_else(|| web.as_ref().is_none_or(|w| w.shows)), "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "aloud": s.aloud, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice });
     if let (Some(o), Some(d)) = (v.as_object_mut(), draft) { o.insert("draft".into(), d); }
     say(200, &v)
 }

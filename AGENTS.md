@@ -250,7 +250,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 | **Chat, built anew** (shown inside the new frame when the page is served with `data-chat="new"`): the open conversation, its stream, sending once, branches, scrolling 60 at a time, the model menu | `chats.js`, `chats-base.js` (what its parts share) | `chats.css` | `engine-room\src\chat\` |
 | Its list, find, the menu of a chat | `chats-list.js` | `chats.css` | the same |
 | Its message box: +, chips, drafts, photos and files, a changed message | `chats-box.js` (files are read by `chats-files.js`) | `chats.css` | the same |
-| Its settings, memory notes, the window at the first start | `chats-set.js` | `chats.css` | the same, `config\search.json`, `config\memory.json` |
+| Its settings, memory notes | `chats-set.js` | `chats.css` | the same, `config\search.json`, `config\memory.json` |
 | Read aloud (also while an answer is written) and the microphone in it: one press listens, Stop stands in its place | `chats-talk.js` | | `gw\talk.ps1` |
 | How things come, move and leave in it (menus, windows, rows) | `chats-move.js`, timings in `chats.css` (`:root`) | | |
 | The frame's page kept on the device, so it opens at once and never as an old version | `sw.js` (and "start" in `frame.js`) | | |

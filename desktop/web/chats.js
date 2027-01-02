@@ -37,9 +37,9 @@ function lateSays(k) {
   const put = () => late.replaceChildren(...(k === 'soon' ? [el('i', 'dot'), el('span', null, 'Opening the chat')] : [el('p', null, 'This chat takes longer than usual to come. It is safe on your computer.'), button('small', 'Try again', () => { lateSays('soon'); waiting(); live.again(); })]));
   if (late.hidden) { put(); late.hidden = false; arrive(late, 'fade'); } else trade(late, put);
 }
-const forgetTab = () => { try { sessionStorage.removeItem('northstar.chats.private'); } catch {} };
-// The page opens where you were. Of a private chat only this tab knows, so that it can be drawn anew.
-function remember(id) { try { if (isPrivate(id)) sessionStorage.setItem('northstar.chats.private', id); else { forgetTab(); store.set('chats.open', id); } } catch {} }
+const forgetTab = () => { try { sessionStorage.removeItem('northstar.chats.here'); } catch {} };
+// A page that is only drawn anew (after an update, or by the phone) opens where you were. Of a private chat only this tab knows.
+function remember(id) { try { sessionStorage.setItem('northstar.chats.here', id); if (!isPrivate(id)) store.set('chats.open', id); } catch {} }
 export const newChat = () => { openChat(''); if (matchMedia('(hover: hover)').matches) box.focus(); };
 // It opens without a word from your computer: there is nothing of it yet.
 export function newPrivate() { openChat(made('p_', 14)); forgetTab(); S.loaded = true; clearTimeout(S.slow); drawStart(); box.stand(); frame.ready(); if (matchMedia('(hover: hover)').matches) box.focus(); }
@@ -136,10 +136,23 @@ export async function copy(text, b) {
 }
 
 /* ----- your message ----- */
-export function fileCard(f, off) {
+// look: what a press does. A PDF is a link to its own address instead: the browser's viewer shows it in a window of its own, beside the chat.
+export function fileCard(f, off, look) {
   const what = { pdf: 'PDF', word: 'Word', video: 'Video', audio: 'Sound' }[f.kind] || 'Text', n = (f.pages > 1 && f.kind !== "text" ? `, ${f.pages} pages` : '') + (f.cut ? ', only its beginning' : '');
-  const c = el(f.open && !off ? 'a' : 'div', 'file-card'); if (f.open && !off) { c.href = f.open; c.target = '_blank'; c.rel = 'noopener noreferrer'; }
-  const t = el('span', 'file-t'); t.append(el('b', null, f.name), el('small', null, f.note || what + n)); c.append(icon(I.file), t); c.title = f.name; if (off) c.append(off); return c;
+  const pdf = !off && /\.pdf$/.test(f.open || ''), c = pdf ? el('a', 'file-card') : look ? button('file-card', '', () => look(c)) : el('div', 'file-card'); if (pdf) { c.href = f.open; c.target = '_blank'; c.rel = 'noopener noreferrer'; }
+  const t = el('span', 'file-t'); t.append(el('b', null, f.name), el('small', null, f.note || what + n)); c.append(icon(I.file), t); c.title = pdf || look ? `Look at ${f.name}` : f.name; if (off) c.append(off); return c;
+}
+// A file that you sent, in a window over the chat: its words, the pictures that were taken from a video, a recording.
+let looks = null;
+async function lookAt(f, n, i, card) {
+  if (card.classList.contains('asked')) return; card.classList.add('asked'); let o; try { o = await get(`${API}look?chat=${encodeURIComponent(S.id)}&n=${n}&i=${i}`); } catch (e) { return trouble(e, 'The file could not be opened.'); } finally { card.classList.remove('asked'); } if (!card.isConnected) return;
+  if (!looks) looks = win('chat-look', ''); const l = [], note = t => l.push(el('p', 'note', t)), paged = f.kind === 'pdf' && o.pages.length > 1, drawn = f.kind === 'word' || /\.(md|markdown)$/i.test(f.name); looks.title.textContent = f.name;
+  if (o.sound) { const a = el('audio'); a.controls = true; a.src = o.sound; a.setAttribute('aria-label', f.name); l.push(a); looks.d.addEventListener('close', () => a.pause(), { once: true }); }
+  if (o.pictures.length) { const g = el('div', 'shots'); g.append(...o.pictures.map((u, k) => { const s = el('figure'), p = el('img'), t = (o.times || [])[k]; p.src = u; p.alt = t ? `At ${t}` : 'A picture from the video'; s.append(p); if (t) s.append(el('figcaption', null, t)); return s; })); l.push(g); note('These pictures were taken from the video for the model. The video itself is not kept.'); }
+  if (drawn && o.pages.length) { const b = el('div', 'md'); b.append(safe(o.pages.join('\n\n'), {})); l.push(b); } else if (o.pages.length) { const b = el('div', 'pages'); o.pages.forEach((t, k) => { if (paged) b.append(el('h3', null, `Page ${k + 1}`)); b.append(el('pre', f.kind === 'pdf' ? 'prose' : null, t)); }); l.push(b); }
+  if (o.more) note('This is only its beginning.');
+  if (f.open) { const a = el('a', 'btn', f.kind !== 'text' && /\.txt$/.test(f.open) ? 'Save its text' : 'Save the file'), r = el('div', 'sheet-row'); a.href = f.open; a.download = f.kind !== 'text' && /\.txt$/.test(f.open) ? `${f.name}.txt` : f.name; r.append(a); l.push(r); }
+  looks.body.replaceChildren(...l); looks.open(); looks.body.scrollTop = 0;
 }
 function mine(r, m) {
   const k = JSON.stringify([m.text, m.images, m.files, m.at_of]); if (drawn.get(r) === k) return; drawn.set(r, k);
@@ -147,7 +160,7 @@ function mine(r, m) {
   const had = r.adopt && r.querySelector('.pics'); r.adopt = false;   // the same pictures are there already: no second look at them
   if (had && m.images && had.children.length === m.images.length) l.push(had);
   else if (m.images && m.images.length) { const p = el('div', 'pics'); for (const u of m.images) { const b = button('pic', '', () => show(u, b)); b.setAttribute('aria-label', 'Open the picture'); const i = el('img'); i.src = u; i.alt = 'A picture you sent'; i.loading = 'lazy'; i.decoding = 'async'; b.append(i); p.append(b); } l.push(p); }
-  if (m.files && m.files.length) { const p = el('div', 'files'); p.append(...m.files.map(f => fileCard(f))); l.push(p); }
+  if (m.files && m.files.length) { const p = el('div', 'files'); p.append(...m.files.map((f, i) => fileCard(f, null, f.look && (c => lookAt(f, m.n, i, c))))); l.push(p); }
   if (m.text) { const b = el('div', 'bubble'); b.textContent = m.text; b.dir = 'auto'; l.push(b); }
   const acts = el('div', 'acts'); if (m.n) { acts.append(sign('Edit this message', I.pen, () => box.edit(m), 'mini')); if (m.text) { const c = sign('Copy', I.copy, () => copy(m.text, c), 'mini'); acts.append(c); } const b = branches(m); if (b) { acts.append(b); acts.classList.add('stays'); } }
   const touch = matchMedia('(hover: none)').matches; acts.hidden = touch && !acts.classList.contains('stays') && !r.classList.contains('on'); l.push(acts); r.replaceChildren(...l);
@@ -389,9 +402,8 @@ export async function begin(f) {
   foot.inert = true;   // until a chat is open
   box.begin(); const set = settings(), first = list.load();
   if (!store.get('chats.set', null)) await Promise.race([set, wait(1500)]);
-  let id = S.set.open === 'new' ? '' : store.get('chats.open', null); try { id = sessionStorage.getItem('northstar.chats.private') || id; } catch {}
+  let id = S.set.open === 'last' ? store.get('chats.open', null) : ''; try { id = sessionStorage.getItem('northstar.chats.here') ?? id; } catch {}
   if (id === null) { await Promise.race([first, wait(1500)]); id = (list.recent(1)[0] || {}).id || ''; }   // this device was never here: the newest one
   S.id = '\n'; openChat(id); foot.inert = false; first.then(() => { drawStart(); tellFrame(); });
   setTimeout(() => import('chat-set').catch(() => {}), 2500);   // so that the first press on it shows at once
-  set.then(async () => { if (!S.set.first) return; const m = await import('chat-set'); await frame.opened; m.first(); });   // after the entrance, not in it
 }
