@@ -34,7 +34,7 @@ pub async fn open(root: &Path, usual: bool, door_key: &str) -> Result<(TcpListen
     let key = model_key(root).map_err(|e| format!("secrets\\model-key.txt: {e}"))?;
     let l = match if usual { TcpListener::bind((Ipv4Addr::LOCALHOST, USUAL)).await.ok() } else { None } {
         Some(l) => l,
-        None => { let p = run::free_port(&[]).await.ok_or("no free port for the model's address")?; if usual { log::line(&format!("port {USUAL} is taken by another program: the model is at {p}")); } TcpListener::bind((Ipv4Addr::LOCALHOST, p)).await.map_err(|e| e.to_string())? }
+        None => { let p = run::free_port().await.ok_or("no free port for the model's address")?; if usual { log::line(&format!("port {USUAL} is taken by another program: the model is at {p}")); } TcpListener::bind((Ipv4Addr::LOCALHOST, p)).await.map_err(|e| e.to_string())? }
     };
     let port = l.local_addr().map_err(|e| e.to_string())?.port();
     log::line(&format!("the model's address is on port {port}"));
