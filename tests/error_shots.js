@@ -76,7 +76,7 @@ function gateway(sc) {
     if (process.argv[2] && sc.name !== process.argv[2]) continue;
     const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });
     await ctx.route('**/*', gateway(sc));
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     T0 = Date.now();
     await page.goto(ORIGIN + '/' + (sc.hash || ''), { waitUntil: 'domcontentloaded' });

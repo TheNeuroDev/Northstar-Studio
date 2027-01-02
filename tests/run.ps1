@@ -63,6 +63,7 @@ if ($Layer -eq 'fast') {
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'model rename re-points Chat and Code, also with no vision file (models_rename_test.ps1)' { & $ps 'models_rename_test.ps1' }
     Step 'electricity price file: one price, old two-price files added up, on/off and what to count (energy_rate_test.ps1)' { & $ps 'energy_rate_test.ps1' }
+    Step 'The music engine keeps no song and no words once the song is in Studio (music_leftovers_test.ps1)' { & $ps 'music_leftovers_test.ps1' }
     Step 'the real gateway.ps1 starts, empty and configured (gateway_start_test.ps1)' { & $ps 'gateway_start_test.ps1' }
     Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
     Step 'phone and laptop access: Tailscale status, links, saved tailnet name, who may start a step (remote_test.ps1)' { & $ps 'remote_test.ps1' }
@@ -85,6 +86,8 @@ if ($Layer -eq 'fast') {
     Step 'Voice Control: the key, what it opens, computers checking in, on the real gateway (voice_control_test.ps1)' { & $ps 'voice_control_test.ps1' @("$vcPy" | Where-Object { $_ }) }
     if ($vcPy) { Step 'Voice Control bridge: settings, dry runs, stops on a locked screen (voice_bridge_test.py)' { & $vcPy (Join-Path $PSScriptRoot 'voice_bridge_test.py') } }
     else { Skip 'voice_bridge_test.py' 'no Python 3.11 or newer' }
+    if ($vcPy) { Step 'A Clip job leaves no word of the video on the disk, however it ends (clip_private_test.py)' { & $vcPy (Join-Path $PSScriptRoot 'clip_private_test.py') } }
+    else { Skip 'clip_private_test.py' 'no Python 3.11 or newer' }
     $cadPy = if ($env:NORTHSTAR_CAD_PY) { $env:NORTHSTAR_CAD_PY } else { Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'cad\.venv\Scripts\python.exe' }
     if (Test-Path -LiteralPath $cadPy) { Step 'Model: CAD build, script check, fix loop, time limit, cancel (cad_test.py)' { & $cadPy (Join-Path $PSScriptRoot 'cad_test.py') } }
     else { Skip 'cad_test.py' 'the 3D Models engine is not installed (tools\setup-cad.ps1), or NORTHSTAR_CAD_PY' }

@@ -1,6 +1,6 @@
 # Dot-sourced by the tests that need the real gateway.ps1 running: a copy of it on a free port, with empty folders of its own.
 #   . (Join-Path $PSScriptRoot 'scratch_gateway.ps1'); $g = Start-ScratchGateway 'contract'; ... ; Stop-ScratchGateway $g
-# Safe next to a running Northstar: own port, own folders, no leftover-process clean-up (Get-CimInstance is replaced), no
+# Safe next to a running Northstar: own port, own folders, a Code port where nothing answers (not the real Code), no leftover-process clean-up (Get-CimInstance is replaced), no
 # power sampler. ProgramData and the user's home are scratch folders too, because a change to the models makes the gateway
 # rewrite Code's settings, and those live in ProgramData, outside Northstar's own folder.
 # With NORTHSTAR_TEST_DOOR set to a built northstar.exe the copy runs behind the front door, so the same test tests both.
@@ -17,13 +17,17 @@ function Start-ScratchGateway([string]$tag, $swap = @{}, $config = @{}, [int]$po
     if ($env:NORTHSTAR_TEST_DOOR) { Copy-Item -LiteralPath $env:NORTHSTAR_TEST_DOOR "$root\northstar.exe"; if (-not $config['engine-room.json']) { $config = $config.Clone(); $config['engine-room.json'] = if ($env:NORTHSTAR_TEST_ENGINES -eq 'new') { '{ "door": "new", "data": "new", "engines": "new" }' } elseif ($env:NORTHSTAR_TEST_DATA -eq 'new') { '{ "door": "new", "data": "new" }' } else { '{ "door": "new" }' } } }
     foreach ($k in $config.Keys) { [IO.File]::WriteAllText("$root\config\$k", $config[$k], $u8) }
     $src = [IO.File]::ReadAllText("$root\gateway.ps1"); $first = "`$ErrorActionPreference = 'Stop'"
-    $all = [ordered]@{ '$Port   = 1240' = "`$Port   = $port"; '"http://+:$Port/"' = '"http://127.0.0.1:$Port/"' }; foreach ($k in $swap.Keys) { $all[$k] = $swap[$k] }
+    $all = [ordered]@{ '$Port   = 1240' = "`$Port   = $port"; '"http://+:$Port/"' = '"http://127.0.0.1:$Port/"'; '$Code   = ''http://127.0.0.1:4096''' = "`$Code   = 'http://127.0.0.1:$(Free-Port)'" }; foreach ($k in $swap.Keys) { $all[$k] = $swap[$k] }
     foreach ($k in $all.Keys) { if (-not $src.Contains($k)) { throw "gateway.ps1 no longer has: $k" }; $src = $src.Replace($k, $all[$k]) }
     [IO.File]::WriteAllText("$root\gateway.ps1", $src.Insert($src.IndexOf($first), "function Get-CimInstance { }`r`n"), $u8)
     $en = [IO.File]::ReadAllText("$root\gw\energy.ps1"); $go = '$EnergyHandle = $EnergyPs.BeginInvoke()'
     if (-not $en.Contains($go)) { throw "energy.ps1 no longer has: $go" }
     [IO.File]::WriteAllText("$root\gw\energy.ps1", $en.Replace($go, ''), $u8)
     if ($config['engine-room.json'] -match '"data": "new"') { New-Item -ItemType Directory -Force "$tmp\Chats", "$tmp\Studio" | Out-Null; $o = & "$root\northstar.exe" data import --root $root; if ($LASTEXITCODE) { throw "the move into the store failed: $o" } }
+    # Icons go to a folder of this copy, never to the real Desktop.
+    $sc = [IO.File]::ReadAllText("$root\tools\shortcuts.ps1"); $dirs = "@{ desktop = [Environment]::GetFolderPath('Desktop'); start = [Environment]::GetFolderPath('Programs') }"
+    if (-not $sc.Contains($dirs)) { throw "shortcuts.ps1 no longer has: $dirs" }
+    [IO.File]::WriteAllText("$root\tools\shortcuts.ps1", $sc.Replace($dirs, "@{ desktop = '$tmp\Desktop'; start = '$tmp\Programs' }"), $u8)
     $keep = @{ ProgramData = $env:ProgramData; USERPROFILE = $env:USERPROFILE }
     try {
         $env:ProgramData = "$tmp\ProgramData"; $env:USERPROFILE = "$tmp\Home"
