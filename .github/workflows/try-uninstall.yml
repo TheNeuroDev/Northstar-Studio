@@ -1,0 +1,63 @@
+name: Try the uninstaller
+on:
+  push:
+    branches: ['try/**']
+permissions:
+  contents: read
+jobs:
+  quick:
+    name: Quick
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The scripts' own tests
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $bad = 0; foreach ($t in 'uninstall_test', 'setup_test', 'install_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }; exit $bad
+      - name: The pages
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $d = "$env:RUNNER_TEMP\e2e"; npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error; $env:NODE_PATH = "$d\node_modules"
+          $bad = 0; foreach ($t in 'manage_uninstall_e2e', 'models_e2e', 'manage_page_e2e') { "== $t"; node "tests\$t.js"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }; exit $bad
+  whole:
+    name: Whole
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      CARGO_TERM_COLOR: never
+      OPENSSL_SRC_PERL: 'C:\Strawberry\perl\bin\perl.exe'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: bash
+        working-directory: engine-room
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin northstar --example stand_in
+      - name: Uninstall, and what is left
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_PICTURES = "$env:RUNNER_TEMP\uninstall-window"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\manage_uninstall_test.ps1 -Exe (Resolve-Path engine-room\target\debug\northstar.exe).Path -StandIn (Resolve-Path engine-room\target\debug\examples\stand_in.exe).Path; exit $LASTEXITCODE
+      - name: The pictures as text
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($f in Get-ChildItem "$env:RUNNER_TEMP\uninstall-window" -Filter *.png -ErrorAction SilentlyContinue) {
+            $m = [Drawing.Image]::FromFile($f.FullName); "SIZE $($f.Name) $($m.Width) $($m.Height)"; $s = New-Object IO.MemoryStream; $m.Save($s, [Drawing.Imaging.ImageFormat]::Jpeg); $b = [Convert]::ToBase64String($s.ToArray())
+            for ($i = 0; $i -lt $b.Length; $i += 4000) { "PIC $($f.Name) $($b.Substring($i, [Math]::Min(4000, $b.Length - $i)))" } }
+      - name: How its window looked
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uninstall-window
+          path: ${{ runner.temp }}/uninstall-window/
+          if-no-files-found: ignore
+          retention-days: 7
