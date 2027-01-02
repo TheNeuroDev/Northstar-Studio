@@ -194,10 +194,12 @@ const PARTS = {
     await Promise.all([1, 2, 3].map(seed => part('quick presses ' + seed, PHONE, async ({ p, ok, where }) => {
       const log = await p.evaluate(async seed => {
         const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n, log = [], press = s => { const e = document.querySelector(s); if (e) e.click(); log.push(s); };
+        // Never more often Back than there are steps: that leaves the page, rightly. On a busy computer the last ones are still on their way, and each may take an empty step with it.
+        let way = 0; addEventListener('popstate', () => { way = Math.max(0, way - 1); }); const can = () => history.state && history.state.i > 2 + 2 * way, back = () => { way++; history.back(); log.push('back'); };
         for (let i = 0; i < 40; i++) {
           const d = document.querySelector('dialog[open]'), r = rnd(10);
-          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && history.state && history.state.i > 2) { history.back(); log.push('back'); } }
-          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (history.state && history.state.i > 2) { history.back(); log.push('back'); }
+          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && can()) back(); }
+          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (can()) back();
           await new Promise(r => setTimeout(r, [5, 20, 40, 70, 130, 200][rnd(6)]));
         }
         await new Promise(r => setTimeout(r, 2500)); return log;
@@ -447,9 +449,10 @@ const PARTS = {
       await ctx.addInitScript(watch); await p.goto(f.url + '/look.css'); await p.goto(f.url + '/' + hash); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); const want = name.split(',')[0].replace('settings', 'manage');
       await until('it is open', async () => await at() === want); await wait(900); const w = await p.evaluate(() => window.__way); ok('nothing moves to a side before the first press', w.length === 1 && w[0] === STILL, w);
       const y = dev === WIDE; await old().evaluate(() => { const was = parent.Element.prototype.animate; parent.__slid = []; parent.Element.prototype.animate = function (k, o) { if (this.id === 'old') parent.__slid.push(JSON.stringify(k)); return was.call(this, k, o); }; });
-      const to = want === 'studio' ? 'code' : 'studio'; await go(p, to); await until('the next one', async () => await at() === to); await wait(1500);
+      // bare: pressed without a pointer, as a screen reader or voice control does.
+      const to = want === 'studio' ? 'code' : 'studio', bare = want === 'gallery'; if (bare) await p.evaluate(k => document.querySelector(`#sections [data-go="${k}"]`).click(), to); else await go(p, to); await until('the next one', async () => await at() === to); await wait(1500);
       const s = await p.evaluate(() => ({ cam: Entrance.sky.side.map(v => +v.toFixed(3)), scene: document.getElementById('scene').style.transform, slid: window.__slid })), cam = y ? s.cam[0] === 0 && s.cam[1] : s.cam[1] === 0 && s.cam[0], by = /^translate\((.+?)px, (.+?)px\)$/.exec(s.scene).slice(1).map(Number);
-      ok(`after it the sky moves ${y ? 'up and down' : 'sideways'} only, and its worlds with it`, cam && (y ? by[0] === 0 && by[1] * cam < 0 : by[1] === 0 && by[0] * cam < 0), s); if (want !== 'manage') ok('so does the page', s.slid.length === 1 && s.slid[0].includes(y ? 'translateY' : 'translateX'), s.slid);
+      ok(`after it${bare ? ', pressed without a pointer,' : ''} the sky moves ${y ? 'up and down' : 'sideways'} only, and its worlds with it`, cam && (y ? by[0] === 0 && by[1] * cam < 0 : by[1] === 0 && by[0] * cam < 0), s); if (want !== 'manage') ok('so does the page', s.slid.length === 1 && s.slid[0].includes(y ? 'translateY' : 'translateX'), s.slid);
     }, { at: hash, was });
     await Promise.all([0, 1, 2].map(async k => { for (const s of starts.filter((_, i) => i % 3 === k)) await first(s); }));
 
