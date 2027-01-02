@@ -2,6 +2,7 @@
 //! the voice server and ACE-Step, without a model. Which one it is it tells by what it is told. What goes wrong is written in a file
 //! `stand-in.json` beside the program, read again at each request:
 //!   {"load_ms": 300, "refuse": "CUDA error: out of memory", "job_ms": 500, "die": "job", "hang": true, "child": true}
+//! "refuse_if": "--an-option" refuses only when it is told that. `--help` lists the options of "knows", or two new ones.
 //! It writes one line per start, job and end into `stand-in.log` there. (Not part of Northstar: `cargo build` leaves it out.)
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::possible_missing_else, clippy::zombie_processes)]
 use serde_json::{Value, json};
@@ -28,10 +29,17 @@ fn main() {
     if a.iter().any(|x| x == "--sleep") { std::thread::sleep(Duration::from_secs(600)); return; } // a child of an engine
     if a.iter().any(|x| x == "--list-devices") { println!("Available devices:\n  Vulkan0: Built in (512 MiB)\n  Vulkan1: Red (12288 MiB, 12000 MiB free)"); return; }
     let env = |n: &str| std::env::var(n).unwrap_or_default();
+    if a.iter().any(|x| x == "--help") {
+        let me = Me { what: "llm", key: String::new(), home, born: Instant::now(), jobs: Mutex::default(), loaded: Mutex::default(), talks: Mutex::default(), busy: Mutex::default() };
+        me.note("helps");
+        println!("----- common params -----\n-c,    --ctx-size N   size of the context\n{}", me.set("knows").as_str().unwrap_or("-ub,   --ubatch-size N   physical batch\n--moe-cache-mib N   GPU cache size in MiB"));
+        return;
+    }
     let (what, port, key) = if a.iter().any(|x| x == "-m") { ("llm", after("--port"), env("LLAMA_API_KEY")) } else if a.iter().any(|x| x == "--listen-port") { ("image", after("--listen-port"), String::new()) } else if a.iter().any(|x| x.contains("acestep.api_server")) { ("music", after("--port"), env("ACESTEP_API_KEY")) } else if a.iter().any(|x| x.contains("speech_server")) { ("speech", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) } else { ("voice", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) };
     let me = Arc::new(Me { what, key, home, born: Instant::now(), jobs: Mutex::default(), loaded: Mutex::default(), talks: Mutex::default(), busy: Mutex::default() });
     me.note(&format!("starts {}", json!({ "args": a[1..], "cuda": env("CUDA_VISIBLE_DEVICES"), "vulkan": env("GGML_VK_VISIBLE_DEVICES"), "offline": env("HF_HUB_OFFLINE"), "door": env("NORTHSTAR_DOOR_KEY") })));
     if me.set("child") == true { std::process::Command::new(std::env::current_exe().unwrap()).arg("--sleep").spawn().unwrap(); }
+    if me.set("refuse_if").as_str().is_some_and(|o| a.iter().any(|x| x == o)) { println!("load: CUDA error: out of memory"); std::process::exit(1); }
     if let Some(why) = me.set("refuse").as_str() { std::thread::sleep(Duration::from_millis(me.ms("load_ms", 50))); println!("load: {why}"); std::process::exit(1); }
     // Another program was faster: only at the first start.
     if me.set("taken") == true && std::fs::read_to_string(me.home.join("stand-in.log")).unwrap().matches(" starts ").count() == 1 { println!("couldn't bind HTTP server socket"); std::process::exit(1); }

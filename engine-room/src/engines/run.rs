@@ -48,6 +48,8 @@ pub struct Running {
     pub at: At,
     pub same: String,
     pub model: String,
+    /// See `Spec`.
+    pub tuned: Option<String>,
     group: Arc<platform::Group>,
     log: PathBuf,
     /// Its last words, for the page. They are never written down once it is up (`keep`).
@@ -93,7 +95,7 @@ async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken) -> Result<Runn
     // Its last words are in the log before anybody hears that it ended. Something it started may hold the line open: that isn't waited for.
     tokio::spawn(async move { let r = child.wait().await; let _ = tokio::time::timeout(Duration::from_secs(2), async { for s in said.into_iter().flatten() { let _ = s.await; } }).await; let _ = tx.send(Some(match r { Ok(s) => s.code().map_or_else(|| "ended from outside".into(), |c| format!("code {c}")), Err(e) => e.to_string() })); });
     log::line(&format!("{} starts on {port}: {}", s.name, s.exe.display()));
-    let r = Running { name: s.name, title: s.title, at: At { port, key, http: http.clone() }, same: s.same.clone(), model: s.model.clone(), group, log: s.log.clone(), last, up, ended };
+    let r = Running { name: s.name, title: s.title, at: At { port, key, http: http.clone() }, same: s.same.clone(), model: s.model.clone(), tuned: s.tuned.clone(), group, log: s.log.clone(), last, up, ended };
     let mut end = r.ended.clone();
     loop {
         let ask = r.at.ask(Method::GET, s.ready, None, Duration::from_secs(5));

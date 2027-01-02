@@ -5,6 +5,8 @@
   "_look_readme": "brand.accent: your own color as #rrggbb, empty = the built-in colors. brand.density: how roomy the controls are: empty = spacious, moderate or tight. startView: studio, chat, code, or empty = where you left off. setupDone: true = the welcome screen does not open by itself. The welcome screen sets these.",
   "startView": "",
   "setupDone": false,
+  "_tuneMixtures_readme": "true = when a mixture-of-experts model is bigger than an NVIDIA card, its launch settings are worked out from the card memory that is free at that moment (experts in RAM, the most used ones also on the card, more words read at once). If it does not load that way, it starts with the usual settings and stays with them. Needs Northstar's new engine room and a llama-server that knows --moe-cache-mib. Off by default: tried on one computer only, and answers were not compared yet. Applies at the next model load.",
+  "tuneMixtures": false,
   "_voiceControl_readme": "Code > Voice Control. phoneCheck: true = phones and tablets get a pop-up instead of the tab. thinking: false = Freefall's model answers without thinking first (faster). Set them in the tab's settings.",
   "voiceControl": { "phoneCheck": true, "thinking": false },
   "_limits_readme": "All optional; the values shown are the defaults. Restart the gateway after changing them.",

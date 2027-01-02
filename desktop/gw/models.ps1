@@ -291,8 +291,8 @@ function Update-OcModels {
     Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\mode.ps1", 'rules') | Out-Null
 }
 # Makes a model file Chat's or Code's (chat-model.json / code-model.json). Its own name and the vision projector that
-# belongs to it (the vision file sharing the longest name prefix, >= 16 characters) come along; flags tuned for the
-# old model are dropped. Picking the other role's model copies its name and server settings too, so Chat and Code share one
+# belongs to it (the vision file sharing the longest name prefix, >= 16 characters) come along; what was tuned for the
+# old model is dropped: its flags, and how many layers of experts stay in memory (-1: llama.cpp places the new one). Picking the other role's model copies its name and server settings too, so Chat and Code share one
 # llama-server (no reload on switch). Back to the default model clears the overrides.
 function Set-LlmModel($role, $full) {
     $other = if ($role -eq 'chat') { 'code' } else { 'chat' }
@@ -307,7 +307,7 @@ function Set-LlmModel($role, $full) {
         # The first model on this PC: nobody has tuned it for this card yet, so let llama.cpp place it.
         if (-not ($d -and $d['gguf']) -and -not $cfg.Contains('cpu_moe')) { $cfg['cpu_moe'] = -1 }
     }
-    if ((Get-LlmCfg $role).gguf -ne $full -and $cfg.Contains('extra_args')) { $cfg.Remove('extra_args') }
+    if ((Get-LlmCfg $role).gguf -ne $full) { foreach ($k in 'extra_args', 'cpu_moe') { if ($cfg.Contains($k)) { $cfg.Remove($k) } }; if ($full -ne $def.gguf) { $cfg['cpu_moe'] = -1 } }
     $o = Get-LlmCfg $other
     if ($full -eq $o.gguf) { foreach ($k in 'name', 'ctx', 'cpu_moe', 'kv_type', 'extra_args') { $cfg[$k] = $o[$k] } }
     New-Item -ItemType Directory -Force -Path $LlmCfgDir | Out-Null

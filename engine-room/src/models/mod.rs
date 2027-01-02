@@ -4,6 +4,7 @@ pub mod config;
 pub mod fit;
 #[allow(dead_code)]
 pub mod gguf;
+pub mod launch;
 
 use crate::{data::downloads::{Download, Part}, files};
 use serde_json::Value;
