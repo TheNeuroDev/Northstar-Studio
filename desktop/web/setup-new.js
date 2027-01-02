@@ -84,7 +84,7 @@ const SCREENS = [
     const a = await part('safe', 'safe', code, { only: 'code', changed(g) { has = g.recovery.is === 'checked'; draw(); } }), b = await part('login', 'login', lock, { only: 'choose' });
     // Without an icon the only way back in is the address. Asked once, here, and made on Finish (gw\setup.ps1).
     const is = await get('/gw/shortcuts').catch(() => null);
-    if (is && is.here && !is.asked) { icons = icons || { desktop: true, start: true }; const c = el('div', 'card pad'); c.append(toggle('Desktop', '', icons.desktop, on => { icons.desktop = on; }), toggle('Start menu', is.taken ? 'An existing "Northstar" shortcut is kept. This one is named "Northstar on this computer".' : '', icons.start, on => { icons.start = on; })); s.append(el('h2', 'su-h', 'Shortcuts'), c); }
+    if (is && is.here && !is.asked) { icons = icons || { desktop: true, start: true }; const c = el('div', 'card'); c.append(toggle('Desktop', '', icons.desktop, on => { icons.desktop = on; }), toggle('Start menu', is.taken ? 'An existing "Northstar" shortcut is kept. This one is named "Northstar on this computer".' : '', icons.start, on => { icons.start = on; })); s.append(el('h2', 'su-h', 'Shortcuts'), c); }
     return { live(k) { a.live?.(k); b.live?.(k); }, end() { a.end?.(); b.end?.(); }, label: () => 'Finish', says: () => has ? '' : 'No recovery code yet. It can also be created later, in Settings.' };
   } },
 ];

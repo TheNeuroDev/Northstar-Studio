@@ -29,7 +29,7 @@ const PARTS = {
       await S.locator('[data-key="image"] .feat-tick').click(); await S.locator('[data-key="voice"] .feat-tick').click(); await fits('features'); await shot(sz + '-setup-features'); await on('models');
       ok('only now they are added, in order', posted('/parts').map(b => b.do + ' ' + b.key).join() === 'add llm,add image,add voice', posted('/parts')); ok('a tab for each kind of model', (await S.locator('.su-tab').evaluateAll(l => l.map(b => b.firstChild.textContent))).join() === 'Chat,Image,Video,Voice');
       await until('models that fit are suggested', () => S.locator('.offer').count().then(n => n >= 2), 8000); await fits('models'); await shot(sz + '-setup-models');
-      await S.locator('.offer [data-get]').first().click(); await until('a press starts one download', () => G.did.filter(d => /download/.test(d[0])).length > 0);
+      await S.locator('.offer [data-get]').first().click(); await until('a press starts one download', () => G.did.filter(d => /download/.test(d[0])).length > 0); await wait(300); ok('its tab says so, and no notice covers the screen', await p.locator('.say').count() === 0 && /Downloading/.test(await S.locator('.su-tab').first().innerText()), await S.locator('.su-tab').first().innerText());
       await S.locator('.su-tab', { hasText: 'Voice' }).click(); ok('Voice says that its engine comes first', /once Voice is installed/.test(await S.locator('.su-find').innerText())); G.m.part('voice', null); await until('and opens by itself when that is there', async () => !/once Voice is installed/.test(await S.locator('.su-find').innerText()), 5000);
       await on('remote'); await until('the real steps of the remote connection', () => S.locator('.rm-steps li, .rm-pair').count()); await fits('remote'); await shot(sz + '-setup-remote'); await on('safe');
       await until('the recovery code and the lock', async () => await S.locator('text=Create recovery code').isVisible() && await S.locator('.choice-row').count() === 1); ok('without a code it says so, and doesn\'t hold you up', /No recovery code yet/.test(await says()) && await next.isEnabled() && await next.innerText() === 'Finish'); await fits('safe'); await shot(sz + '-setup-safe');
@@ -53,7 +53,7 @@ const PARTS = {
   // Closed in the middle: it opens on the same screen.
   async again() {
     await at('stopped and gone on', WIDE, async ({ p, S, screen, ok, until, on }) => {
-      await on('mode'); await S.locator('[data-mode="connected"]').click(); await on('features'); await until('features', () => S.locator('.feat').count()); await on('models'); await p.reload(); await until('the same screen, with its tabs', async () => await screen() === 'models' && await S.locator('.su-tab').count() > 1, 15000); ok('Back leads to the features', await S.locator('.su-foot .quiet').isVisible());
+      await on('mode'); await S.locator('[data-mode="connected"]').click(); await on('features'); await until('features', () => S.locator('.feat').count()); await on('models'); await p.reload(); await until('the same screen, with its tab: only Chat was ticked', async () => await screen() === 'models' && await S.locator('.su-tab').count() === 1, 15000); ok('Back leads to the features', await S.locator('.su-foot .quiet').isVisible());
       await S.locator('.su-foot .quiet').click(); await until('which are on their way', async () => await screen() === 'features' && await S.locator('.feat').count() > 0);
     });
   },
