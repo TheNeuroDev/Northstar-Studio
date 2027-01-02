@@ -145,7 +145,7 @@ async fn what_cant_be_made_is_said_at_once() {
     assert_eq!(no("/gw/use", &[], json!({ "engine": "image", "profile": "gone" })).await, "unknown profile");
     assert_eq!(no("/gw/use", &[], json!({ "engine": "toaster" })).await, "unknown engine");
     assert_eq!(no("/gw/upscale", &[], json!({ "id": "nothing" })).await, "image not found");
-    assert_eq!(no("/gw/voice/tts", &[], json!({ "text": "  " })).await, "There is nothing to say.");
+    assert_eq!(no("/gw/voice/tts", &[], json!({ "text": "  " })).await, "There is no text to speak.");
     std::fs::remove_dir_all(m.r.0.join("audio/ace-step/.venv")).unwrap();
     assert!(no("/gw/music", &[], json!({ "prompt": "x" })).await.contains("Music isn't added yet"));
     std::fs::remove_file(m.r.0.join("image-models/fine.gguf")).unwrap();
@@ -156,12 +156,26 @@ async fn what_cant_be_made_is_said_at_once() {
     assert!(m.old.heard.lock().unwrap().is_empty());
 }
 #[tokio::test(flavor = "multi_thread")]
+async fn a_job_says_how_long_its_own_steps_still_take() {
+    let m = room(json!({ "job_ms": 8000 })).await;
+    let mut p = picture("slow"); p["sample_params"] = json!({ "sample_steps": 16 });
+    let (_, a) = m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], p).await;
+    let at = format!("/sdcpp/v1/jobs/{}", a["id"].as_str().unwrap());
+    let first = m.until(&at, "it works", |v| v["status"] == "generating" && v["progress"]["total"] == 16).await;
+    assert!(first["left"].is_null(), "nothing measured yet: {first}");
+    let v = m.until(&at, "a time", |v| v["left"].is_u64()).await;
+    let (left, rest) = (v["left"].as_u64().unwrap(), 16 - v["progress"]["completed"].as_u64().unwrap());
+    assert!(left >= 1 && left <= rest && rest < 15, "half a second a step: {v}"); // twice that on a busy computer
+    m.until(&at, "it is made", |v| v["status"] == "completed" && v["left"].is_null()).await;
+}
+#[tokio::test(flavor = "multi_thread")]
 async fn one_ask_is_one_job_and_the_line_can_be_changed() {
     let m = room(json!({ "job_ms": 1500 })).await;
     let ask = async |n: u32| m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", &format!("j_0000000{n}")), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture(&format!("p{n}"))).await;
     for n in [1, 1, 2, 3, 3] { let (c, a) = ask(n).await; assert_eq!((c, &a["id"]), (202, &json!(format!("j_0000000{n}")))); }
-    m.until("/sdcpp/v1/jobs/j_00000001", "the first runs", |v| v["status"] == "generating" && v["preview"]["b64_json"].is_string() && v["progress"]["steps"] == 4).await;
+    m.until("/sdcpp/v1/jobs/j_00000001", "the first runs", |v| v["status"] == "generating" && v["preview"]["b64_json"].is_string() && v["progress"]["total"] == 4).await;
     assert_eq!((&m.get("/sdcpp/v1/jobs/j_00000002").await.1["queue_position"], &m.get("/sdcpp/v1/jobs/j_00000003").await.1["queue_position"]), (&json!(1), &json!(2)));
+    assert!(m.get("/sdcpp/v1/jobs/j_00000002").await.1["left"].is_null(), "what waits has no measured time");
     // The card is asked for: it says what is in the way, and that it is asked for.
     let (c, a) = m.post("/gw/use", json!({ "engine": "llm" })).await;
     assert_eq!((c, &a["error"], a["status"]["running"].as_array().unwrap().len()), (409, &json!("media-busy"), 4));
@@ -407,6 +421,10 @@ async fn an_engine_that_is_still_being_installed_is_waited_for() {
         part(k, "failed");
         let (c, a) = m.post("/gw/use", json!({ "engine": engine })).await;
         assert!(c == 503 && a["error"].as_str().unwrap().ends_with("could not be installed: no room"), "{engine} {k}: {c} {a}");
+        // Files of an older Northstar that nobody has asked for since count as not added: what they start may be blocked by Windows.
+        part(k, "old");
+        let (c, a) = m.post("/gw/use", json!({ "engine": engine })).await;
+        assert!(c == 503 && a["error"].as_str().unwrap().ends_with("isn't added yet. Add it in Manage > Add or remove features."), "{engine} {k}: {c} {a}");
         part(k, "off");
     }
     assert_eq!((m.get("/gw/status").await.1["wish"].clone(), m.did("start")), (Value::Null, 0), "nothing was loaded and nothing is waited for here: the page asks again");

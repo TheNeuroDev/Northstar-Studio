@@ -46,7 +46,7 @@ async function quiet(browser, hash, setup) {
   // On an install whose first-time setup isn't finished, its window covers the page. "Skip setup" closes it here only: what
   // the page sends stays in this browser (above), so Northstar still shows its setup the next time you open it.
   if (await page.evaluate(() => !document.querySelector('#welcome').hidden)) {
-    try { await page.click('.wc-skip, #welcome > button:has-text("Close")', { timeout: 60000 }); await page.waitForSelector('#welcome', { state: 'hidden', timeout: 5000 }); }
+    try { await page.click('.wc-skip, #welcome > button:has-text("Close")', { timeout: 60000 }); await page.click('#wcOpen', { timeout: 1000 }).catch(() => {}); await page.waitForSelector('#welcome', { state: 'hidden', timeout: 5000 }); }
     catch { await c.close(); throw new Error('the first-time setup window covers the page and could not be closed. Finish or skip setup in Northstar, then measure again'); }
     if (!SETUP) say('     Setup is not finished on this Northstar. Its window is closed in the test browser only.'); SETUP = ', with the unfinished setup window closed';
   }
