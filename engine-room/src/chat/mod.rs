@@ -13,7 +13,7 @@ pub mod routes;
 pub mod tools;
 pub mod write;
 
-use crate::{Door, data::{Data, Fault, Res, chats::private_id, json, now, settings}, engines::Engines, live::Live, log};
+use crate::{Door, data::{Data, Fault, Res, chats::private_id, json, now, settings, tree::web_usual}, engines::Engines, live::Live, log};
 use serde_json::{Map, Value, json};
 use std::{collections::{HashMap, VecDeque}, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tokio::sync::{oneshot, watch};
@@ -88,7 +88,9 @@ impl Chats {
         if !private_id(id) { return Ok(Some(self.data.clone())); }
         if let Some(d) = self.looked_at(id) { return Ok(Some(d)); }
         let (d, s) = (Arc::new(Data::private()?), self.settings()?);
-        { let c = d.db()?; for (k, v) in [("web", s.web), ("think", s.think)] { settings::set(&c, "chat", k, &v.into())?; } }
+        d.offline.store(self.data.offline.load(Relaxed), Relaxed);
+        let (web, offline) = { let c = self.data.db()?; (web_usual(&c, 0)?, settings::get(&c, "chat", "web_offline")?.unwrap_or_default()) };
+        { let c = d.db()?; for (k, v) in [("web", web.into()), ("web_offline", offline), ("think", s.think.into())] { settings::set(&c, "chat", k, &v)?; } }
         // Two sends at the same moment: one of them made it.
         let d = { let mut l = self.private.lock().map_err(|_| Fault("the store is not usable any more".into()))?; if let Some(p) = l.get(id) { return Ok(Some(p.0.clone())); }
             if self.has_ended(id) { return Ok(None); } l.insert(id.into(), (d.clone(), Instant::now())); d };
@@ -120,13 +122,12 @@ impl Chats {
     /// The list is different, or somebody began or ended an answer.
     pub fn told(&self) {
         let n = self.sync.fetch_add(1, Relaxed) + 1;
-        self.live.say("chats", &json!({ "sync": n, "writing": self.writing().iter().filter(|i| !private_id(i)).collect::<Vec<_>>() }));
+        self.live.say("chats", &json!({ "sync": n, "net": self.data.offline.load(Relaxed), "writing": self.writing().iter().filter(|i| !private_id(i)).collect::<Vec<_>>() }));
     }
     pub fn writing(&self) -> Vec<String> { let mut l: Vec<String> = self.rooms.lock().map_or_else(|_| Vec::new(), |r| r.values().filter(|r| r.writes()).map(|r| r.id.clone()).collect()); l.sort(); l }
     /// Something changed chats past this Chat: today's page on another device, or Recently deleted.
     pub fn changed_elsewhere(self: &Arc<Self>) {
-        if let Ok(l) = self.rooms.lock() { for r in l.values() { r.changed(); } }
-        self.told();
+        self.changed_all();
         // One that came back may have a question that still waits for its answer.
         let me = self.clone();
         tokio::spawn(async move { match me.store(Data::due).await { Ok(l) => for id in l { me.work(&id); }, Err(e) => log::line(&format!("the answers that wait: {e}")) } });
@@ -190,19 +191,45 @@ impl Chats {
         // On until somebody turns it off, as today's page has it too.
         let on = on.is_none_or(|v| json::yes(Some(&v)));
         let memory = if !on { "off" } else { match kept.as_deref() { Some("ask") => "ask", Some("told") => "told", Some("show") if auto => "show", _ if auto => "show", _ => "told" } };
-        // Web search is on where the private search is: that one goes out only after somebody has installed it and switched it on (tools::web).
-        Ok(Settings { open: if of("open")?.is_some_and(|v| v == "last") { "last" } else { "new" }, memory, web: yes("web", true)?, web_show: of("web_show")?.map(|v| json::yes(Some(&v))), think: yes("think", false)?, persona: of("persona")?.map(|v| json::text(Some(&v)).to_string()).unwrap_or_default(), creativity: num("creativity", 0.7)?.clamp(0.0, 2.0), longest: num("longest", 0.0)?.clamp(0.0, 1_000_000.0) as i64, frames: num("frames", 8.0)?.clamp(2.0, 16.0) as i64, sound_secs: num("sound_secs", 120.0)?.clamp(10.0, 600.0) as i64, aloud: yes("aloud", false)? })
+        // In Connected, web search is on where the private search is: that one goes out only after somebody has installed it and switched it on (tools::web).
+        Ok(Settings { open: if of("open")?.is_some_and(|v| v == "last") { "last" } else { "new" }, memory, web: web_usual(&c, self.data.offline.load(Relaxed))?, web_show: of("web_show")?.map(|v| json::yes(Some(&v))), think: yes("think", false)?, persona: of("persona")?.map(|v| json::text(Some(&v)).to_string()).unwrap_or_default(), creativity: num("creativity", 0.7)?.clamp(0.0, 2.0), longest: num("longest", 0.0)?.clamp(0.0, 1_000_000.0) as i64, frames: num("frames", 8.0)?.clamp(2.0, 16.0) as i64, sound_secs: num("sound_secs", 120.0)?.clamp(10.0, 600.0) as i64, aloud: yes("aloud", false)? })
     }
+    /// Chat's row in the network mode (network.rs): off in Offline first, in every chat, as it was in Connected. `first`: it was chosen in setup,
+    /// so nothing was on before, and nothing comes on by itself later. An answer that is being written searches no more.
+    pub fn offline(&self, is: bool, first: bool) -> Res<()> {
+        if is == (self.data.offline.load(Relaxed) != 0) { return Ok(()); }
+        let n = if is {
+            let mut c = self.data.db()?;
+            let t = c.transaction()?;
+            let n = settings::get(&t, "chat", "offline_times")?.and_then(|v| v.as_i64()).unwrap_or(0) + 1;
+            settings::set(&t, "chat", "offline_times", &n.into())?;
+            if first { settings::set(&t, "chat", "web", &false.into())?; }
+            t.commit()?;
+            n
+        } else { 0 };
+        self.goes(n);
+        Ok(())
+    }
+    /// The program begins in Offline first: the same time in it goes on.
+    pub fn still_offline(&self) -> Res<()> { let n = settings::get(&*self.data.db()?, "chat", "offline_times")?.and_then(|v| v.as_i64()).unwrap_or(0).max(1); self.goes(n); Ok(()) }
+    fn goes(&self, n: i64) {
+        self.data.offline.store(n, Relaxed);
+        if let Ok(l) = self.private.lock() { for (d, _) in l.values() { d.offline.store(n, Relaxed); } }
+        self.changed_all();
+    }
+    fn changed_all(&self) { if let Ok(l) = self.rooms.lock() { for r in l.values() { r.changed(); } } self.told(); }
     pub fn set(&self, a: &Map<String, Value>) -> Res<Result<(), String>> {
         let mut c = self.data.db()?;
         let t = c.transaction()?;
         let mut notes = false;
         for (k, v) in a {
+            let offline = self.data.offline.load(Relaxed);
+            if k == "web" && offline != 0 { settings::set(&t, "chat", "web_offline", &if json::yes(Some(v)) { offline } else { 0 }.into())?; continue; }
             let v = match k.as_str() {
                 "web" | "web_show" | "think" | "aloud" => Value::Bool(json::yes(Some(v))),
                 "open" if v == "last" || v == "new" => v.clone(),
                 "persona" => Value::String(json::text(Some(v)).chars().take(8000).collect()),
-                "creativity" | "longest" | "frames" | "sound_secs" => match json::number(Some(v)) { Some(n) if n >= 0.0 => json!(n), _ => return Ok(Err(format!("{k} has to be a number."))) },
+                "creativity" | "longest" | "frames" | "sound_secs" => match json::number(Some(v)) { Some(n) if n >= 0.0 => json!(n), _ => return Ok(Err(format!("{k} must be a number."))) },
                 "memory" if ["off", "show", "ask", "told"].iter().any(|w| v == w) => {
                     settings::set(&t, "memory", "enabled", &Value::Bool(v != "off"))?;
                     // The same choice for Code's agent: may it save by itself?
@@ -212,7 +239,7 @@ impl Chats {
                     if v == "off" { continue; }
                     v.clone()
                 }
-                _ => return Ok(Err(format!("{k} is no setting of Chat, or not one that it can have."))),
+                _ => return Ok(Err(format!("{k} is not a valid Chat setting or value."))),
             };
             settings::set(&t, "chat", k, &v)?;
         }
@@ -231,12 +258,12 @@ async fn on<T: Send + 'static>(d: Arc<Data>, f: impl FnOnce(&Data) -> Res<T> + S
 /// Why an answer is not whole, in a sentence.
 pub fn cut(why: &str) -> Value {
     json!({ "why": why, "say": match why {
-        "stopped" => "You stopped this answer.",
-        "restart" => "Northstar was restarted while this was being written.",
-        "needed" => "This was cut off: the graphics card was needed for something else.",
-        "full" => "There was no room left for the rest of this answer.",
-        "longest" => "This answer reached the longest length that is set in Chat's settings.",
-        _ => "The model stopped before it was finished.",
+        "stopped" => "Stopped.",
+        "restart" => "Northstar restarted while this answer was being generated.",
+        "needed" => "Interrupted: the GPU was needed for another job.",
+        "full" => "The context limit was reached before the answer was complete.",
+        "longest" => "The maximum response length was reached.",
+        _ => "The model stopped before the answer was complete.",
     } })
 }
 /// The same with words of its own.

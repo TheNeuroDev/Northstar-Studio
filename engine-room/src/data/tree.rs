@@ -5,6 +5,7 @@ use super::{Data, Fault, HERE, ME, Res, chats::{self, KEEP, MARK, PLACE, TEXT, e
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
+use std::sync::atomic::Ordering::Relaxed;
 
 /// How many messages a page gets at once.
 pub const WINDOW: usize = 60;
@@ -17,8 +18,8 @@ pub struct Row { pub n: i64, pub parent: Option<i64>, pub role: String, pub stat
 pub struct No(pub u16, pub &'static str, pub &'static str);
 pub type Told<T> = Res<Result<T, No>>;
 fn no<T>(code: u16, word: &'static str, say: &'static str) -> Told<T> { Ok(Err(No(code, word, say))) }
-const NO_CHAT: No = No(404, "gone", "This chat is not there any more. It may have been deleted on another device.");
-const NO_MESSAGE: No = No(404, "gone", "This message is not there any more.");
+const NO_CHAT: No = No(404, "gone", "This chat no longer exists. It may have been deleted on another device.");
+const NO_MESSAGE: No = No(404, "gone", "This message no longer exists.");
 
 /// What a page sends: a new message at the end, or in place of an older one of yours (a branch beside it).
 pub struct Say { pub chat: String, pub ask: String, pub text: String, pub images: Vec<String>, pub files: Vec<String>, /// Of the message that is edited: which of its pictures and files stay (by their place).
@@ -92,7 +93,7 @@ fn page(r: &Row, of: &[i64]) -> Value {
     for (from, to) in [("thinkMs", "think_ms"), ("stats", "stats"), ("model", "model"), ("cut", "cut"), ("steps", "steps"), ("sources", "sources"), ("used", "used"), ("notes", "notes"), ("left", "left")] { if let Some(v) = b.get(from).filter(|v| !v.is_null()) { o.insert(to.into(), v.clone()); } }
     if !live && !b.contains_key("cut") {
         let e = json::text(b.get("error"));
-        if !e.is_empty() { o.insert("cut".into(), json!({ "why": "broke", "say": e })); } else if json::yes(b.get("pending")) { o.insert("cut".into(), json!({ "why": "broke", "say": "This answer was not finished." })); }
+        if !e.is_empty() { o.insert("cut".into(), json!({ "why": "broke", "say": e })); } else if json::yes(b.get("pending")) { o.insert("cut".into(), json!({ "why": "broke", "say": "This answer is incomplete." })); }
     }
     // What today's page searched for before this message.
     if let Some(l) = b.get("search").and_then(|s| s.get("results")).and_then(Value::as_array) { o.insert("searched".into(), json!({ "q": b.get("search").and_then(|s| s.get("q")), "results": l })); }
@@ -124,6 +125,15 @@ fn first_words(t: &str) -> String {
     if s.is_empty() { "New chat".into() } else { s.into() }
 }
 
+/// Is web search on in this chat? None: as in every chat. Offline first has a choice of its own, which counts only as long as that time in it
+/// lasts: so it begins with everything off, and back in Connected all is as it was.
+pub fn web_in(more: &Map<String, Value>, offline: i64) -> Option<bool> { if offline == 0 { more.get("web").map(|v| json::yes(Some(v))) } else { more.get("web_offline").and_then(Value::as_i64).map(|n| n == offline) } }
+fn keep_web(more: &mut Map<String, Value>, offline: i64, is: bool) { if offline == 0 { more.insert("web".into(), is.into()); } else { more.insert("web_offline".into(), if is { offline } else { 0 }.into()); } }
+/// The same for every chat. In Connected it is on until somebody turns it off.
+pub fn web_usual(c: &Connection, offline: i64) -> Res<bool> {
+    Ok(if offline == 0 { super::settings::get(c, "chat", "web")?.is_none_or(|v| json::yes(Some(&v))) } else { super::settings::get(c, "chat", "web_offline")?.and_then(|v| v.as_i64()) == Some(offline) })
+}
+
 impl Data {
     /// What a page shows of a chat: its last messages, or those before `before`. None: there is no such chat.
     pub fn window(&self, id: &str, before: Option<i64>, most: usize) -> Res<Option<Value>> {
@@ -135,11 +145,13 @@ impl Data {
         let mut l = Vec::new();
         for n in all.get(first..end).unwrap_or_default() { if let Some(r) = row(&c, *n)? { let of = beside(&c, h.n, &r)?; l.push(page(&r, &of)); } }
         if before.is_some() { return Ok(Some(json!({ "first": first, "messages": l }))); }
-        let is = |k: &str| -> Res<bool> { Ok(match h.more.get(k) { Some(v) => json::yes(Some(v)), None => super::settings::get(&c, "chat", k)?.map_or(k == "web", |v| json::yes(Some(&v))) }) }; // as Chat's settings begin (chat/mod.rs)
+        let offline = self.offline.load(Relaxed);
+        let web = match web_in(&h.more, offline) { Some(w) => w, None => web_usual(&c, offline)? };
+        let think = match h.more.get("think") { Some(v) => json::yes(Some(v)), None => super::settings::get(&c, "chat", "think")?.is_some_and(|v| json::yes(Some(&v))) };
         // How full the model's memory was at the last answer that says it.
         let mut used = None;
         for n in all.iter().rev().take(6) { if let Some(r) = row(&c, *n)? && let (Some(t), Some(a)) = (json::number(r.body.get("tokens")), json::number(r.body.get("ctx"))) { used = Some(json!({ "used": t as i64, "all": a as i64 })); break; } }
-        let mut w = json!({ "id": id, "title": json::text(h.head.get("title")), "named": json::yes(h.more.get("named")), "pinned": json::yes(h.more.get("pinned")), "web": is("web")?, "think": is("think")?, "private": self.is_private(), "total": all.len(), "first": first, "messages": l, "ctx": used });
+        let mut w = json!({ "id": id, "title": json::text(h.head.get("title")), "named": json::yes(h.more.get("named")), "pinned": json::yes(h.more.get("pinned")), "web": web, "think": think, "private": self.is_private(), "total": all.len(), "first": first, "messages": l, "ctx": used });
         if let (Some(o), (p, t)) = (w.as_object_mut(), own(&h.head, &h.more)) {
             if let Some(p) = p { o.insert("persona".into(), p.into()); }
             if let Some(t) = t { o.insert("creativity".into(), t.into()); }
@@ -155,10 +167,10 @@ impl Data {
     }
     /// A message of yours, with the row for its answer. The same ask again is the same message.
     pub fn say(&self, s: Say) -> Told<Said> {
-        if !(if self.is_private() { chats::private_id(&s.chat) } else { chats::good_id(&s.chat) }) { return no(400, "bad", "That is no chat."); }
+        if !(if self.is_private() { chats::private_id(&s.chat) } else { chats::good_id(&s.chat) }) { return no(400, "bad", "The chat is not valid."); }
         // Its pictures are on the disk before anything is written down.
         let m = self.prepare(json!({ "messages": [{ "images": s.images }] }))?;
-        let Some(m) = m.messages.first().map(|m| object(&m.body)) else { return no(400, "bad", "That can't be read.") };
+        let Some(m) = m.messages.first().map(|m| object(&m.body)) else { return no(400, "bad", "The request could not be read.") };
         let mut c = self.db()?;
         let t = c.transaction()?;
         let h = head(&t, &s.chat)?;
@@ -186,9 +198,9 @@ impl Data {
                 old.parent
             }
         };
-        for f in &s.files { match t.query_row("SELECT body FROM files WHERE owner = ?1 AND id = ?2", (ME, f), |r| r.get::<_, String>(0)).optional()? { Some(b) => files.push(object(&b).into()), None => return no(410, "file", "One of the files is not here any more. Add it again.") } }
+        for f in &s.files { match t.query_row("SELECT body FROM files WHERE owner = ?1 AND id = ?2", (ME, f), |r| r.get::<_, String>(0)).optional()? { Some(b) => files.push(object(&b).into()), None => return no(410, "file", "An attached file is no longer available. Attach it again.") } }
         let text = escaped(&s.text).unwrap_or(s.text); // as it was typed, also when it looks like a picture's address
-        if text.trim().is_empty() && images.is_empty() && files.is_empty() { return no(400, "empty", "There is nothing to send."); }
+        if text.trim().is_empty() && images.is_empty() && files.is_empty() { return no(400, "empty", "The message is empty."); }
         let mut b = json!({ "id": s.ask, "role": "user", "text": text, "at": at, "v": 1 });
         if let Some(o) = b.as_object_mut() { if !images.is_empty() { o.insert("images".into(), images.into()); }
             if !files.is_empty() { o.insert("files".into(), files.into()); } }
@@ -354,15 +366,16 @@ impl Data {
         if let Some(name) = a.get("title").and_then(Value::as_str) {
             if !own && h.head.get("title") != h.more.get("rough") { return Ok(Ok(())); }
             let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
-            if name.is_empty() { return no(400, "empty", "A chat needs a name."); }
+            if name.is_empty() { return no(400, "empty", "A chat name is required."); }
             // A device that still has an older name must not bring it back (chats.rs: `put`).
             let was = h.head.insert("title".into(), name.as_str().into()).unwrap_or_default();
             if let Some(l) = h.more.entry("was").or_insert_with(|| json!([])).as_array_mut() { l.retain(|t| *t != was && *t != name); l.push(was); if l.len() > 20 { l.remove(0); } }
             if own { h.more.shift_remove("rough"); h.more.insert("named".into(), true.into()); }
         }
-        for k in ["pinned", "web", "think"] { if let Some(v) = a.get(k) { h.more.insert(k.into(), json::yes(Some(v)).into()); } }
+        if let Some(v) = a.get("web") { keep_web(&mut h.more, self.offline.load(Relaxed), json::yes(Some(v))); }
+        for k in ["pinned", "think"] { if let Some(v) = a.get(k) { h.more.insert(k.into(), json::yes(Some(v)).into()); } }
         if let Some(v) = a.get("persona") { h.more.insert("persona".into(), json::text(Some(v)).trim().chars().take(8000).collect::<String>().into()); }
-        if let Some(v) = a.get("creativity") { h.more.insert("creativity".into(), match json::number(Some(v)) { Some(n) => n.clamp(0.0, 2.0).into(), None if v.is_null() => Value::Null, None => return no(400, "bad", "Creativity has to be a number.") }); }
+        if let Some(v) = a.get("creativity") { h.more.insert("creativity".into(), match json::number(Some(v)) { Some(n) => n.clamp(0.0, 2.0).into(), None if v.is_null() => Value::Null, None => return no(400, "bad", "Temperature must be a number.") }); }
         t.execute("UPDATE chats SET head = ?2, more = ?3 WHERE n = ?1", (h.n, json::write(&h.head.into()), json::write(&h.more.into())))?;
         self.behind(&t, &format!("chats/{id}"))?;
         t.commit()?;
@@ -453,7 +466,7 @@ impl Data {
     /// A file that the page has read: its text, pictures of pages without any, and the file itself. It waits a day for the message that takes it.
     pub fn keep_file(&self, a: &Map<String, Value>) -> Told<(String, Map<String, Value>)> {
         let kind = json::text(a.get("kind"));
-        if !matches!(kind, "pdf" | "word" | "text" | "video" | "audio") { return no(400, "kind", "Chat can't read this kind of file."); }
+        if !matches!(kind, "pdf" | "word" | "text" | "video" | "audio") { return no(400, "kind", "This file type is not supported."); }
         let name: String = json::text(a.get("name")).chars().filter(|c| !c.is_control()).take(200).collect();
         let pages: Vec<&str> = a.get("pages").and_then(Value::as_array).into_iter().flatten().map(|p| p.as_str().unwrap_or_default()).collect();
         let mut o = Map::new();
@@ -472,11 +485,11 @@ impl Data {
         if !scans.is_empty() { o.insert("scans".into(), scans.into()); }
         let mut frames = Vec::new();
         for v in a.get("frames").and_then(Value::as_array).into_iter().flatten() { if let Some((f, kind)) = self.keep_address(json::text(Some(v)))? { frames.push(Value::String(format!("{MARK}{f}:data:{kind};base64,"))); } }
-        if kind == "video" { if frames.is_empty() { return no(400, "empty", "No pictures could be taken from this video."); } o.insert("frames".into(), frames.into()); for k in ["times", "dur"] { if let Some(v) = a.get(k) { o.insert(k.into(), v.clone()); } } }
+        if kind == "video" { if frames.is_empty() { return no(400, "empty", "No frames could be extracted from this video."); } o.insert("frames".into(), frames.into()); for k in ["times", "dur"] { if let Some(v) = a.get(k) { o.insert(k.into(), v.clone()); } } }
         for k in ["sound", "original"] { if let Some((f, kind)) = self.keep_address(json::text(a.get(k)))? { o.insert(k.into(), format!("{KEEP}{f}.{}", end_of(&kind)).into()); } }
         if let Some(v) = a.get("secs") { o.insert("secs".into(), v.clone()); }
-        if kind == "audio" && !o.contains_key("sound") { return no(400, "empty", "There is no sound in this file."); }
-        if matches!(kind, "pdf" | "word" | "text") && text.trim_matches(['\u{c}', ' ', '\n']).is_empty() && !o.contains_key("scans") { return no(400, "empty", "There is no text in this file."); }
+        if kind == "audio" && !o.contains_key("sound") { return no(400, "empty", "This file contains no audio."); }
+        if matches!(kind, "pdf" | "word" | "text") && text.trim_matches(['\u{c}', ' ', '\n']).is_empty() && !o.contains_key("scans") { return no(400, "empty", "This file contains no text."); }
         let mut raw = [0u8; 8];
         getrandom::fill(&mut raw).map_err(|e| Fault(e.to_string()))?;
         let id = format!("f_{}", raw.iter().map(|b| format!("{b:02x}")).collect::<String>());

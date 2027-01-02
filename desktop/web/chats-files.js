@@ -30,11 +30,11 @@ export function accept({ vision, audio } = {}) {
 
 export async function read(file, { vision, audio, frames = 8, soundSecs = 120, onStep = () => {} } = {}) {
   const kind = kindOf(file), name = file.name || 'file', out = { kind, name, bytes: file.size, pages: [], original: null, left: 0, note: '' };
-  if (!kind) throw plain(`${name} isn't a file Chat can read. It takes text, code, PDF, Word (.docx)${vision !== false ? ', pictures, video' : ''}${audio ? ', sound' : ''}.`);
-  if ((kind === 'image' || kind === 'video') && vision === false) throw plain('This model can\'t see, so pictures and video can\'t go to it. A model with vision can (pick one in the model menu).');
-  if (kind === 'audio' && !audio) throw plain('This model can\'t hear. A model with an audio part can. To send what was said, use the microphone or a transcript.');
+  if (!kind) throw plain(`${name} is not a supported file type. Supported types: text, code, PDF, Word (.docx)${vision !== false ? ', images, video' : ''}${audio ? ', audio' : ''}.`);
+  if ((kind === 'image' || kind === 'video') && vision === false) throw plain('This model does not support images or video. Select a vision model in the model menu.');
+  if (kind === 'audio' && !audio) throw plain('This model does not support audio. Select a model with audio input, or use voice input or a transcript.');
   if (!file.size) throw plain(`${name} is empty.`);
-  if (file.size > MOST && kind !== 'video') throw plain(`${name} is too big to read here (${Math.round(file.size / MB)} MB, ${MOST / MB} at most).`);
+  if (file.size > MOST && kind !== 'video') throw plain(`${name} is too large (${Math.round(file.size / MB)} MB, the limit is ${MOST / MB} MB).`);
   try {
     if (kind === 'image') return { kind, name, url: await picture(file, name) };
     const bytes = kind === 'video' ? null : new Uint8Array(await file.arrayBuffer());
@@ -43,11 +43,11 @@ export async function read(file, { vision, audio, frames = 8, soundSecs = 120, o
     else if (kind === 'text') out.pages = parts(plainText(bytes, name).split('\n').map(l => l + '\n'));
     else if (kind === 'video') Object.assign(out, await video(file, name, frames, onStep));
     else Object.assign(out, await sound(bytes, name, soundSecs));
-    if (kind === 'text' || kind === 'word') { if (!out.pages.some(p => p.trim())) throw plain(`${name} has no text in it.`); }
+    if (kind === 'text' || kind === 'word') { if (!out.pages.some(p => p.trim())) throw plain(`${name} contains no text.`); }
     // A page of text is handed back as text: nothing that is in it can run.
     if (file.size <= KEEP) out.original = dataUrl(new Uint8Array(await file.arrayBuffer()), kind === 'text' ? 'text/plain' : kind === 'pdf' ? 'application/pdf' : /^[\w.+-]+\/[\w.+-]+$/.test(file.type) ? file.type : 'application/octet-stream');
     return out;
-  } catch (e) { throw e.plain ? e : Object.assign(plain(`${name} couldn't be read. It may be broken.`), { cause: e }); }
+  } catch (e) { throw e.plain ? e : Object.assign(plain(`${name} could not be read. The file may be damaged.`), { cause: e }); }
 }
 
 function dataUrl(bytes, type) {
@@ -73,7 +73,7 @@ function parts(pieces) {
 
 /* ---------------- text and code ---------------- */
 function plainText(b, name) {
-  const no = () => plain(`${name} isn't plain text.`), wide = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : ''; let t;
+  const no = () => plain(`${name} is not a plain text file.`), wide = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : ''; let t;
   if (wide) t = new TextDecoder(wide).decode(b);
   else {
     if (b.subarray(0, 4096).includes(0)) throw no();
@@ -101,7 +101,7 @@ function unzip(b) {
     return new TextDecoder().decode(how ? await inflate(b.subarray(from, from + size), room) : take(b.subarray(from, from + size), room));
   };
 }
-function take(c, room) { room.left -= c.length; if (room.left < 0) throw plain('This Word file unpacks to far more than a document should. It wasn\'t opened.'); return c; }
+function take(c, room) { room.left -= c.length; if (room.left < 0) throw plain('This Word file expands to an unusual size and was not opened.'); return c; }
 async function inflate(b, room) {
   const r = new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), all = []; let n = 0;
   try { for (;;) { const { value, done } = await r.read(); if (done) break; all.push(take(value, room)); n += value.length; } } catch (e) { r.cancel().catch(() => {}); throw e; }
@@ -109,8 +109,8 @@ async function inflate(b, room) {
 }
 async function word(b, name) {
   const old = b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0, zip = b[0] === 0x50 && b[1] === 0x4b;
-  if (old && /\.(docx|docm|dotx|dotm)$/i.test(name)) throw plain(`${name} is protected with a password. Open it in Word, save a copy without the password, and add that one.`);
-  const other = () => plain(`${name} is in an older or another format. Open it in Word, save it as .docx or PDF, and add that one.`);
+  if (old && /\.(docx|docm|dotx|dotm)$/i.test(name)) throw plain(`${name} is password-protected. Save a copy without the password in Word and attach that.`);
+  const other = () => plain(`${name} uses an unsupported format. Save it as .docx or PDF and attach that.`);
   if (old || !zip && /\.(doc|dot|rtf|odt)$/i.test(name)) throw other();
   const open = unzip(b), xml = async n => { const t = await open(n); if (t === null) return null; const d = new DOMParser().parseFromString(t, 'application/xml').documentElement; if (!d || d.nodeName === 'parsererror' || d.getElementsByTagName('parsererror').length) throw new Error('broken XML'); return d; };
   // The document has another name in some files (word/document2.xml); _rels/.rels says which.
@@ -173,7 +173,7 @@ async function word(b, name) {
 /* ---------------- PDF: pdf.js, fetched when the first one is added ---------------- */
 const at = name => { if (globalThis.window) try { return import.meta.resolve(name); } catch {} return new URL(`./${name}.js`, import.meta.url).href; };   // the page's import map knows the address with ?v=
 let lib = null;
-const load = () => lib ??= import(at('pdf-lib')).then(m => { m.GlobalWorkerOptions.workerSrc = at('pdf-worker'); return m; }).catch(e => { lib = null; throw Object.assign(plain('The part that reads PDFs didn\'t load. Check the connection to your computer and try again.'), { cause: e }); });
+const load = () => lib ??= import(at('pdf-lib')).then(m => { m.GlobalWorkerOptions.workerSrc = at('pdf-worker'); return m; }).catch(e => { lib = null; throw Object.assign(plain('The PDF reader could not be loaded. Check the connection to your PC and try again.'), { cause: e }); });
 // What pdf.js asks for on the way: the two readers for the pictures of scanners (JPEG 2000; JBIG2 and fax), kept in pdf-pictures.js.
 // Its tables for old East Asian encodings and its stand-ins for missing fonts are not here (1.2 and 0.8 MB).
 const extras = missing => class {
@@ -187,7 +187,7 @@ async function pdf(data, name, sees, onStep) {
   const js = await load(), missing = new Set();
   const task = js.getDocument({ data, BinaryDataFactory: extras(missing), useWorkerFetch: false, isEvalSupported: false, maxImageSize: 1e8, verbosity: 0 });
   try {
-    const doc = await task.promise.catch(e => { throw e.name === 'PasswordException' ? plain(`${name} is protected with a password. Open it, save or print a copy without the password, and add that one.`) : e.name === 'InvalidPDFException' ? plain(`${name} is broken, or it isn't really a PDF.`) : e; });
+    const doc = await task.promise.catch(e => { throw e.name === 'PasswordException' ? plain(`${name} is password-protected. Save or print a copy without the password and attach that.`) : e.name === 'InvalidPDFException' ? plain(`${name} is damaged or not a PDF.`) : e; });
     const pages = [], scans = {}, n = doc.numPages; let drawn = 0, left = 0, bad = 0, rest = performance.now();
     for (let i = 1; i <= n; i++) {
       onStep(`page ${i} of ${n}`); if (performance.now() - rest > 40) { await breathe(); rest = performance.now(); }
@@ -201,9 +201,9 @@ async function pdf(data, name, sees, onStep) {
       } catch (e) { if (e.plain) throw e; left++; bad++; }
       pages.push(text);
     }
-    if (!drawn && !pages.some(p => p.trim())) throw plain(bad === n ? `${name} couldn't be read. It may be broken.` : missing.has('cMapUrl') ? `${name} is written in an old East Asian encoding that can't be read here. Print it to a new PDF, or add pictures of its pages.` : left ? 'These are pictures of pages, and this model can\'t see pictures.' : `${name} has nothing in it to read.`);
-    const why = !left ? '' : bad === left ? `Pages that couldn't be read: ${left}.` : sees ? `Pages that are pictures: the first ${SCANS} go along, ${left} stayed out.` : `Pages that are pictures: ${left}. This model can't see them.`;
-    return { pages, scans, left, note: [why, missing.has('cMapUrl') && 'Some of the text is in an old East Asian encoding and is missing here.'].filter(Boolean).join(' ') };
+    if (!drawn && !pages.some(p => p.trim())) throw plain(bad === n ? `${name} could not be read. The file may be damaged.` : missing.has('cMapUrl') ? `${name} uses a legacy East Asian encoding that cannot be read here. Print it to a new PDF, or attach images of its pages.` : left ? 'These pages are scanned images, and this model does not support images.' : `${name} contains no readable content.`);
+    const why = !left ? '' : bad === left ? `Pages that could not be read: ${left}.` : sees ? `Scanned pages: the first ${SCANS} are included, ${left} are not.` : `Scanned pages: ${left}. This model does not support images.`;
+    return { pages, scans, left, note: [why, missing.has('cMapUrl') && 'Some text uses a legacy East Asian encoding and is missing.'].filter(Boolean).join(' ') };
   } finally { task.destroy().catch(() => {}); }
 }
 async function pictured(page, js) {
@@ -295,7 +295,7 @@ function paragraphs(runs) {
 async function picture(file, name) {
   const url = URL.createObjectURL(file), img = new Image(); img.src = url;
   try {
-    await soon(img.decode(), 30, name).catch(e => { throw e.plain ? e : plain(`This browser can't open ${name}. Save it as a JPEG or PNG and add that one.`); });
+    await soon(img.decode(), 30, name).catch(e => { throw e.plain ? e : plain(`This browser cannot open ${name}. Save it as JPEG or PNG and attach that.`); });
     const w = img.naturalWidth || 1024, h = img.naturalHeight || 1024; if (w * h > 3e8) throw plain(`${name} is too big a picture (${w} x ${h}).`);
     return jpeg(img, w, h, 1536, .88);
   } finally { URL.revokeObjectURL(url); }
@@ -312,11 +312,11 @@ const clock = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) +
 // A handful of frames, spread over the clip. The browser has to be able to play it.
 async function video(file, name, n, onStep) {
   const url = URL.createObjectURL(file), v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true;
-  const once = ev => soon(new Promise((ok, no) => { v.addEventListener(ev, ok, { once: true }); v.addEventListener('error', () => no(plain(`This browser can't play ${name}, so no frames could be taken from it.`)), { once: true }); }), 30, name);
+  const once = ev => soon(new Promise((ok, no) => { v.addEventListener(ev, ok, { once: true }); v.addEventListener('error', () => no(plain(`This browser cannot play ${name}, so no frames could be extracted.`)), { once: true }); }), 30, name);
   try {
     const ready = once('loadeddata'); v.src = url; await ready;
     if (v.duration === Infinity) { const end = once('seeked'); v.currentTime = 1e9; await end; }   // recorded in a browser: its length is known only once its end was seen
-    if (!isFinite(v.duration) || v.duration <= 0) throw plain(`Couldn't find how long ${name} is.`);
+    if (!isFinite(v.duration) || v.duration <= 0) throw plain(`The length of ${name} could not be determined.`);
     const frames = [], times = [];
     for (let i = 0; i < n; i++) {
       onStep(`frame ${i + 1} of ${n}`); const t = v.duration * (i + .5) / n, there = once('seeked'), drawn = new Promise(ok => { const look = (_, m) => Math.abs(m.mediaTime - t) <= v.duration / n / 2 ? ok() : v.requestVideoFrameCallback(look); if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(look); else ok(); });
@@ -329,9 +329,9 @@ async function video(file, name, n, onStep) {
 // 16 kHz mono WAV, what the hearing part of a model takes, up to the longest clip set in Chat's settings.
 async function sound(bytes, name, most) {
   const rate = 16000; let a;
-  try { a = await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.buffer); } catch { throw plain(`This browser can't read ${name}.`); }   // decoded at that rate
+  try { a = await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.buffer); } catch { throw plain(`This browser cannot read ${name}.`); }   // decoded at that rate
   const n = Math.min(a.length, Math.floor(most * rate)), all = Array.from({ length: a.numberOfChannels }, (_, c) => a.getChannelData(c)), out = new DataView(new ArrayBuffer(44 + n * 2));
   [0x52494646, 36 + n * 2, 0x57415645, 0x666d7420, 16, 0x10001, rate, rate * 2, 0x100002, 0x64617461, n * 2].forEach((x, i) => out.setUint32(i * 4, x, ![0, 2, 3, 9].includes(i)));   // RIFF, WAVE, fmt, data: letters from the front, numbers from the back
   for (let i = 0; i < n; i++) { let s = 0; for (const c of all) s += c[i]; s = Math.max(-1, Math.min(1, s / all.length)); out.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
-  return { sound: dataUrl(new Uint8Array(out.buffer), 'audio/wav'), note: a.duration > most + .5 ? `Only the first ${clock(most)} of ${clock(a.duration)} goes along.` : '' };
+  return { sound: dataUrl(new Uint8Array(out.buffer), 'audio/wav'), note: a.duration > most + .5 ? `Only the first ${clock(most)} of ${clock(a.duration)} is included.` : '' };
 }

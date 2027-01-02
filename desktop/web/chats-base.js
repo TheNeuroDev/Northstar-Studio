@@ -31,4 +31,4 @@ export async function copyText(text, at = document.activeElement) {
   try { await navigator.clipboard.writeText(text); return true; } catch {}
   const t = el('textarea'); t.value = text; t.setAttribute('aria-hidden', 'true'); t.style.cssText = 'position:fixed;opacity:0'; (at && at.closest('dialog') || document.body).append(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} t.remove(); if (at) at.focus({ preventScroll: true }); return ok;
 }
-export const trouble = (e, what = 'That didn\'t work. Nothing was changed.') => say(e.status ? e.message : live.up === false ? 'Your computer doesn\'t answer. Nothing was changed.' : what, { kind: 'error', details: e.status ? `HTTP ${e.status}: ${e.message}` : e.message });
+export const trouble = (e, what = 'The action failed. No changes were made.') => say(e.status ? e.message : live.up === false ? 'Your PC is not responding. No changes were made.' : what, { kind: 'error', details: e.status ? `HTTP ${e.status}: ${e.message}` : e.message });

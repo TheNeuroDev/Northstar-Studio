@@ -409,7 +409,7 @@ async fn a_model_that_knows_no_tools_still_answers() {
     m.does("settings", json!({ "web": true, "memory": "show" })).await;
     m.send("c_plain0", "a_plain0001", "hello").await;
     let v = m.done("c_plain0").await;
-    assert_eq!((texts(&v)[1], &last(&v)["steps"][0]["why"]), ("word0 word1 word2", &json!("This model can't search by itself.")), "{v}");
+    assert_eq!((texts(&v)[1], &last(&v)["steps"][0]["why"]), ("word0 word1 word2", &json!("This model does not support tools, which web search requires.")), "{v}");
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn memory_three_ways_and_undo() {
@@ -731,7 +731,7 @@ async fn planted_words_never_reach_a_search() {
     m.r.do_this(&json!({ "search": "", "script": [{ "tool": "web_search", "args": { "query": "zanzibar" } }, { "text": "three" }] }));
     m.send("c_plant0", "a_plant0003", "And is there a fee for it in the summer?").await;
     let v = m.done("c_plant0").await;
-    assert!(last(&v)["steps"][0]["found"] == 0 && last(&v)["steps"][0]["why"].as_str().unwrap().contains("nothing went out") && texts(&v)[5] == "three", "{v}");
+    assert!(last(&v)["steps"][0]["found"] == 0 && last(&v)["steps"][0]["why"].as_str().unwrap().contains("Nothing was sent") && texts(&v)[5] == "three", "{v}");
     assert_eq!(m.old.heard("/gw/search/query").len(), 2);
 }
 
@@ -914,6 +914,50 @@ async fn search_words_carry_no_memory_and_no_earlier_message() {
     m.done("c_words02").await;
     assert_eq!(m.old.heard("/gw/search/query").iter().map(|q| q["q"].clone()).collect::<Vec<_>>(), ["weather weekend", "weather weekend", "weather weekend"]);
 }
+/// Offline first: Chat's web search is off everywhere, also for a question that waits since before and for a page that hasn't heard of it. Who turns it
+/// on there has it on until the next time. Back in Connected, every chat is as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn web_search_follows_the_network_mode() {
+    let m = room(json!({ "script": [] })).await;
+    let tools = |a: &Value| a["tools"].to_string().contains("web_search");
+    let mode = async |w: &str| assert_eq!(m.ask("POST", "/api/v1/network", json!({ "mode": w })).await.0, 200);
+    let says = async |chat: &str, n: i64, more: Value| {
+        let mut b = json!({ "chat": chat, "ask": format!("a_net{n:06}"), "text": "hello" }); for (k, v) in more.as_object().unwrap() { b[k] = v.clone(); }
+        m.does("send", b).await; m.done(chat).await; tools(m.asks().last().unwrap())
+    };
+    let is = async |chat: &str| m.now(chat).await["web"].as_bool().unwrap();
+    assert!(says("c_neton0", 1, json!({ "web": true, "net": 0 })).await && !says("c_netoff", 2, json!({ "web": false })).await && says("c_netnew", 3, json!({})).await);
+    assert!(says("p_netpriv", 4, json!({})).await);
+    let mut p = m.page("c_neton0").await;
+    mode("offline").await;
+    let net = p.until("chats", "every page hears of it", |v| v["net"].as_i64().is_some_and(|n| n > 0)).await["net"].clone();
+    let s = m.get("/api/v1/chat/settings").await;
+    assert_eq!((&s["web"], &s["net"]), (&json!(false), &net));
+    for (i, c) in ["c_neton0", "c_netoff", "c_netnew", "p_netpriv"].iter().enumerate() {
+        assert!(!is(c).await, "{c} shows it");
+        assert!(!says(c, 10 + i as i64, json!({ "web": true, "net": 0 })).await, "{c}: a page that hasn't heard of it");
+    }
+    // One that waited for its model all that time.
+    mode("connected").await;
+    let have = std::fs::read_to_string(m.r.0.join("config/chat-model.json")).unwrap();
+    std::fs::remove_file(m.r.0.join("config/chat-model.json")).unwrap();
+    m.does("send", json!({ "chat": "c_netwait", "ask": "a_net000015", "text": "hello", "web": true, "net": 0 })).await;
+    mode("offline").await;
+    m.r.write("config/chat-model.json", &have);
+    m.done("c_netwait").await;
+    assert!(!tools(m.asks().last().unwrap()));
+    let net = m.get("/api/v1/chat/settings").await["net"].clone();
+    // Turned on by hand, in one chat and then for all new ones.
+    assert!(says("c_neton0", 20, json!({ "web": true, "net": net })).await && is("c_neton0").await && !is("c_netnew").await);
+    assert!(!says("c_netlate", 21, json!({})).await);
+    assert_eq!(m.does("settings", json!({ "web": true })).await["web"], true);
+    assert!(says("c_netlate", 22, json!({})).await);
+    // Back: as it was. And the next time it is off again.
+    mode("connected").await;
+    assert!(is("c_neton0").await && !is("c_netoff").await && is("c_netnew").await && is("p_netpriv").await && m.get("/api/v1/chat/settings").await["web"] == true);
+    mode("offline").await;
+    assert!(!is("c_neton0").await && !is("c_netlate").await && m.get("/api/v1/chat/settings").await["web"] == false);
+}
 /// "Show me the words first" begins as today's search has it, and the page hears whether the search is there at all.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_search_settings_begin_as_today() {
@@ -939,7 +983,7 @@ async fn the_search_settings_begin_as_today() {
     m.send("c_shows01", "a_shows0002", "hello").await;
     assert!(last(&m.done("c_shows01").await).get("steps").is_none());
     m.does("send", json!({ "chat": "c_shows01", "ask": "a_shows0003", "text": "hello", "web": true })).await;
-    assert_eq!(last(&m.done("c_shows01").await)["steps"][0]["why"], "Web search is on, but it is not ready on this computer.");
+    assert_eq!(last(&m.done("c_shows01").await)["steps"][0]["why"], "Web search is not available on this PC.");
     assert_eq!(m.does("settings", json!({ "web_show": false })).await["web_show"], false, "what was chosen in Chat stays");
     assert_eq!(m.get("/api/v1/chat/settings").await["web_show"], false);
 }
