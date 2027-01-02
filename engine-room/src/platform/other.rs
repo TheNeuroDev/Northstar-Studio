@@ -87,6 +87,8 @@ pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
 pub fn pieces(folder: &std::path::Path) -> Vec<String> { if cfg!(target_os = "macos") { Vec::new() } else { disk(folder).map(|d| d.0).into_iter().collect() } }
 /// The biggest file that a folder's drive can hold. Here nobody is asked: a file that is too big ends with the system's own error.
 pub fn largest_file(_: &std::path::Path) -> Option<u64> { None }
+/// Every file takes whole blocks of this size on a folder's drive.
+pub fn block(folder: &std::path::Path) -> Option<u64> { Some(std::os::unix::fs::MetadataExt::blksize(&std::fs::metadata(folder).ok()?)) }
 /// Only Windows asks for a disk.
 pub fn no_windows() {}
 /// What is plugged in: a Mac shows each in a folder of its own.

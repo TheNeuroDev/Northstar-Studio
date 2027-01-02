@@ -114,7 +114,8 @@ impl Goes for Work { fn door(&self) -> &Arc<Door> { &self.door } fn says(&self, 
 pub struct In<'a> { pub w: &'a dyn Goes, pub d: Arc<Data>, pub root: PathBuf, pub zip: Box<dyn Source + 'a>, pub list: HashMap<String, There>, /// The names of the list, as they lie in the file.
     pub names: Vec<String>, pub really: bool, /// It comes from a backup of one's own, and the recovery code has opened it: then engines may come too.
     pub own: bool, /// The Engine folder and the kind of graphics card that the engines in it were made for.
-    pub made_for: (String, String) }
+    pub made_for: (String, String), /// The last picture stayed out because it is a drawing that could do something.
+    pub lively: bool }
 /// Is this very content there already?
 fn same(p: &Path, t: &There) -> bool {
     if !std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == t.bytes) { return false; }
@@ -265,7 +266,7 @@ impl In<'_> {
             if self.really {
                 let (mut to, mut whole) = (HashMap::new(), true);
                 for (was, n) in names { match self.picture(&n, &mut used)? { Some(new) => { to.insert(was, new); } None => { whole = false; break; } } }
-                if !whole { p.not(format!("\"{what}\" {DAMAGED}.")); continue; }
+                if !whole { p.not(if std::mem::take(&mut self.lively) { format!("\"{what}\": the drawing contains links or scripts, so it was skipped.") } else { format!("\"{what}\" {DAMAGED}.") }); continue; }
                 renamed(&mut v, &to);
                 ready.push(v);
                 if ready.len() >= 50 { self.d.bring_gallery(&std::mem::take(ready))?; }
@@ -288,7 +289,7 @@ impl In<'_> {
             let was = to.exists();
             if was { if !same(&to, t) { continue; } self.w.step(t.bytes)?; } else if !self.file(&name, &nest(&base).join("file"), &to)? { return Ok(None); }
             // Drawings are text, and could do something when they are opened. One that was there before is not this import's to remove.
-            if new.to_lowercase().ends_with(".svg") && std::fs::read(&to).is_ok_and(|b| lively(&String::from_utf8_lossy(&b))) { if !was { let _ = std::fs::remove_file(&to); } return Ok(None); }
+            if new.to_lowercase().ends_with(".svg") && std::fs::read(&to).is_ok_and(|b| lively(&String::from_utf8_lossy(&b))) { if !was { let _ = std::fs::remove_file(&to); } self.lively = true; return Ok(None); }
             used.insert(new.to_lowercase());
             return Ok(Some(new));
         }
@@ -484,7 +485,7 @@ fn prepare<'a>(w: &'a Work, l: &Looked, really: bool) -> Result<(In<'a>, Value),
     let list = list(&mut zip).map_err(|e| not(NOT_OURS, e.0))?;
     let names = zip.entries.iter().filter(|e| list.contains_key(&e.name)).map(|e| e.name.clone()).collect();
     let d = w.door.data.clone().ok_or_else(|| not("The data store is unavailable.", String::new()))?;
-    Ok((In { w, d, root: w.door.settings.root.clone(), zip: Box::new(zip), list, names, really, own: false, made_for: Default::default() }, v))
+    Ok((In { w, d, root: w.door.settings.root.clone(), zip: Box::new(zip), list, names, really, own: false, made_for: Default::default(), lively: false }, v))
 }
 /// Which disk gets how much, and what is missing there.
 pub fn short_of(i: &In, parts: &Parts) -> Option<String> {

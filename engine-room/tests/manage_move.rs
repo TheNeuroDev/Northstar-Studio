@@ -650,7 +650,7 @@ async fn a_file_that_would_do_harm() {
     let a = pc(|_, h| { for d in ["Studio", "Copy/Studio"] { put(h.join(d).join("logo.svg"), svg); } });
     let g = format!("{}\n", json!({ "id": "zz1", "kind": "image", "created": 1, "file": "logo.svg" }));
     let j = bring(&a, made_up_file(&[("gallery/gallery.jsonl", g.as_bytes()), ("gallery/files/logo.svg", svg)], &[])).await;
-    assert!(numbers(&j, "gallery")[1] == 0 && ["Studio", "Copy/Studio"].iter().all(|d| a.home.join(d).join("logo.svg").is_file()), "{j}");
+    assert!(numbers(&j, "gallery")[1] == 0 && ["Studio", "Copy/Studio"].iter().all(|d| a.home.join(d).join("logo.svg").is_file()) && j.to_string().contains("the drawing contains links or scripts, so it was skipped."), "{j}");
     // How he has Studio's picture models laid out stays, also when the models' own setup comes in.
     let a = pc(|r, _| r.set("models.json", &json!({ "ui": { "mine": 1 } })));
     bring(&a, made_up_file(&[("models/image/a.safetensors", &noise(4, 3000)), ("models/image-settings.json", br#"{"ui":{"x":1},"preload":{"diffusion_model":"a.safetensors"}}"#)], &[])).await;

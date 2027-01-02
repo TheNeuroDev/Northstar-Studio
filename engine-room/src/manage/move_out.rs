@@ -48,10 +48,12 @@ impl Wanted {
 /* ---------------- what there is ---------------- */
 /// One project or one model: all its files.
 pub struct Group { pub id: String, pub name: String, pub kind: &'static str, pub files: Vec<Found>, pub empty: Vec<String>, pub bytes: u64 }
+/// An entry of the gallery with a file that isn't there. `at`: how many of the whole ones come before it. None: that file is missing.
+pub struct Lost { pub at: usize, pub entry: Value, pub files: Vec<(String, Option<(PathBuf, u64)>)> }
 pub struct Item { pub entry: Value, pub files: Vec<(String, PathBuf, u64)> }
 pub struct All { chats: Vec<String>, chat_bytes: u64, notes: Vec<Value>, settings: Map<String, Value>, pub voices: Vec<Found>, /// Your own skills for Code, each a folder.
     pub skills: Vec<Group>, pub items: Vec<Item>, /// Entries of the gallery without their file.
-    lost: usize, pub code: Vec<Group>, pub models: Vec<Group>, /// How Studio uses the picture models.
+    pub lost: Vec<Lost>, pub code: Vec<Group>, pub models: Vec<Group>, /// How Studio uses the picture models.
     pub models_setup: Option<Vec<u8>>, /// Files that can't be read.
     pub shut: usize }
 fn sum(l: &[Found]) -> u64 { l.iter().map(|f| f.bytes).sum() }
@@ -61,11 +63,12 @@ pub fn gather(door: &Door, d: &Data) -> Res<All> {
     let mut settings: BTreeMap<&str, Map<String, Value>> = BTreeMap::new();
     // A settings file that can't be read stays out. Northstar says so at other places.
     for c in portable() { if let Ok(Some(v)) = c.now(root, d) && !c.untouched(Some(&v)) && c.fits(&v) { settings.entry(c.file).or_default().insert(c.name.into(), v); } }
-    let (mut items, mut lost) = (Vec::new(), 0);
+    let (mut items, mut lost) = (Vec::new(), Vec::new());
     for b in d.gallery()?.iter().rev() {
         let Some((entry, _)) = text::read(b.as_bytes()) else { continue };
-        let files: Option<Vec<_>> = gallery::files(&entry).into_iter().map(|f| { let rel = f.replace('\\', "/"); let p = files::inside(&d.places.pictures, &rel).filter(|_| super::zip::good(&rel))?; let n = std::fs::metadata(&p).ok().filter(std::fs::Metadata::is_file)?.len(); Some((rel, p, n)) }).collect();
-        match files { Some(files) if !files.is_empty() => items.push(Item { entry, files }), _ => lost += 1 }
+        let files: Option<Vec<_>> = gallery::files(&entry).into_iter().map(|f| { let rel = f.replace('\\', "/"); let p = files::inside(&d.places.pictures, &rel).filter(|_| super::zip::good(&rel))?; let n = std::fs::metadata(&p).ok().filter(std::fs::Metadata::is_file).map(|m| (p, m.len())); Some((rel, n)) }).collect();
+        let files = files.unwrap_or_default();
+        if !files.is_empty() && files.iter().all(|f| f.1.is_some()) { items.push(Item { entry, files: files.into_iter().filter_map(|(rel, n)| n.map(|(p, n)| (rel, p, n))).collect() }); } else { lost.push(Lost { at: items.len(), entry, files }); }
     }
     let voices = below(&d.places.voices, &|_| true).0.into_iter().filter(|f| f.rel.to_lowercase().ends_with(".wav")).collect();
     let mut shut = 0;
@@ -237,7 +240,7 @@ fn fill<W: Write>(w: &Work, d: &Data, a: &All, z: Writer<W>) -> Res<(Writer<W>, 
         if whole { lines.push_str(&text::write(&i.entry)); lines.push('\n'); items += 1; }
     }
     o.text("gallery/gallery.jsonl", lines.as_bytes())?;
-    if a.lost > 0 { left.push(format!("{} of the gallery had no file.", many(a.lost, "entry", "entries"))); }
+    if !a.lost.is_empty() { left.push(format!("{} of the gallery had no file.", many(a.lost.len(), "entry", "entries"))); }
     for g in &a.code {
         w.says("Exporting Code projects");
         for f in &g.files { o.file(&format!("code/{}/{}", g.id, f.rel), &f.path, f.bytes, f.ms, packs(&f.rel, f.bytes))?; }

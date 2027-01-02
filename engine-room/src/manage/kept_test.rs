@@ -33,7 +33,7 @@ fn names_and_places_in_a_list() {
 }
 #[test]
 fn how_much_of_each_kind_is_in_a_list() {
-    let l: Vec<Line> = ["gallery/gallery.jsonl", "gallery/files/2026-12/a.png", "gallery/files/.thumbs/2026-12/a.png.jpg", "code/one/a", "code/one/b", "code/two/a", "voices/v.wav", "skills/s/SKILL.md", "skills/s/more.md", "models/llm/a-00001-of-00002.gguf", "models/llm/a-00002-of-00002.gguf", "models/voice/x/1", "models/voice/x/2", "models/image-settings.json", "engines/sd/sd-server", "engines/sd/a.dll", "engines/tools/uv/uv"].iter().map(|n| Line { name: n.to_string(), bytes: 10, ms: 0, sha256: String::new(), at: String::new() }).collect();
+    let l: Vec<Line> = ["gallery/gallery.jsonl", "gallery/files/2026-12/a.png", "gallery/files/.thumbs/2026-12/a.png.jpg", "code/one/a", "code/one/b", "code/two/a", "voices/v.wav", "skills/s/SKILL.md", "skills/s/more.md", "models/llm/a-00001-of-00002.gguf", "models/llm/a-00002-of-00002.gguf", "models/voice/x/1", "models/voice/x/2", "models/image-settings.json", "engines/sd/sd-server", "engines/sd/a.dll", "engines/tools/uv/uv"].iter().map(|n| Line { name: n.to_string(), bytes: 10, ms: 0, sha256: String::new(), seen: 0, at: String::new() }).collect();
     assert_eq!(["gallery", "code", "voices", "models", "engines"].map(|k| count(k, l.iter())), [(1, 30), (2, 30), (2, 30), (2, 50), (1, 30)]);
 }
 #[test]
@@ -46,4 +46,33 @@ fn a_backup_on_a_drive_that_has_the_name_already() {
     assert_eq!(own(&d, "me").unwrap(), d.join(format!("{NAME} (2)")));
     assert_eq!(own(&d, "you").unwrap(), d.join(NAME));
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// Whatever somebody has set, no file waits longer than a month to be read again, and a backup that follows right after another reads nothing.
+#[test]
+fn every_file_has_its_turn_within_a_month() {
+    const DAY: i64 = 86_400_000;
+    for sizes in [vec![100u64; 50], vec![1, 1, 1, 1_000_000, 1, 1], vec![0, 0, 0], (1..40).map(|n| n * n * 1000).collect()] {
+        for step in [1, 2, 7, 10, 14, 16, 19, 20, 29, 30] {
+            let (mut l, mut now, mut most) = (sizes.iter().map(|n| (*n, 0i64)).collect::<Vec<_>>(), 0, 0);
+            for _ in 0..120 / step + 2 {
+                now += step * DAY;
+                assert!(l.iter().all(|x| now - x.1 <= 30 * DAY), "every {step} days: {l:?}");
+                let i = turn(&l, step * DAY, now, 30 * DAY);
+                most = most.max(i.len());
+                for i in i { l[i].1 = now; }
+            }
+            if step == 1 && sizes.len() == 50 { assert!(most < 10, "a day's share is small: {most}"); }
+        }
+        assert!(turn(&sizes.iter().map(|n| (*n, 1000)).collect::<Vec<_>>(), 0, 2000, 30 * DAY).is_empty());
+        assert_eq!(turn(&[(5, 900), (5, 0), (5, 950)], 0, 1000, 30 * DAY).len(), 0);
+        assert_eq!(turn(&[(5, 40 * DAY), (5, 0), (5, 40 * DAY)], 0, 41 * DAY, 30 * DAY), [1], "one that was never read, or was damaged");
+    }
+}
+#[test]
+fn how_much_has_to_be_free() {
+    assert_eq!(room([(5, 0, 0), (4097, 0, 0)].into_iter(), 4096), 3 * 4096, "whole blocks");
+    assert_eq!(room([(100, 60, 0)].into_iter(), 1), 40, "half of it is there");
+    assert_eq!(room([(100, 0, 90), (100, 0, 90)].into_iter(), 1), 110, "the old one goes only when the new one is there");
+    assert_eq!(room(std::iter::empty(), 4096), 0);
 }

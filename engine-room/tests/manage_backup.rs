@@ -179,8 +179,7 @@ async fn the_second_time_only_what_is_new() {
     let second = files(&a.kept());
     assert_eq!((sealed(&second), second.keys().filter(|n| n.starts_with("Personal/list-")).count()), (sealed(&first), 1), "the older list goes, the files are the same ones");
     // One picture is deleted and one is new, a model is gone, a project has one file less and is changed, a whole project is gone.
-    a.ask_as(&[], "POST", "/gw/gallery/delete", json!({ "ids": ["j_0-0"] })).await;
-    let _ = std::fs::remove_file(a.home.join("Studio/2026-12/cat.png"));
+    assert_eq!(a.ask_as(&[], "POST", "/gw/delete", json!({ "ids": ["j_0-0"] })).await.1["removed"], 1);
     std::fs::remove_file(a.root().join("models/big.gguf")).unwrap();
     std::fs::remove_file(a.home.join("Code/my game/.env")).unwrap();
     put(a.home.join("Code/my game/src/main.js"), "changed");
@@ -353,4 +352,251 @@ async fn two_pcs_on_one_drive() {
     assert_eq!(a.post("safe/drop", json!({ "path": a.kept() })).await.0, 200);
     assert_eq!(files(&a.kept()).into_keys().collect::<Vec<_>>(), ["my own.txt"]);
     assert_eq!(a.post("safe/drop", json!({ "path": a.home.join("Code") })).await.0, 404);
+}
+
+/* ---------------- the second check: N1 to N12 ---------------- */
+fn dated(p: &Path) -> usize { std::fs::read_dir(p).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("Northstar backup 2")).count() }
+fn tries(a: &Pc) -> usize { a.log().matches("backup, copy: ").count() }
+/// Flips one bit in the middle of a file.
+fn flip(p: &Path) { let mut b = std::fs::read(p).unwrap(); let m = b.len() / 2; b[m] ^= 1; std::fs::write(p, b).unwrap(); }
+fn personal(k: &Path, more_than: usize) -> String { files(k).into_iter().filter(|(n, b)| n.starts_with("Personal/") && n.split('/').count() == 3 && !n.contains("backups") && b.len() > more_than).map(|x| x.0).next().unwrap() }
+/// N1. A model that can't go onto the drive: one try, one small backup for each week, and nothing of the model there. It goes on by itself
+/// once something has changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_never_fits_is_tried_once() {
+    for (env, says) in [(("NORTHSTAR_TEST_LARGEST", "5000000"), "formatted with FAT32"), (("NORTHSTAR_TEST_FREE", "26000000"), "Insufficient space on the destination drive")] {
+        let mut a = pc(true).await;
+        a.code().await;
+        a.pick(json!({ "pick": { "store": true, "models": true } })).await;
+        a.post("safe/auto", json!({ "on": true, "every": "week", "to": a.stick })).await;
+        a.over().await;
+        a.m.kill();
+        gone(&a.stick); std::fs::create_dir_all(&a.stick).unwrap();
+        let _ = std::fs::remove_file(a.root().join("manage/safe.json"));
+        let day = ("NORTHSTAR_TEST_DAY", "12000"); // an hour: half a second, a week: 84 s
+        a.again(&[env, day]);
+        a.pick(json!({ "pick": { "store": true, "models": true } })).await;
+        a.post("safe/auto", json!({ "on": true, "every": "week", "to": a.stick })).await;
+        tokio::time::sleep(Duration::from_millis(3000)).await;
+        assert_eq!(dated(&a.stick), 1, "{says}: one small backup in a week");
+        assert!(!files(&a.stick).keys().any(|n| n.ends_with(".half") || n.ends_with(".gguf")), "{says}: nothing of it stays");
+        let g = a.get("safe").await.1;
+        assert!(g["last"]["half"]["why"].as_str().is_some_and(|w| w.contains(says)) && g["last"]["half"]["kinds"] == json!(["Models"]), "{says}: {}", g["last"]);
+        assert!(g["auto"]["next"].as_i64().unwrap() > g["last"]["at"].as_i64().unwrap() + 6 * 12000, "{says}: {g}");
+        // The same after a start.
+        a.again(&[env, day]);
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(dated(&a.stick), 1, "{says}: a start is no reason to try again");
+        if env.0 == "NORTHSTAR_TEST_FREE" { a.again(&[day]); } else { a.pick(json!({ "pick": { "store": true, "models": ["image/fast.gguf"] } })).await; }
+        let g = a.until("safe", |v| v["job"].is_null() && v["last"]["half"].is_null()).await;
+        assert!(a.kept().join("Models/image/fast.gguf").is_file() && dated(&a.stick) == 1, "{says}: only what was missing: {g}");
+    }
+}
+/// N1. What may pass by itself is tried again, later each time and at most once a day, and only the part that is missing.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_may_pass_is_tried_later_each_time() {
+    let mut a = pc(true).await;
+    a.code().await;
+    a.pick(json!({ "pick": { "store": true, "models": true } })).await;
+    a.again(&[("NORTHSTAR_TEST_SPOIL", "file"), ("NORTHSTAR_TEST_DAY", "4800")]); // an hour: 200 ms
+    a.post("safe/auto", json!({ "on": true, "every": "week", "to": a.stick })).await;
+    tokio::time::sleep(Duration::from_millis(5000)).await;
+    let n = tries(&a);
+    assert!((3..=7).contains(&n), "after 1, 2, 4, 8, 16 and then every 24 hours: {n}");
+    assert_eq!(dated(&a.stick), 1);
+    a.again(&[("NORTHSTAR_TEST_DAY", "4800")]);
+    a.until("safe", |v| v["job"].is_null() && v["last"]["half"].is_null()).await;
+    assert!(a.kept().join("Models/llm/big.gguf").is_file() && dated(&a.stick) == 1);
+}
+/// N2. Damage on the drive is found by a later backup, and repaired from what is here. What can't be repaired is named.
+#[tokio::test(flavor = "multi_thread")]
+async fn damage_on_the_drive_is_found_and_repaired() {
+    let mut a = pc(true).await;
+    let code = a.code().await;
+    a.pick(everything()).await;
+    a.good().await;
+    let k = a.kept();
+    let was = files(&k);
+    let (cat, old) = (personal(&k, 1_400_000), a.get("safe").await.1["last"]["checked"].as_i64());
+    for f in [cat.as_str(), "Models/llm/big.gguf", "Models/image/fast.gguf", "Engines/llama.cpp/lib/a.dll"] { flip(&k.join(f)); }
+    std::fs::remove_file(a.root().join("image-models/fast.gguf")).unwrap(); // this one can't be had again
+    a.again(&[("NORTHSTAR_TEST_MONTH", "1")]);
+    let j = a.good().await;
+    let now = files(&k);
+    assert!(now["Models/llm/big.gguf"] == was["Models/llm/big.gguf"] && now["Engines/llama.cpp/lib/a.dll"] == was["Engines/llama.cpp/lib/a.dll"], "repaired");
+    assert_eq!(j["left"], json!(["fast.gguf is damaged in the backup and no longer on this PC."]), "{j}");
+    let last = a.get("safe").await.1["last"].clone();
+    assert!(old.is_some() && last["checked"].is_null(), "what is damaged was not verified: {last}");
+    std::fs::remove_file(k.join("Models/image/fast.gguf")).unwrap();
+    a.good().await;
+    assert!(a.get("safe").await.1["last"]["checked"].as_i64() > old);
+    let b = pc(false).await;
+    assert_eq!(new(&b.look(&k, &code).await, "gallery"), [3, 0, 0]);
+    assert_eq!(part(&b.back(&[]).await, "gallery")["left"], json!([]));
+}
+/// N3. One damaged list changes nothing. When both are, nothing is deleted, and it is said.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_list_loses_nothing() {
+    let a = pc(true).await;
+    let code = a.code().await;
+    a.pick(everything()).await;
+    a.good().await;
+    let k = a.kept();
+    gone(&a.home.join("Code/second")); // it is only in the backup now
+    let lists = || files(&k).into_keys().filter(|n| n.starts_with("Personal/") && n.contains("/list-")).collect::<Vec<_>>();
+    let b = pc(false).await;
+    flip(&k.join(&lists()[0]));
+    assert_eq!(new(&b.look(&k, &code).await, "code"), [2, 0, 0], "{:?}", lists());
+    b.post("safe/close", json!({})).await;
+    assert_eq!(a.good().await["left"], json!([]));
+    assert_eq!(new(&b.look(&k, &code).await, "code"), [2, 0, 0]);
+    b.post("safe/close", json!({})).await;
+    let sealed = files(&k).into_keys().filter(|n| n.starts_with("Personal/") && n.split('/').nth(1).unwrap().len() == 2).collect::<Vec<_>>();
+    for l in lists() { flip(&k.join(l)); }
+    for _ in 0..2 {
+        let j = a.good().await;
+        assert!(j["left"].to_string().contains("The list of an earlier backup is damaged"), "{j}");
+        for s in &sealed { assert!(k.join(s).is_file(), "{s} was deleted"); }
+    }
+}
+/// N4. A picture whose file got lost here is what a backup is for: it stays there, and it is named. One that was deleted goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_that_got_lost_stays_in_the_backup() {
+    let a = pc(true).await;
+    let code = a.code().await;
+    a.pick(everything()).await;
+    a.good().await;
+    std::fs::remove_file(a.home.join("Studio/2026-12/dog.png")).unwrap();
+    assert_eq!(a.ask_as(&[], "POST", "/gw/delete", json!({ "ids": ["j_0-0"] })).await.1["removed"], 1);
+    for _ in 0..2 { assert_eq!(a.good().await["left"], json!(["dog.png is missing on this PC. The backup keeps its copy."])); }
+    let b = pc(false).await;
+    assert_eq!(new(&b.look(&a.kept(), &code).await, "gallery"), [2, 0, 0]);
+    b.back(&[]).await;
+    assert!(std::fs::read(b.home.join("Studio/2026-12/dog.png")).unwrap() == noise(11, 1_500_000));
+    // Lost before it was ever backed up.
+    put(a.home.join("Away/x"), "");
+    std::fs::remove_file(a.home.join("Studio/2026-12/owl.png")).unwrap();
+    gone(&a.kept());
+    assert_eq!(a.backup().await["left"], json!(["Gallery: nothing found on this PC."]), "nothing of it is anywhere");
+}
+/// N5. Cut off between two models: room is asked for only for what is missing, and what is there can be restored at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn cut_off_between_two_models() {
+    let mut a = pc(true).await;
+    let code = a.code().await;
+    a.pick(everything()).await;
+    a.good().await;
+    put(a.root().join("models/a-new.gguf"), noise(70, 3_000_000));
+    put(a.root().join("models/huge.gguf"), noise(77, 60_000_000));
+    let _ = a.post("safe/copy", json!({ "to": a.stick })).await;
+    let (part_, end) = (a.kept().join("Models/llm/huge.gguf.half"), Instant::now() + Duration::from_secs(60));
+    while std::fs::metadata(&part_).map_or(0, |m| m.len()) < 5_000_000 { assert!(Instant::now() < end && !a.kept().join("Models/llm/huge.gguf").exists(), "too fast to be cut off"); }
+    a.m.kill();
+    assert!(a.kept().join("Models/llm/a-new.gguf").is_file());
+    let b = pc(false).await;
+    let j = b.look(&a.kept(), &code).await;
+    assert_eq!((new(&j, "models"), new(&j, "engines"), j["left"].clone()), ([8, 0, 0], [2, 0, 0], json!([])), "{j}"); // the other engines are made for the other folder
+    // 55 MB are missing. 20 MB always stay free, and 16 MB are kept for what Northstar writes itself.
+    a.again(&[("NORTHSTAR_TEST_FREE", "96000000")]);
+    let j = a.good().await;
+    assert!(j["files"]["new"].as_u64().unwrap() <= 60_000_000 && std::fs::read(a.kept().join("Models/llm/huge.gguf")).unwrap() == noise(77, 60_000_000), "{j}");
+}
+/// N6. A backup that only half worked says so until there is a whole one.
+#[tokio::test(flavor = "multi_thread")]
+async fn half_a_backup_says_so() {
+    let mut a = pc(true).await;
+    a.code().await;
+    a.pick(json!({ "pick": { "store": true, "gallery": true, "models": true } })).await;
+    a.again(&[("NORTHSTAR_TEST_LARGEST", "5000000")]);
+    assert_eq!(a.backup().await["state"], "failed");
+    a.post("safe/close", json!({})).await;
+    for _ in 0..2 {
+        let l = a.get("safe").await.1["last"].clone();
+        assert!(l["half"]["kinds"] == json!(["Gallery", "Models"]) && l["half"]["why"].as_str().unwrap().contains("FAT32") && l["at"].is_i64(), "{l}");
+        a.again(&[]);
+    }
+    a.again(&[("NORTHSTAR_TEST_DIE", "kept-file")]);
+    let _ = a.post("safe/copy", json!({ "to": a.stick })).await;
+    while a.m.door.try_wait().unwrap().is_none() { tokio::time::sleep(Duration::from_millis(20)).await; }
+    a.again(&[]);
+    let l = a.get("safe").await.1["last"].clone();
+    assert!(l["half"]["why"].as_str().unwrap().contains("Northstar was closed"), "{l}");
+    a.good().await;
+    assert!(a.get("safe").await.1["last"]["half"].is_null());
+}
+/// N7. What a person has put into the folder stays there, whatever it is called.
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_backup_leaves_what_is_not_ours() {
+    let a = pc(true).await;
+    a.code().await;
+    a.pick(everything()).await;
+    a.good().await;
+    for f in ["Models/llm/mine.gguf", "Models/notes.txt", "Engines/llama.cpp/own.cfg", "Personal/diary.txt"] { put(a.kept().join(f), "mine"); }
+    let (c, v) = a.post("safe/drop", json!({ "path": a.kept() })).await;
+    assert_eq!((c, v["kept"].clone()), (200, json!(4)), "{v}");
+    assert_eq!(files(&a.kept()).into_keys().collect::<Vec<_>>(), ["Engines/llama.cpp/own.cfg", "Models/llm/mine.gguf", "Models/notes.txt", "Personal/diary.txt"]);
+}
+/// N8. A small file takes a whole block of the drive.
+#[tokio::test(flavor = "multi_thread")]
+async fn room_is_counted_in_blocks() {
+    let mut a = pc(true).await;
+    a.code().await;
+    a.pick(json!({ "pick": { "code": true } })).await;
+    for i in 0..300 { put(a.home.join(format!("Code/second/f{i}.txt")), "small"); }
+    a.again(&[("NORTHSTAR_TEST_BLOCK", "131072"), ("NORTHSTAR_TEST_FREE", "50000000")]);
+    let j = a.backup().await;
+    assert!(j["state"] == "failed" && j["error"].as_str().unwrap().starts_with("Insufficient space on the destination drive: about 5"), "{j}");
+}
+/// N9, N10, N11: half a model that nobody wants any more, files that an engine no longer has, and a link on the drive.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_useless_stays_and_no_link_is_followed() {
+    let mut a = pc(true).await;
+    a.code().await;
+    a.pick(everything()).await;
+    a.good().await;
+    std::fs::remove_file(a.root().join("llama.cpp/lib/a.dll")).unwrap();
+    put(a.root().join("models/huge.gguf"), noise(77, 60_000_000));
+    let _ = a.post("safe/copy", json!({ "to": a.stick })).await;
+    let (part_, end) = (a.kept().join("Models/llm/huge.gguf.half"), Instant::now() + Duration::from_secs(60));
+    while std::fs::metadata(&part_).map_or(0, |m| m.len()) < 5_000_000 { assert!(Instant::now() < end, "too fast to be cut off"); }
+    a.post("safe/stop", json!({})).await;
+    assert_eq!(a.over().await["state"], "stopped");
+    a.pick(json!({ "pick": { "gallery": true, "engines": true } })).await;
+    a.good().await;
+    assert!(!part_.exists(), "half a model that isn't picked any more");
+    assert!(!a.kept().join("Engines/llama.cpp/lib/a.dll").exists(), "an engine has it no longer");
+    #[cfg(unix)] {
+        let other = a.home.join("Other");
+        std::fs::create_dir_all(&other).unwrap();
+        gone(&a.kept().join("Models"));
+        std::os::unix::fs::symlink(&other, a.kept().join("Models")).unwrap();
+        a.pick(json!({ "pick": { "models": true } })).await;
+        let j = a.backup().await;
+        assert!(j["state"] == "failed" && j["error"].as_str().unwrap().contains("link") && files(&other).is_empty(), "{j} {:?}", files(&other).keys());
+    }
+    a.again(&[]);
+}
+/// N12. After a restore onto a new PC the drive gets a second large folder: that is said once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_large_folder_is_told() {
+    let a = pc(true).await;
+    let mut b = pc(true).await;
+    b.stick = a.stick.clone();
+    b.again(&[]);
+    for p in [&a, &b] { p.code().await; p.pick(json!({ "pick": { "models": true } })).await; }
+    assert_eq!(a.good().await["left"], json!([]));
+    assert!(b.good().await["left"].to_string().contains("also holds the backup files of another PC or an earlier installation"));
+    assert_eq!(b.good().await["left"], json!([]));
+}
+/// N16. Each kind is read again right after it was written, each on its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn both_kinds_are_read_again() {
+    for k in ["models", "code"] {
+        let mut a = pc(true).await;
+        a.code().await;
+        a.pick(json!({ "pick": { k: true } })).await;
+        a.again(&[("NORTHSTAR_TEST_SPOIL", "file")]);
+        let j = a.backup().await;
+        assert!(j["state"] == "failed" && j["details"].as_str().unwrap().contains("is not good"), "{k}: {j}");
+    }
 }

@@ -13,6 +13,8 @@ const DRIVE = '<rect x="3.5" y="7" width="17" height="10" rx="2"/><path d="M16.5
 const date = t => t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 // "recovery code K7QF, created Dec 31": which one. A code from before there were names is told by its day alone.
 const paper = c => ['recovery code', c.name, c.code && `${c.name ? ', ' : ''}created ${date(c.code)}`].filter(Boolean).join(' ').replace(' ,', ',');
+// Since when every file of a backup was read again and was good. Nothing is called verified that wasn't.
+const sure = (checked, at) => !checked ? 'Not all files could be verified.' : date(checked) === date(at) ? 'Verified.' : `All files verified since ${date(checked)}.`;
 const DAYS = { day: 'Every day', week: 'Every week', month: 'Every month' }, CODE = 'A recovery code is required first.';
 const ABOUT = {   // what has to be known before it is picked
   code: 'Includes keys stored in project files. Excludes generated folders such as node_modules and .venv.', models: 'Copied unencrypted, with a checksum for each file.',
@@ -49,7 +51,7 @@ export default { id: 'safe', title: 'Backup', make(body, m, sec) {
   if (!here) { sw.disabled = true; for (const b of often.querySelectorAll('button')) b.disabled = true; }
   function drawMain() {
     const l = g.last, a = g.auto, mine = !!job && job.alone && job.state === 'running';
-    last.say('note', !l ? here ? 'No backup yet' : 'The first backup must be made on this PC. Later ones can be started remotely.' : `${day(l.at)}, on ${l.label || l.place}. Verified.${l.older ? ` Opens with the previous ${paper(l)}; the next backup opens with the current one.` : ''}`);
+    last.say('note', !l ? here ? 'No backup yet' : 'The first backup must be made on this PC. Later ones can be started remotely.' : `${day(l.at)}, on ${l.label || l.place}. ${l.half ? `Incomplete. Not backed up: ${(l.half.kinds || []).join(', ')}. ${l.half.why || ''}`.trim() : sure(l.checked, l.at)}${l.older ? ` Opens with the previous ${paper(l)}; the next backup opens with the current one.` : ''}`);
     now.disabled = !has() || !!picking || !!(job && job.state === 'running') || (!here && !to());
     // The destination is all that is said. That it can't be reached only when that is so.
     auto.say('note', a.to ? dot(called(a.to), a.away && 'Drive not connected') : ''); change.hidden = !here || !a.to; sw.setAttribute('aria-checked', a.on); often.set(a.every); there(how, a.on, () => auto.row.after(how));
@@ -96,7 +98,7 @@ export default { id: 'safe', title: 'Backup', make(body, m, sec) {
   function codeShow() {
     const box = el('div', 'sf-code'), name = el('p', 'sf-name'), old = el('p', 'note'), got = el('p', 'note'), c = el('div'), q = g.recovery, was = q.name ? ' ' + q.name : '';
     box.append(...secret.code.split('-').map(t => el('b', null, t))); name.append('Name: ', el('b', null, secret.name), `. PC: ${secret.computer}.`); got.setAttribute('role', 'status');
-    old.textContent = has() ? `The previous code${was} stays active until the new one is confirmed. Existing backups always open with the previous code: keep it as long as those backups. If someone else may know it, delete them: a new code does not lock them again.` : ''; old.hidden = !old.textContent;
+    old.textContent = has() ? `The previous code${was} stays active until the new one is confirmed. Existing backups always open with the previous code: keep it as long as those backups. If someone else may know it, delete them: a new code does not lock them again, and with a copy of an old backup the previous code can also open later ones.` : ''; old.hidden = !old.textContent;
     const cp = button('btn', 'Copy', async () => { let ok = true; try { await navigator.clipboard.writeText(secret.code); } catch { ok = false; getSelection().selectAllChildren(box); } words(got, ok ? 'Copied. Other applications can read the clipboard: replace its content after pasting.' : 'Selected: copy it with Ctrl+C.'); }, D.copy);
     const next = button('btn main', 'I saved the code', () => { step = 'type'; draw(); }), x = button('btn', 'Cancel', () => press(x, leaveCode));
     c.append(box); return { node: card(el('b', null, 'Save this code'), note('Note the code name and the PC. The code is shown once and cannot be recovered. Store it outside this PC.'), c, name, old, acts(next, cp, x), got) };
@@ -147,16 +149,16 @@ export default { id: 'safe', title: 'Backup', make(body, m, sec) {
     } };
   }
   function made() {
-    const t = el('b', null, 'Backup complete.'), n = el('small'), w = el('small'), lost = el('p', 'mv-bad'), l = el('div'), ok = button('btn main', 'Done', () => press(ok, close)), tryIt = button('btn', 'Test restore', () => press(tryIt, async () => { const j = job; await close(); open({ path: j.path || j.files.path, made: Date.now(), name: j.name, code: j.code }); })), c = card(t, w, n, lost, l, note('Verified. Store the drive and the recovery code in separate places away from this PC.'), acts(ok, ...(here ? [tryIt] : []))); t.setAttribute('role', 'status'); let once = '';
+    const where = note(''), t = el('b', null, 'Backup complete.'), n = el('small'), w = el('small'), lost = el('p', 'mv-bad'), l = el('div'), ok = button('btn main', 'Done', () => press(ok, close)), tryIt = button('btn', 'Test restore', () => press(tryIt, async () => { const j = job; await close(); open({ path: j.path || j.files.path, made: Date.now(), name: j.name, code: j.code }); })), c = card(t, w, n, lost, l, where, acts(ok, ...(here ? [tryIt] : []))); t.setAttribute('role', 'status'); let once = '';
     return { node: c, set(j) {
       const f = j.files; words(w, j.path || f && f.path || ''); words(n, dot(j.path && many(j.chats || 0, 'chat'), j.path && many(j.memory || 0, 'memory note'), j.path && size(j.bytes), f && `gallery, projects, voices, models and engines: ${size(f.new) || '0 KB'} new`, 'opens with ' + paper(j)));
-      words(lost, j.lost ? `${many(j.lost, 'picture')} in your chats ${j.lost === 1 ? 'was' : 'were'} already damaged on this PC and could not be included.` : ''); const k = JSON.stringify(j.left || []); if (k !== once) { once = k; l.replaceChildren(...((j.left || []).length ? [items('Not included', j.left)] : [])); }
+      words(where, `${sure('checked' in j ? j.checked : Date.now(), Date.now())} Store the drive and the recovery code in separate places away from this PC.`); words(lost, j.lost ? `${many(j.lost, 'picture')} in your chats ${j.lost === 1 ? 'was' : 'were'} already damaged on this PC and could not be included.` : ''); const k = JSON.stringify(j.left || []); if (k !== once) { once = k; l.replaceChildren(...((j.left || []).length ? [items('Notes', j.left)] : [])); }
     } };
   }
 
   /* ---------------- what is there, and restoring ---------------- */
   function copyRow(c) {
-    const r = row({ name: '' }), o = button('small', 'Open', () => open(c)), x = twice('Delete backup', D.trash, () => send('drop', { path: c.path }).then(places).then(load)); r.row.classList.add('wide'); r.press(o, x);
+    const r = row({ name: '' }), o = button('small', 'Open', () => open(c)), x = twice('Delete backup', D.trash, () => send('drop', { path: c.path }).then(async a => { await places(); await load(); if (a.kept) say(`The backup was deleted. ${many(a.kept, 'other file')} in its folder ${a.kept === 1 ? 'was' : 'were'} kept.`); })); r.row.classList.add('wide'); r.press(o, x);
     return { row: r.row, set(n) { c = n; const when = day(c.made); r.say('name', c.large ? 'Gallery, projects, voices, models and engines' : when); r.say('note', dot(c.large && when, !c.large && many(c.chats || 0, 'chat'), size(c.large ? Object.values(c.kinds || {}).reduce((n, k) => n + (k.bytes || 0), 0) : c.bytes), c.alone && 'automatic', !c.ours && `from ${c.computer || 'another PC'}`, c.at, `opens with ${paper(c)}`)); o.disabled = busy; o.setAttribute('aria-label', `Open the backup of ${when}`); } };
   }
   const open = c => { opening = c; draw(); };

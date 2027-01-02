@@ -13,11 +13,14 @@
 //! error and no news has it. The small part is always a new folder: it is written as "<name>.half" and gets its name when it was opened again
 //! and is whole, so whatever has the name of a backup is one. Engine\manage\safe.json knows the last good one, the one that is being written,
 //! what was picked, and which ones Northstar made by itself: of those the newest KEEP stay. One that somebody pressed for is never deleted
-//! without a press.
+//! without a press. It also knows of each destination how its large part stands ("drives"): when it was last whole, and what went wrong since.
+//!
+//! "Auto Backup" has two dates, one for each part. When the large one fails the small one goes on as it was set. What can't work (a model that is
+//! too big for the drive) is not tried again before something has changed; what may pass is tried after 1, 2, 4... hours, at most once a day.
 use super::{Ask, No, Said, here, kept::{self, Kept, Pick}, move_in::{self, Goes, In, Part}, moving::{self, half, portable, rename, size}, no, own, swap::point};
 use crate::{Door, data::{Data, Fault, Res, at, bring::Came, chats::write_whole, disk_is_full, gallery, json as text, key, list, now, read_file, safe::{Holds, NEWER, store_in}}, files, log, platform};
 use serde_json::{Map, Value, json};
-use std::{collections::HashSet, io, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}}, time::{Duration, Instant}};
+use std::{collections::HashSet, io, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::SeqCst}}, time::{Duration, Instant}};
 
 pub const NAME: &str = "Northstar backup";
 const MARK: &str = kept::MARK;
@@ -41,6 +44,10 @@ pub struct Safe {
     ways: Mutex<Option<(Instant, Value)>>,
     /// Why the next one that Northstar makes by itself waits, and until when it doesn't try.
     waits: Mutex<(String, Option<Instant>)>,
+    /// How often the small part has failed by itself, one after the other.
+    fails: AtomicU32,
+    /// When the destination was last asked whether the large part would fit now. Asking wakes a drive up.
+    asked: Mutex<Option<Instant>>,
     wake: tokio::sync::Notify,
     /// How much there is of each kind, counted beside.
     sizes: Mutex<Sizes>,
@@ -86,7 +93,7 @@ impl Work {
     }
     fn failed(&self, e: &Fault, what: &str, kept: &str, full: &str) -> Value {
         if e.0 == STOPPED { return json!({ "do": self.what, "state": "stopped", "text": format!("Stopped. {kept}") }); }
-        if let Some(t) = e.0.strip_prefix(kept::ROOM) { return json!({ "do": self.what, "state": "failed", "error": t }); }
+        if let Some((_, t)) = kept::no_way(e) { return json!({ "do": self.what, "state": "failed", "error": t }); }
         log::line(&format!("backup, {}: {e}", self.what));
         json!({ "do": self.what, "state": "failed", "error": format!("{} {kept}", if disk_is_full(e) { full } else { what }), "details": e.0 })
     }
@@ -125,8 +132,11 @@ pub fn tidy(door: &Door) {
     let good = whole(&to);
     if let Some(v) = &good {
         let _ = keep(root, &to, v);
-        // With a large part picked the backup isn't whole yet: that one is brought up to date the next time.
-        if !Pick::of(&noted(root)).large() { let _ = fine(root, to.parent().unwrap_or(&to), last_of(&to, v)); }
+        let at = to.parent().unwrap_or(&to);
+        let _ = fine(root, at, last_of(&to, v));
+        // With a large part picked the backup isn't whole yet: that one comes now.
+        let pick = Pick::of(&noted(root));
+        if pick.large() { let _ = half_done(root, at, &pick, CLOSED, &Fault(String::new()), 0); }
     }
     // The drive isn't there now: the next copy that goes there clears it away.
     let _ = clear_half(&half(&to));
@@ -159,7 +169,7 @@ fn keep(root: &Path, dir: &Path, v: &Value) -> Res<()> {
         if v.get("alone") == Some(&json!(true)) { let l = o.entry("alone").or_insert_with(|| json!([])); if let Some(l) = l.as_array_mut() { l.push(json!({ "path": dir.display().to_string(), "made": v.get("made") })); } }
     })
 }
-/// All of it is there, both parts: now the next one is due later.
+/// The small part is there: now the next one is due later.
 fn fine(root: &Path, to: &Path, last: Value) -> Res<()> {
     let (at, to) = (to, to.display().to_string());
     change(root, |o| {
@@ -168,6 +178,26 @@ fn fine(root: &Path, to: &Path, last: Value) -> Res<()> {
         o.insert("last".into(), last);
     })
 }
+const CLOSED: &str = "Northstar was closed during the backup.";
+fn an_hour() -> u64 { a_day() / 24 }
+/// How long until the next try: 1, 2, 4, 8, 16 hours, and then a day.
+fn later_each_time(tries: u64) -> u64 { (an_hour() << tries.min(5)).min(a_day()) }
+/// The large part isn't up to date at this destination, and why. That stays until it is, also over a start. `free`: what is free there now.
+fn half_done(root: &Path, to: &Path, pick: &Pick, why: &str, e: &Fault, free: u64) -> Res<()> {
+    let no_way = kept::no_way(e).map(|x| x.0).or_else(|| disk_is_full(e).then(|| free + (64 << 20)));
+    change(root, |o| drive(o, to, |d| {
+        let tries = d.get("half").filter(|h| h.get("pick") == Some(&Value::Object(pick.0.clone()))).and_then(|h| h.get("tries")).and_then(Value::as_u64).unwrap_or(0);
+        // One that was cut off goes on as soon as Northstar runs again.
+        let (next, until) = if why == CLOSED { (tries, 0) } else { (tries + 1, now() + later_each_time(tries) as i64) };
+        let kinds: Vec<&str> = kept::KINDS.iter().skip(1).filter(|k| pick.any(k.0)).map(|k| k.1).collect();
+        d.insert("half".into(), json!({ "at": now(), "why": why, "kinds": kinds, "pick": pick.0, "stays": no_way.is_some(), "need": no_way.unwrap_or(0), "most": most(to), "tries": next, "until": until }));
+    }))
+}
+/// The large part is up to date there.
+fn whole_done(root: &Path, to: &Path, k: &kept::Wrote, m: &Value) -> Res<()> {
+    change(root, |o| { know(o, to); drive(o, to, |d| { d.remove("half"); d.insert("large".into(), json!({ "made": m.get("made"), "code": m.get("code"), "checked": k.checked })); }); })
+}
+fn most(to: &Path) -> Option<u64> { moving::told("NORTHSTAR_TEST_LARGEST").or_else(|| platform::largest_file(to)) }
 /// Deletes a copy, or half of one: only a folder with Northstar's own marker in it, and nothing that somebody has put beside it.
 fn remove(dir: &Path) -> Result<(), No> {
     if about(dir).is_none() { return Err(no(404, "Not a Northstar backup. Nothing was deleted.")); }
@@ -221,8 +251,22 @@ fn volume(p: &Path) -> Option<String> {
 }
 /// What is remembered of a destination: the drive's number, and its name for the page while it is unplugged.
 fn know(o: &mut Map<String, Value>, p: &Path) {
-    let v = json!({ "volume": volume(p), "label": drives().iter().find(|d| p.starts_with(&d.path)).map(|d| d.name.clone()) });
-    if let Some(l) = o.entry("drives").or_insert_with(|| json!({})).as_object_mut() { l.insert(p.display().to_string(), v); }
+    let (number, label) = (volume(p), drives().iter().find(|d| p.starts_with(&d.path)).map(|d| d.name.clone()));
+    drive(o, p, |d| {
+        // Another drive: what was known of the large part was about the one before.
+        if d.get("volume").is_some_and(|v| v.as_str() != number.as_deref()) { d.clear(); }
+        d.insert("volume".into(), number.into());
+        d.insert("label".into(), label.into());
+    });
+}
+/// What is remembered of one destination.
+fn drive(o: &mut Map<String, Value>, p: &Path, f: impl FnOnce(&mut Map<String, Value>)) {
+    let all = o.entry("drives").or_insert_with(|| json!({}));
+    if !all.is_object() { *all = json!({}); }
+    if let Some(d) = all.as_object_mut().map(|l| l.entry(p.display().to_string()).or_insert_with(|| json!({}))) {
+        if !d.is_object() { *d = json!({}); }
+        if let Some(d) = d.as_object_mut() { f(d); }
+    }
 }
 fn known(o: &Map<String, Value>, p: &Path, k: &str) -> Option<String> { o.get("drives")?.get(p.display().to_string())?.get(k)?.as_str().map(str::to_string) }
 /// The drive that lies at this letter now isn't the one that the backups went to. Nobody would look for them there, and its owner would read the
@@ -243,7 +287,7 @@ fn copies(d: &Data, dir: &Path) -> Vec<Value> {
     l
 }
 /// One place where a copy can lie.
-fn place(d: &Data, p: &Path, name: &str, total: u64) -> Value { json!({ "path": p.display().to_string(), "name": name, "free": free(p), "total": total, "same": same_disk(p, &d.places.data), "most": moving::told("NORTHSTAR_TEST_LARGEST").or_else(|| platform::largest_file(p)), "copies": copies(d, p), "files": kept::at_place(p, &d.mark()) }) }
+fn place(d: &Data, p: &Path, name: &str, total: u64) -> Value { json!({ "path": p.display().to_string(), "name": name, "free": free(p), "total": total, "same": same_disk(p, &d.places.data), "most": most(p), "copies": copies(d, p), "files": kept::at_place(p, &d.mark()) }) }
 fn places(d: &Data, root: &Path) -> Res<Value> {
     // A part of the disk that the data is on helps nobody when that disk breaks. What the system can't tell apart is said to be so.
     let mut l: Vec<Value> = drives().iter().filter(|x| same_disk(&x.path, &d.places.data) != Some(true)).map(|x| place(d, &x.path, &x.name, x.total)).collect();
@@ -289,29 +333,45 @@ fn target(d: &Data, root: &Path, t: &str, picked: bool) -> Result<(PathBuf, u64)
 
 /* ---------------- making one ---------------- */
 const NO_CODE: &str = "A recovery code is required first.";
-/// Both parts, as far as they were picked. The small one comes first: it is what matters most, and quick.
-fn make(w: &Work, d: &Data, to: &Path) -> Value {
+/// Both parts, as far as they were picked and are wanted now. The small one comes first: it is what matters most, and quick. When the large one
+/// fails after it, the small one counts all the same: `"small": true`.
+fn make(w: &Work, d: &Data, to: &Path, (first, second): (bool, bool)) -> Value {
     let root = w.door.settings.root.clone();
     let pick = Pick::of(&noted(&root));
+    let (first, second) = (first && pick.any("store"), second && pick.large());
     let mut v = json!({ "do": "copy", "state": "done", "place": place_name(&to.join(NAME)), "left": [] });
     let add = |v: &mut Value, l: Value| if let (Some(o), Value::Object(l)) = (v.as_object_mut(), l) { o.extend(l); };
-    let first = pick.any("store");
-    if first { let s = small(w, d, to); if s.get("state") != Some(&json!("done")) { return s; } add(&mut v, s); }
-    let mut last = noted(&root).remove("last").unwrap_or_default();
-    if pick.large() {
+    let write = |r: Res<()>| if let Err(e) = r { log::line(&format!("backup: {e}")); };
+    if first {
+        let s = small(w, d, to);
+        if s.get("state") != Some(&json!("done")) { return s; }
+        write(fine(&root, to, noted(&root).remove("last").unwrap_or_default()));
+        if w.alone.is_some() && let Some(p) = s.get("path").and_then(Value::as_str) { clear_old(&root, d, Path::new(p)); }
+        add(&mut v, s);
+        add(&mut v, json!({ "small": true }));
+    }
+    if second {
+        let had = noted(&root).get("drives").and_then(|l| l.get(to.display().to_string())?.get("half").cloned());
+        write(half_done(&root, to, &pick, CLOSED, &Fault(String::new()), 0)); // until it is over: nobody can write that down when the power is gone
         match kept::write(w, d, to, &pick, free(to)) {
             Ok(Some(k)) => {
                 log::line(&format!("backup: {} new in {}", size(k.new), k.dir.display()));
                 let m = kept::about(&k.dir).unwrap_or_default();
-                if !first { last = json!({ "path": k.dir.display().to_string(), "place": place_name(&k.dir), "at": m.get("made"), "code": m.get("code"), "name": key::name(&m) }); }
-                add(&mut v, json!({ "files": { "path": k.dir.display().to_string(), "new": k.new, "kinds": k.kinds }, "left": k.left, "code": m.get("code"), "name": key::name(&m) }));
+                write(whole_done(&root, to, &k, &m));
+                if !pick.any("store") { write(note(&root, "last", json!({ "path": k.dir.display().to_string(), "place": place_name(&k.dir), "at": m.get("made"), "code": m.get("code"), "name": key::name(&m) }))); }
+                add(&mut v, json!({ "files": { "path": k.dir.display().to_string(), "new": k.new, "kinds": k.kinds }, "left": k.left, "code": m.get("code"), "name": key::name(&m), "checked": k.checked }));
             }
-            Ok(None) if first => {}
-            Ok(None) => return json!({ "do": "copy", "state": "failed", "error": "The selected contents are empty. No backup was made." }),
-            Err(e) => return w.failed(&e, "The backup failed.", if first { "Chats, memory and settings were backed up. The rest was not." } else { "No data was changed." }, "The destination drive is full."),
+            r => {
+                write(change(&root, |o| drive(o, to, |d| { d.remove("half"); if let Some(h) = had { d.insert("half".into(), h); } })));
+                let e = match r { Err(e) => e, _ if first => return v, _ => return json!({ "do": "copy", "state": "failed", "error": "The selected contents are empty. No backup was made." }) };
+                let mut f = w.failed(&e, "The backup failed.", if first { "Chats, memory and settings were backed up. The rest was not." } else { "No data was changed." }, "The destination drive is full.");
+                let why = if e.0 == STOPPED { "The backup was stopped." } else { f.get("error").map_or("", |t| text::text(Some(t))) }.to_string();
+                write(half_done(&root, to, &pick, &why.replace(" Chats, memory and settings were backed up. The rest was not.", "").replace(" No data was changed.", ""), &e, free(to)));
+                add(&mut f, json!({ "small": first }));
+                return f;
+            }
         }
     }
-    if let Err(e) = fine(&root, to, last) { log::line(&format!("backup: {e}")); }
     v
 }
 fn small(w: &Work, d: &Data, to: &Path) -> Value {
@@ -376,7 +436,31 @@ fn fresh(root: &Path, code: Option<i64>, now: i64) -> Option<(String, PathBuf, i
     let had = n("made").filter(|m| *m <= now && n("code") == code);
     Some((text::text(a.get("to")).into(), days(&every)?)).map(|(to, d)| (every, to, had.map_or(now, |m| m.saturating_add(d.saturating_mul(a_day() as i64)))))
 }
+/// When each part is due there. None: it isn't picked.
+struct Plan { every: String, to: PathBuf, small: Option<i64>, large: Option<i64>, /// Why the large one waits.
+    half: Option<Value> }
+impl Plan { fn next(&self) -> i64 { self.small.into_iter().chain(self.large).min().unwrap_or(i64::MAX) } }
+fn plan(root: &Path, code: Option<i64>, now: i64) -> Option<Plan> {
+    let (every, to, small) = fresh(root, code, now)?;
+    let (o, n) = (noted(root), |v: &Value, k: &str| v.get(k).and_then(Value::as_i64));
+    let (pick, step) = (Pick::of(&o), days(&every)?.saturating_mul(a_day() as i64));
+    let d = o.get("drives").and_then(|l| l.get(to.display().to_string())).cloned().unwrap_or_default();
+    let half = d.get("half").filter(|h| h.get("pick") == Some(&Value::Object(pick.0.clone()))).cloned();
+    let large = match (&half, d.get("large")) {
+        (Some(h), _) if h.get("stays") == Some(&json!(true)) => n(h, "at").filter(|t| *t <= now).map_or(now, |t| t.saturating_add(step)),
+        (Some(h), _) => n(h, "until").filter(|t| *t <= now.saturating_add(a_day() as i64)).unwrap_or(now),
+        // Picked anew since: what was wrong then may be right now.
+        _ if d.get("half").is_some() => now,
+        (None, Some(l)) => n(l, "made").filter(|m| *m <= now && n(l, "code") == code).map_or(now, |m| m.saturating_add(step)),
+        _ => now,
+    };
+    Some(Plan { every, to, small: pick.any("store").then_some(small), large: pick.large().then_some(large), half })
+}
+/// Something has changed at a destination that the large part did not fit on.
+fn fits_now(h: &Value, to: &Path) -> bool { match h.get("need").and_then(Value::as_u64) { Some(n) if n > 0 => free(to) >= n, _ => h.get("most").and_then(Value::as_u64) != most(to) } }
 fn waits(door: &Door, why: &str, rest: Option<Duration>) { if let Ok(mut w) = door.manage.safe.waits.lock() { *w = (why.into(), rest.map(|r| Instant::now() + r)); } }
+/// Somebody has set something: whatever waited is looked at again.
+fn anew(door: &Door) { waits(door, "", None); door.manage.safe.fails.store(0, SeqCst); if let Ok(mut a) = door.manage.safe.asked.lock() { *a = None; } }
 /// Only while Northstar runs: it looks once a minute.
 pub fn begin(door: &Arc<Door>) {
     let door = door.clone();
@@ -393,15 +477,23 @@ async fn look(door: &Arc<Door>) {
     let s = &door.manage.safe;
     if s.waits.lock().is_ok_and(|w| w.1.is_some_and(|t| Instant::now() < t)) { return; }
     let (Some(d), root) = (door.data.clone(), door.settings.root.clone()) else { return };
-    let d2 = d.clone();
+    let (d2, o) = (d.clone(), door.clone());
     let r = beside(move || {
-        let Some((_, to, due)) = fresh(&root, key::paper(&d2.places, true).map_err(|e| odd(&e))?.map(|p| p.made), now()) else { return Ok(None) };
-        if due > now() { return Ok(None); }
+        let t = now();
+        let Some(p) = plan(&root, key::paper(&d2.places, true).map_err(|e| odd(&e))?.map(|p| p.made), t) else { return Ok(None) };
+        let (small, mut large) = (p.small.is_some_and(|x| x <= t), p.large.is_some_and(|x| x <= t));
+        // Both at once when the other one is due soon.
+        if small && p.half.is_none() && p.large.is_some_and(|x| x <= t.saturating_add(days(&p.every).unwrap_or(1).saturating_mul(a_day() as i64) / 10)) { large = true; }
         platform::no_windows();
-        if !to.is_dir() { return Err(no(404, "Drive not connected.")); }
-        target(&d2, &root, &to.display().to_string(), false).map(Some)
+        if !large && let Some(h) = p.half.as_ref().filter(|h| h.get("stays") == Some(&json!(true))) {
+            let ask = o.manage.safe.asked.lock().is_ok_and(|mut a| { let go = a.is_none_or(|a| a.elapsed() > Duration::from_millis(an_hour())); if go { *a = Some(Instant::now()); } go });
+            large = ask && platform::connected(&p.to) && p.to.is_dir() && another(&root, &p.to).is_ok() && fits_now(h, &p.to);
+        }
+        if !small && !large { return Ok(None); }
+        if !p.to.is_dir() { return Err(no(404, "Drive not connected.")); }
+        target(&d2, &root, &p.to.display().to_string(), false).map(|(to, total)| Some((to, total, (small, large))))
     }).await;
-    let (to, total) = match r { Ok(Some(t)) => t, Ok(None) => return waits(door, "", None), Err((code, t)) => return waits(door, &t, (code == 507).then(|| Duration::from_millis(a_day() / 24))) };
+    let (to, total, parts) = match r { Ok(Some(t)) => t, Ok(None) => return waits(door, "", None), Err((code, t)) => return waits(door, &t, (code == 507).then(|| Duration::from_millis(an_hour()))) };
     if let Some(e) = &door.engines {
         let busy = !e.now().holds.is_empty() || super::renew::busy(&crate::engines::routes::status(door, e).await);
         if busy { return waits(door, "Waiting for the current job to finish.", None); }
@@ -411,11 +503,14 @@ async fn look(door: &Arc<Door>) {
     waits(door, "", None);
     let door = door.clone();
     let _ = tokio::task::spawn_blocking(move || {
-        let v = make(&w, &d, &to);
+        let v = make(&w, &d, &to, parts);
+        let fails = &door.manage.safe.fails;
         match text::text(v.get("state")) {
-            "done" => if let Some(p) = v.get("path").and_then(Value::as_str) { clear_old(&door.settings.root, &d, Path::new(p)) },
             "stopped" => waits(&door, "The last backup was stopped. Next attempt in 24 hours.", Some(Duration::from_millis(a_day()))),
-            _ => waits(&door, text::text(v.get("error")), Some(Duration::from_millis(a_day() / 24))),
+            // When only the large part failed, its own date says when it is tried again.
+            "done" => fails.store(0, SeqCst),
+            _ if !parts.0 || v.get("small") == Some(&json!(true)) => fails.store(0, SeqCst),
+            _ => waits(&door, text::text(v.get("error")), Some(Duration::from_millis(later_each_time(fails.fetch_add(1, SeqCst).into())))),
         }
         w.end(v);
     }).await;
@@ -435,14 +530,22 @@ fn set_fresh(door: &Door, d: &Data, ask: (bool, String, String, bool)) -> Result
     let other = picked || to != old("to");
     let there = if !other { None } else { copies(d, Path::new(&to)).into_iter().find(|c| c.get("ours") == Some(&json!(true))) };
     change(root, |o| {
-        if other { know(o, Path::new(&to)); }
+        if other {
+            know(o, Path::new(&to));
+            // The large part that is there counts too.
+            let large = kept::at_place(Path::new(&to), &d.mark()).into_iter().find(|v| v.get("ours") == Some(&json!(true)));
+            drive(o, Path::new(&to), |p| {
+                p.remove("half");
+                match large { Some(l) => p.insert("large".into(), json!({ "made": l.get("made"), "code": l.get("code"), "checked": l.get("checked") })), None => p.remove("large") };
+            });
+        }
         let a = o.entry("auto").or_insert_with(|| json!({}));
         if let Some(a) = a.as_object_mut() {
             if other { for k in ["made", "code"] { a.insert(k.into(), there.as_ref().and_then(|c| c.get(k)).cloned().unwrap_or_default()); } }
             for (k, v) in [("on", on.into()), ("every", every.into()), ("to", to.into())] { a.insert(k.into(), v); }
         }
     }).map_err(|e| odd(&e))?;
-    waits(door, "", None);
+    anew(door);
     door.manage.safe.wake.notify_one();
     Ok(())
 }
@@ -542,7 +645,7 @@ const KEPT: &str = "No data was changed.";
 fn large<'a>(w: &'a Work, us: &Arc<Data>, k: &'a Kept, really: bool) -> In<'a> {
     // Engines are programs: a mark that somebody has changed doesn't say where they fit.
     let t = |n: &str| text::text(k.mark.get(n).filter(|_| is_signed(&k.key, &k.mark))).to_string();
-    In { w, d: us.clone(), root: w.door.settings.root.clone(), list: k.list(), names: k.names(), zip: Box::new(k), really, own: true, made_for: (t("engine"), t("gpu")) }
+    In { w, d: us.clone(), root: w.door.settings.root.clone(), list: k.list(), names: k.names(), zip: Box::new(k), really, own: true, made_for: (t("engine"), t("gpu")), lively: false }
 }
 /// Both parts, one after the other. The gallery comes from the large one where that has it: its files come along.
 fn both(w: &Work, us: &Arc<Data>, l: &Looked, skip: &HashSet<String>, really: bool, parts: &mut Parts) -> Res<Option<String>> {
@@ -570,7 +673,7 @@ fn looking(w: &Work, us: &Arc<Data>, l: &Looked) -> Value {
 fn bring_back(w: &Work, us: &Arc<Data>, l: &Looked, skip: &HashSet<String>) -> Value {
     let (mut plan, mut parts) = (Vec::new(), Vec::new());
     let r = us.take_new().and_then(|_| {
-        if let Some(t) = both(w, us, l, skip, false, &mut plan)? { return Err(Fault(format!("{}{t}", kept::ROOM))); }
+        if let Some(t) = both(w, us, l, skip, false, &mut plan)? { return Err(Fault(format!("{}0 {t}", kept::ROOM))); }
         w.says("Backing up the current data");
         us.back_up_now()?;
         Goes::total(w, plan.iter().map(|p| p.1.bytes).sum());
@@ -628,7 +731,7 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
                 if let (Some(old), Some(new)) = (key::paper(&d.places, true).map_err(bad)?, key::paper(&d.places, false).map_err(bad)?) && name == old.name && name != new.name { return Err(no(403, format!("This is the previous code, {name}. Enter the new one, {}.", new.name))); }
                 let before = key::paper(&d.places, true).map_err(bad)?.filter(|o| o.name != name);
                 if key::confirm_for(&d.places, &d.key, &t).map_err(bad)? {
-                    // Every page shows it: whoever finds a new code that they didn't make has to know it before the day they need theirs.
+                    // Settings > Backup shows it until Northstar is started again: whoever finds a new code that they didn't make should know it before the day they need theirs.
                     if let Some(old) = before { d.notice(format!("A new recovery code, {name}, was created on {}. The previous code, {}, no longer works on this PC. If this wasn't you, change your password and create another code.", day(now()), old.name)); }
                     Ok(json!({ "ok": true }))
                 } else { Err(no(403, "The code does not match. Compare it with the saved code.")) }
@@ -641,13 +744,13 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
             let (to, total) = { let d = d.clone(); beside(move || target(&d, &root, &t, picked)).await? };
             let w = Work::begin(door, "copy", "Starting the backup", false)?;
             w.total.store(total, SeqCst);
-            tokio::task::spawn_blocking(move || { let v = make(&w, &d, &to); w.end(v); });
+            tokio::task::spawn_blocking(move || { let v = make(&w, &d, &to, (true, true)); anew(&w.door); w.end(v); });
             ok()
         }
         (true, "pick") => {
             let p = ask.body.get("pick").and_then(Pick::read).ok_or_else(|| no(400, "Unknown backup contents."))?;
             let o = door.clone();
-            beside(move || { note(&root, "pick", Value::Object(p.0)).map_err(|e| odd(&e))?; waits(&o, "", None); first(&o, &d, true) }).await
+            beside(move || { note(&root, "pick", Value::Object(p.0)).map_err(|e| odd(&e))?; anew(&o); o.manage.safe.wake.notify_one(); first(&o, &d, true) }).await
         }
         (true, "auto") => {
             let (o, a) = (door.clone(), (ask.yes("on"), ask.text("every").to_string(), ask.text("to").trim().to_string(), ask.yes("picked")));
@@ -659,14 +762,14 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
             let o = door.clone();
             beside(move || {
                 if o.manage.safe.looked.lock().is_ok_and(|l| l.as_ref().is_some_and(|l| l.dir.starts_with(&p) || l.kept.as_ref().is_some_and(|k| k.dir == p))) { forget(&o); tell(&o, Value::Null); }
-                if kept::about(&p).is_some() { kept::remove(&p).map_err(|e| no(409, format!("The backup could not be deleted. A file in it may be open. {e}")))?; } else { remove(&p)?; }
+                let stay = if kept::about(&p).is_some() { kept::remove(&p).map_err(|e| no(409, format!("The backup could not be deleted. A file in it may be open. {e}")))? } else { remove(&p)?; 0 };
                 log::line(&format!("backup: {} was deleted", p.display()));
                 // The newest one that is left there is the last one now.
                 if noted(&root).get("last").is_some_and(|l| text::text(l.get("path")) == p.display().to_string()) {
                     let next = copies(&d, p.parent().unwrap_or(&p)).into_iter().find(|v| v.get("ours") == Some(&Value::Bool(true))).map(|v| PathBuf::from(text::text(v.get("path"))));
                     note(&root, "last", next.and_then(|n| Some(last_of(&n, &whole(&n)?))).unwrap_or_default()).map_err(|e| odd(&e))?;
                 }
-                Ok(json!({ "ok": true }))
+                Ok(json!({ "ok": true, "kept": stay }))
             }).await
         }
         (true, "look") => {
@@ -764,11 +867,23 @@ fn first(door: &Arc<Door>, d: &Arc<Data>, at_home: bool) -> Said {
     let label = |all: &Map<String, Value>, p: &str| known(all, Path::new(p), "label");
     if let Some(o) = last.as_object_mut() && let Some(p) = Path::new(text::text(o.get("path"))).parent().map(|p| p.display().to_string()) { if let Some(l) = label(&all, &p) { o.insert("label".into(), l.into()); } o.insert("to".into(), p.into()); }
     let job = s.now.lock().map(|n| n.clone()).unwrap_or_default();
-    let (auto, next) = (all.remove("auto").unwrap_or_default(), fresh(&door.settings.root, code.as_ref().map(|c| c.made), now()).map(|f| f.2));
-    let why = if next.is_some() { s.waits.lock().map(|w| w.0.clone()).unwrap_or_default() } else { String::new() };
+    // What the last one lacks, and since when every file of it was read again. Nothing of it while one is being made.
+    let runs = s.job.lock().is_ok_and(|j| j.as_ref().is_some_and(|j| j.what == "copy"));
+    if let Some(o) = last.as_object_mut() {
+        let d = all.get("drives").and_then(|l| l.get(text::text(o.get("to")))).cloned().unwrap_or_default();
+        let half = d.get("half").filter(|_| !runs).map(|h| json!({ "kinds": h.get("kinds"), "why": h.get("why") }));
+        let checked = match d.get("large") { Some(l) => l.get("checked").cloned(), None => o.get("at").cloned() };
+        o.insert("checked".into(), checked.filter(|_| half.is_none()).unwrap_or_default());
+        o.insert("half".into(), half.unwrap_or_default());
+    }
+    let plan = plan(&door.settings.root, code.as_ref().map(|c| c.made), now());
+    let (auto, next) = (all.remove("auto").unwrap_or_default(), plan.as_ref().map(Plan::next));
+    let mut why = if next.is_some() { s.waits.lock().map(|w| w.0.clone()).unwrap_or_default() } else { String::new() };
+    if why.is_empty() && let Some(h) = plan.as_ref().and_then(|p| p.half.as_ref()) && h.get("stays") == Some(&json!(true)) && !runs { why = format!("{} can't be backed up to this destination at the moment. Auto Backup tries again when the selection or the free space changes.", kinds_of(h)); }
     let auto = json!({ "on": next.is_some(), "every": auto.get("every").unwrap_or(&json!("week")), "to": auto.get("to").unwrap_or(&json!("")), "label": label(&all, text::text(auto.get("to"))), "away": auto.get("to").and_then(Value::as_str).is_some_and(|t| !t.is_empty() && !platform::connected(Path::new(t))), "next": next, "why": why });
     Ok(json!({ "here": at_home, "ways": ways, "notices": d.notices(), "recovery": { "is": c.get("recovery"), "made": code.as_ref().map(|c| c.made), "name": code.map(|c| c.name).unwrap_or_default() }, "holds": { "chats": c.get("chats"), "memory": c.get("memory"), "gallery": c.get("gallery"), "bytes": c.get("bytes") }, "last": last, "job": job, "auto": auto, "contents": contents(door, d, noted(&door.settings.root)) }))
 }
+fn kinds_of(h: &Value) -> String { h.get("kinds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ") }
 /// How much there is of each kind: counted beside, because the engines alone have tens of thousands of files.
 fn contents(door: &Arc<Door>, d: &Arc<Data>, noted: Map<String, Value>) -> Value {
     let (v, counting) = match door.manage.safe.sizes.lock() {
@@ -777,7 +892,7 @@ fn contents(door: &Arc<Door>, d: &Arc<Data>, noted: Map<String, Value>) -> Value
                 s.counting = true;
                 let (o, d) = (door.clone(), d.clone());
                 std::thread::spawn(move || {
-                    let store = json!({ "key": "store", "name": kept::KINDS.first().map(|k| k.1), "n": d.chat_ids().map_or(0, |l| l.len()), "bytes": d.safety_bytes().unwrap_or(0) });
+                    let store = json!({ "key": "store", "name": kept::KINDS.first().map(|k| k.1), "n": d.chat_ids().map_or(0, |l| l.len()).max(1), "bytes": d.safety_bytes().unwrap_or(0) });
                     let v = match kept::lots(&o, &d) {
                         Ok((l, _)) => std::iter::once(store).chain(l.iter().map(|l| json!({ "key": l.key, "name": kept::KINDS.iter().find(|k| k.0 == l.key).map(|k| k.1), "n": l.n, "bytes": l.bytes(), "items": if l.key == "gallery" { Value::Null } else { l.things.iter().filter(|t| t.id != "tools").map(|t| json!({ "id": t.id, "name": t.name, "bytes": t.bytes })).collect::<Vec<_>>().into() } }))).collect::<Vec<_>>().into(),
                         Err(e) => { log::line(&format!("backup: {e}")); Value::Null }

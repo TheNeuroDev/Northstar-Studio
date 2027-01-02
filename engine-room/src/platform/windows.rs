@@ -422,6 +422,7 @@ pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free, all))
 }
 windows_link::link!("kernel32.dll" "system" fn GetLogicalDrives() -> u32);
+windows_link::link!("kernel32.dll" "system" fn GetDiskFreeSpaceW(root: *const u16, sectors: *mut u32, bytes: *mut u32, free: *mut u32, all: *mut u32) -> i32);
 windows_link::link!("kernel32.dll" "system" fn GetDriveTypeW(root: *const u16) -> u32);
 windows_link::link!("kernel32.dll" "system" fn SetThreadErrorMode(mode: u32, was: *mut u32) -> i32);
 windows_link::link!("kernel32.dll" "system" fn GetVolumeInformationW(root: *const u16, name: *mut u16, name_len: u32, serial: *mut u32, longest: *mut u32, flags: *mut u32, system: *mut u16, system_len: u32) -> i32);
@@ -453,6 +454,12 @@ pub fn largest_file(folder: &std::path::Path) -> Option<u64> {
     let (mut system, none) = ([0u16; 32], std::ptr::null_mut);
     if unsafe { GetVolumeInformationW(root.as_ptr(), std::ptr::null_mut(), 0, none(), none(), none(), system.as_mut_ptr(), 32) } == 0 { return None; }
     up_to_zero(&system).to_uppercase().starts_with("FAT").then_some(u32::MAX.into()) // FAT32 and FAT; exFAT begins otherwise
+}
+/// Every file takes whole blocks of this size on a folder's drive: 128 KB each on a big exFAT stick.
+pub fn block(folder: &std::path::Path) -> Option<u64> {
+    let root: Vec<u16> = disk(folder)?.0.encode_utf16().chain([0]).collect();
+    let (mut sectors, mut bytes, mut free, mut all) = (0u32, 0u32, 0u32, 0u32);
+    (unsafe { GetDiskFreeSpaceW(root.as_ptr(), &mut sectors, &mut bytes, &mut free, &mut all) } != 0).then(|| u64::from(sectors) * u64::from(bytes)).filter(|n| *n > 0)
 }
 /// From now on this thread gets an error for a drive without a disk in it, and the screen no window that asks for one.
 pub fn no_windows() { unsafe { SetThreadErrorMode(1, std::ptr::null_mut()); } }
@@ -581,6 +588,7 @@ mod tests {
         assert!(connected(&c) && connected(std::path::Path::new("\\\\server\\share")));
         let free = (b'D'..=b'Z').rev().map(|l| PathBuf::from(format!("{}:\\", char::from(l)))).find(|p| !connected(p)).unwrap();
         assert!(volume(&free).is_none() && !free.exists());
+        assert!(block(&c).is_some_and(|n| n.is_power_of_two() && n >= 512), "{:?}", block(&c));
     }
     #[test]
     fn memory_is_read_from_windows_own_counters() {
