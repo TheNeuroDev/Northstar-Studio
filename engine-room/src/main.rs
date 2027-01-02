@@ -117,8 +117,8 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
         }
     };
     let owner = who.owns(&rules);
-    if !owner && access::owners_only(method.as_str(), &path) { hear_out(req.into_body()).await; return files::problem(403, "Only the owner of this PC can change models and downloads."); }
-    if !who.here() && path.eq_ignore_ascii_case("/gw/models/engine-delete") { hear_out(req.into_body()).await; return files::problem(403, "Engine files can only be deleted on the PC itself."); }
+    if !owner && access::owners_only(method.as_str(), &path) { finish(req.into_body()).await; return files::problem(403, "Only the owner of this PC can change models, downloads and features."); }
+    if !who.here() && path.eq_ignore_ascii_case("/gw/models/engine-delete") { finish(req.into_body()).await; return files::problem(403, "Engine files can only be deleted on the PC itself."); }
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, owner, req).await; }
     if let Some((f, get)) = models::routes::mine(door, &path) { return models::routes::serve(f, get, req).await; }
