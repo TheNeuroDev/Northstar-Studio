@@ -12,7 +12,7 @@ const OLD: i64 = 10 * 60_000;
 /// Key, name, the section of the page where you can do something about it. In the order of the page.
 const KINDS: [(&str, &str, &str); 11] = [
     ("studio", "Your creations", "gallery"), ("chats", "Chats and memory", "chat"), ("code", "Code projects", "code"), ("models", "Chat and Code models", "models"), ("image-models", "Image and video models", "models"),
-    ("sound-models", "Voice, Music and Clip models", "models"), ("features", "Features", ""), ("deleted", "Recently deleted", ""), ("copies", "Copies and backups", ""), ("logs", "Logs", ""), ("northstar", "Northstar itself", ""),
+    ("sound-models", "Voice, Music and Clip models", "models"), ("features", "Engines", ""), ("deleted", "Recently deleted", ""), ("copies", "Recovery copies", ""), ("logs", "Logs", ""), ("northstar", "Northstar", ""),
 ];
 /// A folder that belongs to one kind, with all below it that no other line here names.
 struct Spot { dir: PathBuf, kind: &'static str }
@@ -164,8 +164,8 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
                 count(door);
                 match r {
                     Ok((n, 0)) => log::line(&format!("recently deleted was emptied: {n}")),
-                    Ok((_, left)) => return Err(no(409, format!("{left} of them could not be deleted, because another program uses a file. Close it and try again."))),
-                    Err(e) => { log::line(&format!("recently deleted: {e}")); return Err(no(500, "That didn't work. What could not be deleted is still in Recently deleted.")); }
+                    Ok((_, left)) => return Err(no(409, format!("{left} items could not be deleted because a file is in use. Close the program that uses it and try again."))),
+                    Err(e) => { log::line(&format!("recently deleted: {e}")); return Err(no(500, "Deletion failed. Remaining items are still in Recently deleted.")); }
                 }
             }
             _ => return Err(no(400, "use: count or empty")),

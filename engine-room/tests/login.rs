@@ -131,6 +131,8 @@ async fn off_it_changes_nothing() {
     for p in ["in", "ask", "recover"] { assert_eq!(m.post(DESK, &format!("/api/v1/login/{p}"), "", json!({})).await.code, 409, "{p}"); }
     for bad in [json!({}), json!({ "password": "short" }), json!({ "password": "x".repeat(1100) })] { assert_eq!(m.post(DESK, "/api/v1/manage/login/password", "", bad).await.code, 400); }
     assert_eq!(m.with(DESK, "POST", "/api/v1/manage/login/password", &[("origin", "http://localhost:3000")], json!({ "password": WORD })).await.code, 403, "only from Northstar's own page");
+    for (w, o) in [(DESK, m.origin(DESK).replace("http:", "https:")), (PHONE, m.origin(PHONE).replace("https:", "http:"))] { if AFAR || w == DESK { assert_eq!(m.with(w, "POST", "/gw/anything", &[("origin", &o)], json!({})).await.code, 403, "{o} is another page"); assert_eq!(m.post(w, "/gw/anything", "", json!({})).await.code, 200); } }
+    assert_eq!(m.post(DESK, "/api/v1/login/out", "", json!({})).await.code, 409, "no such address: manage/login/lock signs out");
     if AFAR { assert_eq!(m.post(Far("friend@example.test", "198.51.100.9"), "/api/v1/manage/login/password", "", json!({ "password": WORD })).await.code, 403, "only the owner"); }
 }
 
@@ -207,8 +209,85 @@ async fn a_cookie_counts_only_where_it_was_made() {
     assert_eq!((n.code, n.v()["again"].clone()), (403, json!(true)), "an open page is no proof");
     let n = m.post(DESK, "/api/v1/manage/login/password", &here, json!({ "password": "another sentence", "proof": { "password": WORD } })).await;
     assert!(n.code == 200 && n.v()["devices"].as_array().unwrap().len() == 1 && m.get(DESK, "/gw/status", &here).await.code == 401 && m.get(DESK, "/gw/status", &n.cookie()).await.code == 200);
-    let out = m.post(DESK, "/api/v1/login/out", &n.cookie(), json!({})).await;
+    let out = m.post(DESK, "/api/v1/manage/login/lock", &n.cookie(), json!({})).await;
     assert!(out.of("clear-site-data") == "\"cache\"" && out.of("set-cookie").contains("Max-Age=0") && m.get(DESK, "/gw/status", &n.cookie()).await.code == 401);
+}
+
+/// Turning it on is for the computer itself: whoever has your phone in hand could otherwise shut you out of your own computer.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_computer_turns_it_on() {
+    if !AFAR { return; }
+    let mut m = room().await;
+    m.kill();
+    paper(&m);
+    m.again();
+    let (far, p) = (m.origin(PHONE), passkey::Device::new(true));
+    let q = m.post(PHONE, "/api/v1/manage/login/ask", "", json!({ "for": "new" })).await.v();
+    for a in [m.post(PHONE, "/api/v1/manage/login/password", "", json!({ "password": WORD })).await, m.post(PHONE, "/api/v1/manage/login/add", "", json!({ "passkey": p.create(&q, HOST, &far) })).await] { assert_eq!((a.code, a.v()["error"].as_str()), (403, Some("App lock can be turned on only on the PC that runs Northstar.")), "{}", a.text); }
+    let v = m.get(PHONE, "/api/v1/manage/login", "").await.v();
+    assert_eq!((&v["on"], &v["here"], m.get(DESK, "/gw/status", "").await.code), (&json!(false), &json!(false), 200));
+    // From then on a phone that proves who it is may change everything, as before.
+    m.signed(DESK).await;
+    let c = m.signed(PHONE).await;
+    let a = m.post(PHONE, "/api/v1/manage/login/password", &c, json!({ "password": "another sentence", "proof": { "password": WORD } })).await;
+    assert_eq!(a.code, 200, "{}", a.text);
+    assert_eq!(m.post(PHONE, "/api/v1/manage/login/off", &a.cookie(), json!({ "proof": { "password": "another sentence" } })).await.code, 200);
+    assert_eq!(m.post(PHONE, "/api/v1/manage/login/password", "", json!({ "password": WORD })).await.code, 403, "off is off");
+}
+
+/// Of many first ones at the same moment one counts, and that one opens it afterwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_first_passwords_at_once() {
+    for with_keys in [false, true] {
+        let mut m = room().await;
+        m.kill();
+        paper(&m);
+        m.again();
+        let (own, m) = (m.origin(DESK), Arc::new(m));
+        let mut all = Vec::new();
+        for i in 0..12 {
+            let (path, body) = if with_keys && i % 2 == 0 {
+                let q = m.post(DESK, "/api/v1/manage/login/ask", "", json!({ "for": "new" })).await.v();
+                ("add", json!({ "passkey": passkey::Device::new(false).create(&q, "localhost", &own) }))
+            } else { ("password", json!({ "password": format!("sentence number {i}") })) };
+            all.push((i, path, body));
+        }
+        let all: Vec<_> = all.into_iter().map(|(i, path, body)| { let m = m.clone(); tokio::spawn(async move { (i, path, m.post(DESK, &format!("/api/v1/manage/login/{path}"), "", body).await) }) }).collect();
+        let mut first = Vec::new();
+        for a in all { let (i, path, a) = a.await.unwrap(); if a.code == 200 { first.push((i, path, a.cookie())); } else { assert!(a.code == 401 || (a.code == 403 && a.v()["again"] == true), "{}", a.text); } } // 401: it came after the first was done
+        assert_eq!(first.len(), 1, "{first:?}");
+        let (i, path, c) = &first[0];
+        let v = m.get(DESK, "/api/v1/manage/login", c).await.v();
+        assert_eq!((v["devices"].as_array().unwrap().len(), v["passkeys"].as_array().unwrap().len(), &v["password"]), (1, usize::from(*path == "add"), &json!(*path == "password")), "{v}");
+        if *path == "password" { assert_eq!(m.post(DESK, "/api/v1/login/in", "", json!({ "password": format!("sentence number {i}") })).await.code, 200); }
+    }
+}
+
+/// Whatever makes it weaker, or shuts somebody else out, asks once more who you are. What only concerns this browser, or locks sooner, doesn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_page_is_no_proof() {
+    let m = room().await;
+    let (c, other) = (m.signed(DESK).await, m.signed(DESK).await);
+    let send = async |path: &str, b: Value| m.post(DESK, &format!("/api/v1/manage/login/{path}"), &c, b).await;
+    let proof = json!({ "password": WORD });
+    for (n, code) in [(0, 200), (240, 200), (15, 200), (15, 200), (60, 403), (0, 403), (5, 200)] { let a = send("after", json!({ "minutes": n })).await; assert_eq!((a.code, a.v()["again"] == true), (code, code == 403), "{n}: {}", a.text); }
+    assert_eq!(send("after", json!({ "minutes": 0, "proof": { "password": "wrong" } })).await.code, 403);
+    assert_eq!(send("after", json!({ "minutes": 0 })).await.code, 403);
+    assert_eq!(m.get(DESK, "/api/v1/manage/login", &c).await.v()["after"], 5, "nothing of it was done");
+    assert_eq!(send("after", json!({ "minutes": 0, "proof": proof })).await.v()["after"], 0);
+    let l = m.get(DESK, "/api/v1/manage/login", &c).await.v()["devices"].clone();
+    let id = |this: bool| l.as_array().unwrap().iter().find(|d| (d["this"] == true) == this).unwrap()["id"].clone();
+    for (path, b) in [("device", json!({ "id": id(false) })), ("device", json!({ "id": id(false), "proof": { "password": "wrong" } })), ("lock", json!({ "all": true }))] { assert_eq!(send(path, b.clone()).await.code, 403, "{path} {b}"); }
+    assert_eq!(m.get(DESK, "/gw/status", &other).await.code, 200, "still signed in");
+    assert_eq!(send("device", json!({ "id": id(false), "proof": proof })).await.v()["devices"].as_array().unwrap().len(), 1);
+    assert_eq!((m.get(DESK, "/gw/status", &other).await.code, m.get(DESK, "/gw/status", &c).await.code), (401, 200));
+    assert_eq!(send("device", json!({ "id": id(false), "proof": proof })).await.code, 404);
+    assert_eq!((send("device", json!({ "id": id(true) })).await.code, m.get(DESK, "/gw/status", &c).await.code), (200, 401), "yourself: with nothing more");
+    let c = m.signed(DESK).await;
+    assert_eq!((m.post(DESK, "/api/v1/manage/login/lock", &c, json!({})).await.code, m.get(DESK, "/gw/status", &c).await.code), (200, 401));
+    let (c, other) = (m.signed(DESK).await, m.signed(DESK).await);
+    assert_eq!(m.post(DESK, "/api/v1/manage/login/lock", &c, json!({ "all": true, "proof": proof })).await.v()["out"], 2);
+    assert_eq!(m.get(DESK, "/gw/status", &other).await.code, 401);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -325,7 +404,7 @@ async fn a_preview_loads_its_own_files() {
     for (w, p) in [(DESK, bad.as_str()), (DESK, "/gw/code/raw/My%20App/app.js"), (PHONE, &format!("{raw}/{word}/My%20App/app.js"))] { if AFAR || w == DESK { assert_eq!(m.with(w, "GET", p, &head, Value::Null).await.code, 401, "{p}"); } }
     assert_eq!(m.post(DESK, &format!("{raw}/{word}/x"), "", json!({})).await.code, 401);
     assert_eq!(m.with(DESK, "GET", &format!("{raw}/{word}/../../chats"), &head, Value::Null).await.code, 400);
-    m.post(DESK, "/api/v1/login/out", &c, json!({})).await;
+    m.post(DESK, "/api/v1/manage/login/lock", &c, json!({})).await;
     assert_eq!(m.with(DESK, "GET", &format!("{raw}/{word}/My%20App/app.js"), &head, Value::Null).await.code, 401, "signed out: nor the preview");
 }
 
@@ -460,20 +539,24 @@ async fn a_code_lets_one_new_device_in() {
         let b = m.post(friend, "/api/v1/login/in", "", json!({ "code": invite(&m).await })).await;
         assert!(b.code == 200 && b.v()["offer"] == false && m.post(friend, "/api/v1/manage/login/invite", &b.cookie(), json!({})).await.code == 403);
         assert_eq!(m.get(friend, "/api/v1/manage/login", &b.cookie()).await.v()["invite"], Value::Null);
-        // Five wrong ones, whoever typed them, and it is over. Who typed them has to wait as well.
+        // Somebody else's wrong ones don't end it, from however many devices, and nor do those of one device of your own.
         let code = invite(&m).await;
-        let (x, y) = (Far("you@example.test", "203.0.113.1"), Far("friend@example.test", "203.0.113.2"));
-        for w in [x, x, y, x, y] { assert_eq!(m.post(w, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 403); }
-        assert_eq!(m.post(Far("you@example.test", "203.0.113.3"), "/api/v1/login/in", "", json!({ "code": code })).await.code, 403, "the right one, too late");
-        for _ in 0..2 { m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await; }
-        assert_eq!(m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 429);
+        let (x, y) = (Far("you@example.test", "203.0.113.1"), |i: usize| Far("friend@example.test", ["203.0.113.2", "203.0.113.3", "203.0.113.4", "203.0.113.5"][i % 4]));
+        for i in 0..12 { assert_eq!(m.post(y(i), "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 403); }
+        for _ in 0..5 { assert_eq!(m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 403); }
+        assert_eq!(m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 429, "who typed them has to wait");
+        assert_eq!(m.post(Far("friend@example.test", "203.0.113.6"), "/api/v1/login/in", "", json!({ "code": code })).await.code, 403, "an account that used up its tries: not the right one either, from a new device");
+        assert!(m.get(DESK, "/api/v1/manage/login", &c).await.v()["invite"].is_i64(), "it still counts");
+        assert_eq!(m.post(Far("you@example.test", "203.0.113.7"), "/api/v1/login/in", "", json!({ "code": code })).await.code, 200);
     }
     // A restart ends it, and so does signing everybody out.
     let code = invite(&m).await;
     m.again();
     assert_eq!(come(&m, &code).await.code, 403);
     let last = invite(&m).await;
-    assert_eq!(m.post(DESK, "/api/v1/manage/login/lock", &c, json!({ "all": true })).await.code, 200);
+    assert_eq!(m.post(DESK, "/api/v1/manage/login/lock", &c, json!({ "all": true })).await.v()["again"], true, "an open page is no proof");
+    let q = m.post(DESK, "/api/v1/manage/login/ask", &c, json!({ "for": "again" })).await.v();
+    assert_eq!(m.post(DESK, "/api/v1/manage/login/lock", &c, json!({ "all": true, "proof": { "passkey": d.get(&q, "localhost", &own) } })).await.code, 200);
     assert_eq!(come(&m, &last).await.code, 403);
     // Written down nowhere, and no news of it.
     let mut all = Vec::new();

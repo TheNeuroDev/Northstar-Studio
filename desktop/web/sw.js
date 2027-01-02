@@ -57,7 +57,7 @@ async function tidy(b) {
   for (const q of await b.keys()) { const u = new URL(q.url), at = u.pathname + u.search; if (/\?v=/.test(at) && !pages.some(t => t.includes(at))) await b.delete(q); }
 }
 
-/* ---------------- notifications (Manage > Notifications on your phone, engine-room\src\manage\push.rs) ---------------- */
+/* ---------------- notifications (Settings > Remote access, Phone notifications, engine-room\src\manage\push.rs) ---------------- */
 // Shown whatever else is going on: an iPhone takes the permission away from a page that gets one and shows nothing. Each one is told to
 // your computer. While that can't be reached, it waits here and is told with the next one, or when Northstar is opened.
 const CAME = 'northstar-pings';

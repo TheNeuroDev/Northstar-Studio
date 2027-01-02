@@ -297,6 +297,10 @@ async fn a_page_runs_only_its_own_scripts_and_a_file_is_never_a_page() {
     // Files (A3).
     let d = r.root.join("Studio/2026-12");
     for (n, b) in [("page.html", "<script>1</script>"), ("x.xhtml", "<html/>"), ("m.svg", "<svg/>"), ("part.stl", "solid"), ("m.json", "{}"), ("K\u{fc}che.png", "png"), ("s.mp3", "mp3")] { std::fs::write(d.join(n), b).unwrap(); }
+    // An older Safari says nothing of who asks. Where reading starts something in Settings, Northstar's own page has to be named (L14).
+    let old = |from: &'static str| [("user-agent", "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Safari/605.1.15"), ("referer", from)];
+    let own = Box::leak(format!("http://127.0.0.1:{}/", r.port).into_boxed_str());
+    assert_eq!((r.get("/api/v1/manage/updates", &old("https://evil.example/")).await.0.as_u16(), r.get("/api/v1/manage/updates", &old(own)).await.0.as_u16()), (403, 404), "Settings is off here, so the second one only gets that far");
     let link: [(&str, &str); 3] = [("sec-fetch-site", "cross-site"), ("sec-fetch-mode", "navigate"), ("sec-fetch-dest", "document")];
     for base in ["/gw/file/", "/GW/File/"] { for more in [&[][..], &link[..]] {
         if base != "/gw/file/" && !more.is_empty() { continue; } // another site may only link to the address as it is
@@ -307,6 +311,31 @@ async fn a_page_runs_only_its_own_scripts_and_a_file_is_never_a_page() {
             assert_eq!((kind != "application/octet-stream", h.get("content-disposition").is_none()), (shown, shown), "{n}: {kind}");
         }
     } }
+}
+
+/// A refused change whose content comes a moment after the question: the refusal arrives, and the connection is not cut (Windows
+/// would throw the answer away). What is too big, or never comes, is not waited for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_change_gets_its_answer() {
+    let r = room().await;
+    for (promised, sent, kept) in [(2, 2, true), (200_000, 200_000, true), (2, 0, false), (50_000_000, 0, false)] {
+        let mut s = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
+        let ask = format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: {promised}\r\n\r\n", r.port);
+        for _ in 0..2 {
+            let t = Instant::now();
+            s.write_all(ask.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            s.write_all(&vec![b'x'; sent]).await.unwrap();
+            let mut b = [0u8; 12];
+            s.read_exact(&mut b).await.unwrap();
+            assert_eq!(&b, b"HTTP/1.1 403", "{promised}");
+            assert!(t.elapsed() < Duration::from_secs(4), "{promised}: after {:?}", t.elapsed());
+            if !kept { break; }
+            let mut rest = [0u8; 4096];
+            loop { let n = s.read(&mut rest).await.unwrap(); assert!(n > 0, "{promised}: closed"); if rest[..n].contains(&b'}') { break; } }
+        }
+    }
+    assert_eq!(r.seen.load(SeqCst), 0); // none of it reached the gateway
 }
 
 #[test]

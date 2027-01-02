@@ -57,6 +57,7 @@ if ($Layer -eq 'fast') {
     Step 'Code skills: name checks, save/read/delete, built-in listing (code_skills_test.ps1)' { & $ps 'code_skills_test.ps1' }
     Step 'Code house rules + plugins follow their switches (code_rules_test.ps1)' { & $ps 'code_rules_test.ps1' }
     Step 'Code starts only with a wall that held (agent_wall_state_test.ps1)' { & $ps 'agent_wall_state_test.ps1' }
+    Step 'The gateway''s log names no project, file or words of yours (gateway_log_test.ps1)' { & $ps 'gateway_log_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
     Step 'only our own engines are counted or ended (own_program_test.ps1)' { & $ps 'own_program_test.ps1' }
     Step 'the sign-in is on: nothing answers in the front door''s place, no way back to the gateway alone (login_door_test.ps1)' { & $ps 'login_door_test.ps1' }
@@ -65,6 +66,7 @@ if ($Layer -eq 'fast') {
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'model rename re-points Chat and Code, also with no vision file (models_rename_test.ps1)' { & $ps 'models_rename_test.ps1' }
     Step 'electricity price file: one price, old two-price files added up, on/off and what to count (energy_rate_test.ps1)' { & $ps 'energy_rate_test.ps1' }
+    Step 'The music engine keeps no song and no words once the song is in Studio (music_leftovers_test.ps1)' { & $ps 'music_leftovers_test.ps1' }
     Step 'the real gateway.ps1 starts, empty and configured (gateway_start_test.ps1)' { & $ps 'gateway_start_test.ps1' }
     Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
     Step 'phone and laptop access: Tailscale status, links, saved tailnet name, who may start a step (remote_test.ps1)' { & $ps 'remote_test.ps1' }
@@ -82,12 +84,15 @@ if ($Layer -eq 'fast') {
     Step 'a computer that used Magnitude goes on with llama.cpp (from_magnitude_test.ps1)' { & $ps 'from_magnitude_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'your data: what the scripts and the front door agree on (data_files_test.ps1)' { & $ps 'data_files_test.ps1' }
+    Step 'The logs hold none of your words, also when something goes wrong (logs_private_test.ps1)' { & $ps 'logs_private_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
     # Voice Control's bridge is standard library only (3.11+ for its test); the Microsoft Store's Python will do if it really runs.
     $vcPy = foreach ($c in @(Get-Command python -All -ErrorAction SilentlyContinue)) { if ((& $c.Source -c 'import tomllib; print(1)' 2>$null) -eq '1') { $c.Source; break } }
     Step 'Voice Control: the key, what it opens, computers checking in, on the real gateway (voice_control_test.ps1)' { & $ps 'voice_control_test.ps1' @("$vcPy" | Where-Object { $_ }) }
     if ($vcPy) { Step 'Voice Control bridge: settings, dry runs, stops on a locked screen (voice_bridge_test.py)' { & $vcPy (Join-Path $PSScriptRoot 'voice_bridge_test.py') } }
     else { Skip 'voice_bridge_test.py' 'no Python 3.11 or newer' }
+    if ($vcPy) { Step 'A Clip job leaves no word of the video on the disk, however it ends (clip_private_test.py)' { & $vcPy (Join-Path $PSScriptRoot 'clip_private_test.py') } }
+    else { Skip 'clip_private_test.py' 'no Python 3.11 or newer' }
     $cadPy = if ($env:NORTHSTAR_CAD_PY) { $env:NORTHSTAR_CAD_PY } else { Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'cad\.venv\Scripts\python.exe' }
     if (Test-Path -LiteralPath $cadPy) { Step 'Model: CAD build, script check, fix loop, time limit, cancel (cad_test.py)' { & $cadPy (Join-Path $PSScriptRoot 'cad_test.py') } }
     else { Skip 'cad_test.py' 'the 3D Models engine is not installed (tools\setup-cad.ps1), or NORTHSTAR_CAD_PY' }
@@ -118,10 +123,12 @@ if ($Layer -eq 'fast') {
         Step 'Private web search page: settings, globe button, preview, results (search_page_test.js)' { & node (Join-Path $PSScriptRoot 'search_page_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'Code at this PC without Tailscale: gate sign-in, cookie, other local pages refused, tailnet unchanged (code_gate_local_test.js)' { & node (Join-Path $PSScriptRoot 'code_gate_local_test.js') }
+        Step 'What the page tells the log of an error: its kind, never its words (error_kind_test.js)' { & node (Join-Path $PSScriptRoot 'error_kind_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
         Step 'Model suggestions: an honest label, the size, censored or not, downloads with Pause and Go on (model_picks_test.js)' { & node (Join-Path $PSScriptRoot 'model_picks_test.js') }
         Step 'The Settings page''s list of models: which files are one model, what it is for, what goes with it (manage_group_test.js)' { & node (Join-Path $PSScriptRoot 'manage_group_test.js') }
+        Step 'A bug report holds no folder, file, project or name of yours (clean_test.js)' { & node (Join-Path $PSScriptRoot 'clean_test.js') }
         Step 'Settings calls things by their names, on the page and in the program (manage_words_test.js)' { & node (Join-Path $PSScriptRoot 'manage_words_test.js') }
         Step 'The recovery code lands in nothing that this device keeps (manage_safe_test.js)' { & node (Join-Path $PSScriptRoot 'manage_safe_test.js') }
         Step 'Model ranking: newer and faster beats bigger, reasons, Studio by speed and detail (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
@@ -144,11 +151,11 @@ if ($Layer -eq 'fast') {
             'the new Settings: what takes the room on your disks, is Northstar all right, which engines are here|manage_here_e2e.js',
             'Settings in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
             'Settings > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',
-            'Settings: power and cost in any currency, the remote connection step by step to the phone, desktop + phone|manage_power_e2e.js',
+            'Settings: power and cost in any currency, remote access step by step to the phone, desktop + phone|manage_power_e2e.js',
             'Settings, Backup: the recovery code saved and typed back, a backup, what is in it, Auto Backup, restoring, the code nowhere afterwards, desktop + phone|manage_safe_e2e.js',
-            'Settings > Sign-in: on and off, passkeys, devices, locking by itself, files, desktop + phone|manage_login_e2e.js',
+            'Settings > App lock: on and off, passkeys, devices, locking by itself, files, desktop + phone|manage_login_e2e.js',
             'Settings: Logs: what went wrong in plain words, its folder, a text for a bug report without a name of yours, desktop + phone|manage_logs_e2e.js',
-            'Settings: Notifications on your phone: signing up, a test, what you hear about, the three-day trial and its result, desktop + phone|manage_pings_e2e.js',
+            'Settings: Phone notifications: signing up, a test, notification types, the delivery test and its result, desktop + phone|manage_pings_e2e.js',
             'Settings, Transfer to another PC: export with its choices and password, import with the look, a stop and the way on, desktop + phone|manage_move_e2e.js',
             'Settings: Uninstall Northstar says what goes and what stays, needs a second press, follows its window, desktop + phone|manage_uninstall_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',

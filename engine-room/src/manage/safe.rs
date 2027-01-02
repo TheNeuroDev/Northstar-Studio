@@ -605,7 +605,7 @@ fn talks(w: &Work, _: &Path, us: &Data, them: &Data, really: bool, p: &mut Part)
             Ok(Some((c, missing))) => { empty += missing; p.one(us.bring_chat_from(&c, really, "from a backup", missing > 0)?, 0); }
             Ok(None) => {}
             Err(e) if disk_is_full(&e) => return Err(e),
-            Err(e) => { log::line(&format!("bring back: {id}: {e}")); p.not("A chat is damaged in this backup.".into()); }
+            Err(e) => { log::line(&format!("restore: {id}: {e}")); p.not("A chat is damaged in this backup.".into()); }
         }
         point("safe-back");
     }

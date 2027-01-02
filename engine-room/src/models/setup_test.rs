@@ -97,7 +97,7 @@ fn setup_leaves_what_it_cannot_read() {
     let d = Dir::new();
     d.write(M, "{ broken");
     let p = pic("image", "x", "X", "chroma", "x.gguf", json!([1, 2, 3]), json!(3));
-    assert!(carry_out(&d.0, &p).unwrap_err().contains("can't be read") && d.text(M) == "{ broken");
+    assert!(carry_out(&d.0, &p).unwrap_err().contains("is not valid JSON") && d.text(M) == "{ broken");
     std::fs::remove_file(d.0.join(M)).unwrap();
     for (k, v) in [("models", json!({ "vae": "../../x" })), ("models", json!({})), ("models", json!([])), ("label", json!("")), ("label", json!(5)), ("recipe", Value::Null), ("key", json!("a\nb"))] { let mut q = p.clone(); q[k] = v; assert!(carry_out(&d.0, &q).is_err(), "{k}"); }
     for odd in [json!(null), json!({}), json!({ "do": "fly" }), json!({ "do": "upscale" })] { assert!(carry_out(&d.0, &odd).is_err()); }

@@ -12,7 +12,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
     if a.post { e.meter.wake.notify_one(); door.page.changes.fetch_add(1, SeqCst); } // the cost in the Status window follows at once
     match r {
         Ok(Ok(r)) => r,
-        Ok(Err(f)) => { log::line(&format!("the cost history: {f}")); Err(no(500, "Northstar can't read or save this right now.")) }
-        Err(_) => Err(no(500, "Northstar can't read this right now.")),
+        Ok(Err(f)) => { log::line(&format!("the cost history: {f}")); Err(no(500, "This can't be read or saved right now.")) }
+        Err(_) => Err(no(500, "This can't be read right now.")),
     }
 }

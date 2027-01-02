@@ -86,7 +86,7 @@ export default { id: 'safe', title: 'Backup', make(body, m, sec) {
   // Nothing of it stays: not in what shows, not in a field, not here.
   function forget() { codes.querySelectorAll('.sf-code b').forEach(b => { b.textContent = ''; }); codes.querySelectorAll('input').forEach(i => { i.value = ''; }); secret = null; step = ''; }
   const leaveCode = async () => { codes.querySelectorAll('input').forEach(i => { i.value = ''; }); secret = null; step = ''; draw(); await load(); };
-  const MAKES = 'A recovery code opens your backups and can turn the sign-in off on this PC.';
+  const MAKES = 'A recovery code opens your backups and can turn App lock off on this PC.';
   function codeRow() {
     const r = row({ d: KEY, name: 'Recovery code' }), b = button('small', 'Create recovery code', () => press(b, () => who({ title: 'Create a recovery code', about: MAKES, go: 'Continue', async run(proof) { const s = await send('code', proof ? { proof } : {}); if (!on) return; secret = s; step = 'show'; draw(); } }))), c = el('div', 'card'); r.row.classList.add('wide'); r.press(...(here ? [b] : [])); c.append(r.row);
     return { node: c, set() {

@@ -19,8 +19,8 @@ exports.start = (G, tell) => {
     if (!post) { u.asks++; return all(); }
     if (b.do === 'check') { u.checking = true; if (!u.slow) setTimeout(() => u.found(), 50); }
     else if (b.do === 'auto') u.v.auto = b.on;
-    else if (b.do === 'all') for (const i of u.v.items) { const o = i.offers.find(o => o.tested); if (o) u.set(i.key, { state: 'waiting', text: 'Waiting its turn' }); }
-    else if (b.do === 'update' || b.do === 'back') u.set(b.key, { back: b.do === 'back', state: 'waiting', text: 'Waiting its turn', why: '', details: '' });
+    else if (b.do === 'all') for (const i of u.v.items) { const o = i.offers.find(o => o.tested); if (o) u.set(i.key, { state: 'waiting', text: 'Queued' }); }
+    else if (b.do === 'update' || b.do === 'back') u.set(b.key, { back: b.do === 'back', state: 'waiting', text: 'Queued', why: '', details: '' });
     else if (b.do === 'stop') u.set(b.key, { state: 'stopped', text: '' });
     else return [400, { error: 'What?' }];
     u.say(); return all();

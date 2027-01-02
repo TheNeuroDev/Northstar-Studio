@@ -5,7 +5,7 @@ use crate::{log, platform};
 use axum::{body::{Body, Bytes}, http::{Method, Request, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
 use hyper_util::client::legacy::{Client, connect::HttpConnector};
-use std::{fs::File, io::Write, net::{Ipv4Addr, SocketAddr}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
+use std::{fs::File, io::Write, net::{Ipv4Addr, SocketAddr}, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex, atomic::{AtomicBool, AtomicU32, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tokio::{io::{AsyncBufReadExt, AsyncRead, BufReader}, net::TcpListener, sync::watch};
 use tokio_util::sync::CancellationToken;
 
@@ -17,12 +17,11 @@ const LET_GO: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 90 });
 pub const STAYS: &str = "doesn't end, so the graphics card is not free";
 
 pub fn key() -> String { let mut b = [0u8; 24]; if getrandom::fill(&mut b).is_err() { return String::new(); } b.iter().map(|b| format!("{b:02x}")).collect() }
-/// A port that nobody listens on. The low ones are for programs with a fixed one, and from 49152 up Windows hands them out itself.
-pub async fn free_port(not: &[u16]) -> Option<u16> {
-    let mut b = [0u8; 2];
-    let _ = getrandom::fill(&mut b);
-    let from = u16::from_le_bytes(b) % 900;
-    for p in (0..900).map(|i| 18100 + (from + i) % 900).filter(|p| !not.contains(p)) { if TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, p))).await.is_ok() { return Some(p); } }
+/// A port that nobody listens on, and none that it gave lately: an engine takes a moment to listen, and until then its port looks free.
+/// The low ones are for programs with a fixed one, and from 49152 up Windows hands them out itself.
+pub async fn free_port() -> Option<u16> {
+    static NEXT: LazyLock<AtomicU32> = LazyLock::new(|| { let mut b = [0u8; 2]; let _ = getrandom::fill(&mut b); AtomicU32::new(u16::from_le_bytes(b).into()) });
+    for _ in 0..900 { let p = 18100 + (NEXT.fetch_add(1, Relaxed) % 900) as u16; if TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, p))).await.is_ok() { return Some(p); } }
     None
 }
 
@@ -64,21 +63,21 @@ impl Drop for Running { fn drop(&mut self) { self.group.end(); } }
 
 /// Starts it and waits until it can work. Err: the reason, in a sentence for the person.
 pub async fn start(s: &Spec, http: &Http, stop: &CancellationToken) -> Result<Running, String> {
-    let mut used = Vec::new();
+    let mut again = false;
     loop {
-        match attempt(s, http, stop, &used).await {
+        match attempt(s, http, stop).await {
             // Another program took the port in the moment between looking and starting: once more, with another one.
-            Err((port, why)) if used.is_empty() && port_was_taken(&tail(&s.log)) => { log::line(&format!("{}: port {port} was taken meanwhile ({why})", s.name)); used.push(port); }
+            Err((port, why)) if !again && port_was_taken(&tail(&s.log)) => { log::line(&format!("{}: port {port} was taken meanwhile ({why})", s.name)); again = true; }
             r => return r.map_err(|e| e.1),
         }
     }
 }
-async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken, not: &[u16]) -> Result<Running, (u16, String)> {
+async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken) -> Result<Running, (u16, String)> {
     let begun = Instant::now();
-    let port = free_port(not).await.ok_or((0, "No free port on this computer for the engine.".to_string()))?;
+    let port = free_port().await.ok_or((0, "No free port on this computer for the engine.".to_string()))?;
     let no = |t: String| (port, t);
     let key = key();
-    if key.is_empty() { return Err(no("Windows gave no random number for the engine's key.".into())); }
+    if key.is_empty() { return Err(no("Windows returned no random number for the engine's key.".into())); }
     let fill = |t: &str| match t { PORT => port.to_string(), KEY => key.clone(), t => t.to_string() };
     if let Some(d) = s.log.parent() { let _ = std::fs::create_dir_all(d); }
     let _ = std::fs::rename(&s.log, s.log.with_extension("log.1")); // the one before is what tells why it ended
@@ -105,7 +104,7 @@ async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken, not: &[u16]) -
             () = stop.cancelled() => { r.stop().await.map_err(no)?; return Err(no(CALLED_OFF.into())); }
             () = async { let _ = end.wait_for(Option::is_some).await; } => { let why = r.why(); let _ = r.stop().await; return Err(no(why)); }
         };
-        if answer.is_ok_and(|(code, _)| code == StatusCode::OK || (s.loose && code.as_u16() < 500)) { r.up.store(true, Ordering::Relaxed); log::line(&format!("{} is ready after {} ms", s.name, begun.elapsed().as_millis())); return Ok(r); }
+        if answer.is_ok_and(|(code, _)| code == StatusCode::OK || (s.loose && code.as_u16() < 500)) { r.up.store(true, Relaxed); log::line(&format!("{} is ready after {} ms", s.name, begun.elapsed().as_millis())); return Ok(r); }
         if begun.elapsed() > s.within { let why = reason(s.title, &tail(&s.log), &format!("it was not ready after {} minutes", s.within.as_secs() / 60)); r.stop().await.map_err(no)?; return Err(no(why)); }
         tokio::select! { () = tokio::time::sleep(Duration::from_millis(200)) => {} () = stop.cancelled() => {} }
     }
@@ -124,7 +123,7 @@ impl Running {
             // What it started counts too. Windows not saying who is left is not the same as nobody.
             let kept = cfg!(test) && self.log.with_file_name("cant-end").exists(); // a test says that something it started stays
             let left = if kept { Some(vec![0]) } else { self.group.pids() };
-            if gone && left.is_some_and(|p| p.is_empty()) { log::line(&format!("{} has ended ({} ms)", self.name, begun.elapsed().as_millis())); return Ok(()); }
+            if gone && left.is_some_and(|p| p.is_empty()) { log::line(&format!("{} has ended ({} ms)", self.name, begun.elapsed().as_millis())); if self.name == "music" && let Some(root) = self.log.parent().and_then(Path::parent) { super::spec::music_leaves(root, true); } return Ok(()); }
             tokio::select! { _ = ended.changed(), if !gone => {} () = tokio::time::sleep(Duration::from_millis(50)) => {} }
         }
         log::line(&format!("{} can't be ended", self.name));
@@ -143,7 +142,7 @@ async fn keep(from: impl AsyncRead + Unpin, to: Arc<Mutex<File>>, last: Arc<Mute
         match r.read_until(b'\n', &mut b).await { Ok(0) | Err(_) => return, Ok(_) => {} }
         let t = String::from_utf8_lossy(&b); let t = t.trim_end();
         if let Ok(mut k) = last.lock() { k.extend(t.chars().take(8000)); k.push('\n'); if k.len() > 128 * 1024 { let from = k.len() - 64 * 1024; let from = (from..k.len()).find(|i| k.is_char_boundary(*i)).unwrap_or(0); k.drain(..from); } }
-        let l = if up.load(Ordering::Relaxed) { log::of_an_engine(t) } else { Some(t.chars().take(8000).collect()) };
+        let l = if up.load(Relaxed) { log::of_an_engine(t) } else { Some(t.chars().take(8000).collect()) };
         if let Some(l) = l && let Ok(mut f) = to.lock() { let _ = writeln!(f, "{l}"); }
     }
 }
@@ -169,7 +168,7 @@ pub fn reason(title: &str, log: &str, end: &str) -> String {
     if port_was_taken(log) { return format!("{title} found no free port. Another program took it."); }
     // Its own last words: usually the reason.
     let last = log.lines().rev().map(str::trim).find(|l| { let t = l.to_ascii_lowercase(); ["error", "failed", "exception", "fatal", "abort"].iter().any(|w| t.contains(w)) }).map(|l| l.chars().filter(|c| !c.is_control()).take(200).collect::<String>());
-    match last { Some(t) => format!("{title} stopped by itself ({end}). It said: {t}"), None => format!("{title} stopped by itself ({end}) and didn't say why.") }
+    match last { Some(t) => format!("{title} stopped unexpectedly ({end}). Last error: {t}"), None => format!("{title} stopped unexpectedly ({end}) without an error message.") }
 }
 #[cfg(test)]
 #[path = "run_test.rs"]

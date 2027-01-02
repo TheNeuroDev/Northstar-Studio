@@ -1,4 +1,4 @@
-# Whose Northstar this is, and where that account's folders are (scripts\install.ps1, tools\uninstall.ps1).
+# Whose Northstar this is, and where that account's folders are (scripts\install.ps1; tools\uninstall.ps1 has a copy of Get-Person in itself).
 # Windows' permission can come from another account: when yours has no administrator rights you type an administrator's
 # password, and what runs then runs as that administrator. Northstar still belongs to you, not to them.
 #   Get-Person 'S-1-5-...' or 'PC\name'   that account

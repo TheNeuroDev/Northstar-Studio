@@ -92,6 +92,9 @@ try {
     $r = Ask '' GET '/gw/whoami' @($tail, $far) 41641; Say ($r -match '\|403$') 'nor a device without an account' $r
     $here = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -ne '127.0.0.1' } | Select-Object -First 1).IPAddress
     $r = Ask '' GET '/gw/whoami' @($tail, $me, "X-Forwarded-For: $here") 41641; Say ($r -match '\|403$') "nor this computer itself, while the agent's account is set up" $r
+    Rename-Item "$dir\Engine\config\agent-sandbox.json" 'put-away.json'
+    $r = Ask '' GET '/gw/whoami' @($tail, $me, "X-Forwarded-For: $here") 41641; Say ($r -match 'At this computer.*\|403$') 'nor without that account: it could be another one of this computer' $r
+    Rename-Item "$dir\Engine\config\put-away.json" 'agent-sandbox.json'
 
     Config @{ allowOtherWindowsUsers = $true }
     $r = Ask nsother GET '/gw/whoami'; Say ($r -match '"who":"other".*\|200$') 'allowOtherWindowsUsers lets the other account in, at once' $r

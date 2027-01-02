@@ -77,29 +77,29 @@ pub fn busy(s: &Value) -> bool { let n = |k: &str| s.get(k).and_then(Value::as_f
 async fn get(door: &Door, net: &Net, o: &Offer, stop: &CancellationToken) -> Result<PathBuf, No> {
     let keys = signed::keys();
     if keys.is_empty() { return Err((signed::by_line(&o.version), String::new())); }
-    let file = |n: &str| o.files.iter().find(|f| f.name == n).ok_or_else(|| no("This version has no signed list of its files, so nothing of it was used. Nothing was changed.", format!("{n} is missing: {}", o.page)));
+    let file = |n: &str| o.files.iter().find(|f| f.name == n).ok_or_else(|| no("This version has no signed file list and was not installed. Nothing was changed.", format!("{n} is missing: {}", o.page)));
     let (list, sign, program) = (file(signed::LIST)?, file(signed::SIGN)?, file(signed::PROGRAM)?);
     let p = projects::of("northstar").ok_or_else(|| no("", ""))?;
     let get = dir(&door.settings.root).join("get");
-    door.manage.updates.say(door, "northstar", "getting", "Fetching it");
+    door.manage.updates.say(door, "northstar", "getting", "Downloading");
     let mut both = Vec::new();
     for f in [list, sign] {
         let to = get.join(&f.name);
         updates::fetch(door, net, p, &Part { bytes: if f.bytes == 0 { 1 << 20 } else { f.bytes.min(1 << 20) }, ..f.clone() }, &to, stop, (0, 0)).await?;
-        both.push(tokio::fs::read(&to).await.map_err(|x| no("What arrived can't be read. Nothing was changed.", x))?);
+        both.push(tokio::fs::read(&to).await.map_err(|x| no("The download can't be read. Nothing was changed.", x))?);
     }
     let [list, sign] = both.as_slice() else { return Err(no("", "")) };
     let l = signed::read(list, sign, &keys, &o.version, &format!("v{}", crate::VERSION))?;
     let exe = get.join(projects::program("northstar-new"));
     updates::fetch(door, net, p, &Part { sha: l.sha, bytes: l.bytes, ..program.clone() }, &exe, stop, (0, l.bytes)).await?;
-    door.manage.updates.say(door, "northstar", "checking", "Checking it");
+    door.manage.updates.say(door, "northstar", "checking", "Verifying");
     platform::runnable(&exe);
     // Or it would be offered again and again.
     let is = says(&exe).await.map_err(|t| no(NO_START, t))?;
-    if !is.strip_suffix(')').and_then(|t| t.split_once(" (")).is_some_and(|(v, c)| v == l.tag.trim_start_matches('v') && l.commit.starts_with(c)) { return Err(no("This version's program says that it is another version, so it wasn't used. Nothing was changed.", format!("it says {is}, its list {} ({})", l.tag, l.commit))); }
+    if !is.strip_suffix(')').and_then(|t| t.split_once(" (")).is_some_and(|(v, c)| v == l.tag.trim_start_matches('v') && l.commit.starts_with(c)) { return Err(no("The program in this release reports a different version and was not installed. Nothing was changed.", format!("it says {is}, its list {} ({})", l.tag, l.commit))); }
     Ok(exe)
 }
-const NO_START: &str = "This version doesn't start on this computer, so nothing was changed.";
+const NO_START: &str = "This version does not start on this PC. Nothing was changed.";
 /// The new program places its files in `fresh`, on top of a copy of those that are here. Says what then has to change here:
 /// `new` = the files to put in, `gone` = those that it took away, `replaced` = those that you had changed.
 async fn stage(root: &Path, exe: &Path) -> Told<[(&'static str, Vec<String>); 3]> {
@@ -148,26 +148,26 @@ pub async fn hand_over(door: &Arc<Door>, e: &Arc<Engines>, net: &Net, o: Option<
         let a = read(&kept(&root).join("about.json"));
         let there = kept(&root);
         // What the newer one has written can't be read by the one before.
-        let places = door.settings.places().map_err(|t| no("It isn't clear where your data is. Nothing was changed.", t))?;
-        if let (Some(then), Some(now)) = (a.get("store").and_then(Value::as_u64), data::store_version(&places)) && now as u64 > then { return Err(no("The version before can't read what this one has written, so it can't be put back any more.", format!("store {now}, before {then}"))); }
+        let places = door.settings.places().map_err(|t| no("The data folder could not be determined. Nothing was changed.", t))?;
+        if let (Some(then), Some(now)) = (a.get("store").and_then(Value::as_u64), data::store_version(&places)) && now as u64 > then { return Err(no("The previous version can't read data written by this one, so it can no longer be restored.", format!("store {now}, before {then}"))); }
         j.insert("to".into(), word(&a, "version").into());
         j.insert("new".into(), in_order(files(&there, true).into_iter().filter(|f| f != "about.json" && f != "DEPLOYED.txt" && may(f)).collect()).into());
         j.insert("gone".into(), a.get("added").cloned().unwrap_or(json!([])));
         (there, None)
     };
     // Whatever is being made or answered comes to its end first.
-    door.manage.updates.say(door, "northstar", "waiting", "Ready. It is put in as soon as nothing is being made or answered");
+    door.manage.updates.say(door, "northstar", "waiting", "Ready. Installs when running jobs finish");
     let card = loop {
-        let c = updates::card(door, e, "northstar", stop).await.map_err(|t| no("Nothing was changed, because the engine that is loaded could not be ended.", t))?;
+        let c = updates::card(door, e, "northstar", stop).await.map_err(|t| no("The loaded engine could not be stopped. Nothing was changed.", t))?;
         if !busy(&crate::engines::routes::status(door, e).await) { break c; }
         c.give_back().await;
         tokio::select! { () = tokio::time::sleep(Duration::from_secs(3)) => {} () = stop.cancelled() => return Err(no("", "")) }
     };
     // Only now, when nothing else happens any more: what you changed a moment ago counts too.
-    door.manage.updates.say(door, "northstar", "trying", "Putting it in");
+    door.manage.updates.say(door, "northstar", "trying", "Installing");
     point("own-got");
     let ready = async {
-        if let Some(x) = &exe { for (k, v) in stage(&root, x).await.map_err(|t| no("The update can't be used, so nothing was changed.", t))? { j.insert(k.into(), v.into()); } }
+        if let Some(x) = &exe { for (k, v) in stage(&root, x).await.map_err(|t| no("The update is not usable. Nothing was changed.", t))? { j.insert(k.into(), v.into()); } }
         says(&from.join(projects::program("northstar"))).await.map_err(|t| no(NO_START, t))
     }.await;
     let expect = match ready { Ok(x) => x, Err(e) => { card.give_back().await; let _ = tokio::fs::remove_dir_all(fresh(&root)).await; return Err(e); } };
@@ -182,14 +182,14 @@ pub async fn hand_over(door: &Arc<Door>, e: &Arc<Engines>, net: &Net, o: Option<
         let args = ["update", "--root", &root.display().to_string(), "--port", &port.to_string()].map(String::from);
         tokio::task::spawn_blocking(move || platform::detached(&copy, &args)).await.map_err(|x| x.to_string())?
     }.await;
-    door.manage.updates.say(door, "northstar", "trying", "Northstar is updating and will be right back");
-    let r = if let Err(t) = started { let _ = std::fs::remove_file(job(&root)); Err(no("The update could not be started, so nothing was changed.", t)) } else {
+    door.manage.updates.say(door, "northstar", "trying", "Northstar is updating and restarts shortly");
+    let r = if let Err(t) = started { let _ = std::fs::remove_file(job(&root)); Err(no("The update could not be started. Nothing was changed.", t)) } else {
         // It ends this program now. If that doesn't work it says why.
         let end = Instant::now() + Duration::from_secs(300);
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
             if let Some((_, _, _, why, d)) = ended(&root) { break Err((why, d)); }
-            if Instant::now() > end { let _ = std::fs::remove_file(job(&root)); break Err(no("The update did not start, so nothing was changed.", "")); }
+            if Instant::now() > end { let _ = std::fs::remove_file(job(&root)); break Err(no("The update did not start. Nothing was changed.", "")); }
         }
     };
     card.give_back().await;
@@ -223,7 +223,7 @@ pub fn at_start(root: &Path, port: u16) {
             if let Err(t) = platform::detached(&dir(root).join(projects::program("northstar-update")), &args) { log::line(&format!("that could not be started: {t}")); }
         }
         "done" | "back" | "failed" => {}
-        _ => { clean(root); j.insert("step".into(), "failed".into()); j.insert("why".into(), "The computer was switched off before the update began. Nothing was changed.".into()); let _ = write_whole(&job(root), Value::Object(j).to_string().as_bytes()); }
+        _ => { clean(root); j.insert("step".into(), "failed".into()); j.insert("why".into(), "The PC was shut down before the update began. Nothing was changed.".into()); let _ = write_whole(&job(root), Value::Object(j).to_string().as_bytes()); }
     }
 }
 /// What an update that is over leaves.
@@ -287,8 +287,8 @@ impl Work {
         northstar(&self.root, true)?;
         let says = word(&self.j, "says").to_string();
         match well(&self.root, self.port, &says) {
-            Ok(()) => { clean(&self.root); self.over("back", "It didn't work here, so the version from before is back.", why); }
-            Err(t) => self.over("failed", "It didn't work here. The version from before is back in its place, but Northstar doesn't answer as it should. Restart the computer.", &format!("{why}\n{t}")),
+            Ok(()) => { clean(&self.root); self.over("back", "The new version failed on this PC. The previous one was restored.", why); }
+            Err(t) => self.over("failed", "The new version failed on this PC. The previous one was restored, but Northstar is not responding correctly. Restart the PC.", &format!("{why}\n{t}")),
         }
         Ok(())
     }
@@ -309,22 +309,22 @@ impl Work {
         let _ = self.step("good");
         let t = self.tidy().err().unwrap_or_default();
         let l = list(&self.j, REPLACED);
-        let yours = if l.is_empty() { String::new() } else { format!("You had changed {} of Northstar's own files. Your version is kept in the folder \"{REPLACED}\": {}. ", l.len(), l.join(", ")) };
+        let yours = if l.is_empty() { String::new() } else { format!("{} Northstar files had been modified. Your versions are kept in the folder \"{REPLACED}\": {}. ", l.len(), l.join(", ")) };
         self.over("done", "", format!("{yours}{t}").trim());
     }
     fn go(&mut self) {
         match word(&self.j, "step") {
-            "placing" | "trying" => { if let Err(t) = self.put_back("The computer or Northstar was switched off during the update.") { self.over("failed", "The computer was switched off during the update, and the version from before could not be put back. Run Northstar's install line again: it keeps everything of yours.", &t); } return; }
+            "placing" | "trying" => { if let Err(t) = self.put_back("The PC or Northstar was shut down during the update.") { self.over("failed", "The PC was shut down during the update, and the previous version could not be restored. Run the install line again; existing data is kept.", &t); } return; }
             "good" => return self.done(),
             "handed" => {}
             _ => return,
         }
-        if let Err(t) = northstar(&self.root, false) { let _ = northstar(&self.root, true); clean(&self.root); return self.over("failed", "Northstar could not be stopped, so nothing was changed.", &t); }
-        if let Err(t) = self.copy() { let _ = northstar(&self.root, true); clean(&self.root); return self.over("failed", "The version that is in use could not be kept, so nothing was changed.", &t); }
+        if let Err(t) = northstar(&self.root, false) { let _ = northstar(&self.root, true); clean(&self.root); return self.over("failed", "Northstar could not be stopped. Nothing was changed.", &t); }
+        if let Err(t) = self.copy() { let _ = northstar(&self.root, true); clean(&self.root); return self.over("failed", "The installed version could not be backed up. Nothing was changed.", &t); }
         let r = self.put_in().and_then(|()| self.step("trying")).and_then(|()| northstar(&self.root, true)).and_then(|()| well(&self.root, self.port, word(&self.j, "expect")));
         match r {
             Ok(()) => self.done(),
-            Err(t) => if let Err(b) = self.put_back(&t) { self.over("failed", "It didn't work here, and the version from before could not be put back. Run Northstar's install line again: it keeps everything of yours.", &format!("{t}\n{b}")); },
+            Err(t) => if let Err(b) = self.put_back(&t) { self.over("failed", "The new version failed on this PC, and the previous one could not be restored. Run the install line again; existing data is kept.", &format!("{t}\n{b}")); },
         }
     }
 }

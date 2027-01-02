@@ -136,6 +136,25 @@ async fn a_code_ends_by_itself() {
     said(l.answer(&at, true, "password", &json!({ "password": "another sentence", "proof": { "password": WORD } })).await);
     assert_eq!(come(&c).await, 403);
 }
+/// However many try, and with however many devices: the guesses for one code stay few, and nobody else uses up what your own devices have.
+#[tokio::test]
+async fn guesses_for_a_code_stay_few() {
+    let (h, me) = (home(), Caller::Owner);
+    let (l, a) = on(&h).await;
+    let far = |who: &str| Caller::Tailnet { login: who.into() };
+    let try_it = async |who: &str, ip: String, c: &str| { let w = far(who); let mut at = from(&w, "studio.example.test", ""); at.from = ip; l.state().tries.clear(); code(l.public(&at, true, "in", &json!({ "code": c })).await) };
+    let c = said(l.answer(&from(&me, DESK, &a), true, "invite", &json!({ "proof": { "password": WORD } })).await).value["code"].as_str().unwrap().to_string();
+    for i in 0..200 { assert_eq!(try_it(&format!("guest{i}@example.test"), format!("203.0.113.{i}"), "2222-2222").await, 403); }
+    assert_eq!(try_it("new@example.test", "203.0.113.250".into(), &c).await, 403, "nobody else may guess any more, not even right");
+    for i in 0..4 { for _ in 0..9 { assert_eq!(try_it("me@example.test", format!("198.51.100.{i}"), "2222-2222").await, 403); } }
+    assert!(l.state().invite.is_some());
+    assert_eq!(try_it("me@example.test", "198.51.100.3".into(), &c).await, 403, "this one had its tries");
+    assert_eq!(try_it("me@example.test", "198.51.100.9".into(), &c).await, 200);
+    // All of your own devices at once are bounded as well.
+    let c = said(l.answer(&from(&me, DESK, &a), true, "invite", &json!({ "proof": { "password": WORD } })).await).value["code"].as_str().unwrap().to_string();
+    for i in 0..200 { assert_eq!(try_it("me@example.test", format!("198.51.100.{i}"), "2222-2222").await, 403); }
+    assert_eq!(try_it("me@example.test", "198.51.100.250".into(), &c).await, 403);
+}
 #[tokio::test]
 async fn what_lies_on_the_disk() {
     let h = home();

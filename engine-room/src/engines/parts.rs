@@ -10,6 +10,7 @@ use std::{path::Path, time::Duration};
 pub enum NotIn {
     /// It waits for its turn or is being installed right now: what needs it waits too.
     Coming(&'static str),
+    /// It failed, was never brought up to date (`old`: files of an older Northstar that nobody has asked for since), and why, for the page.
     Failed(String),
 }
 fn label(key: &str) -> &'static str { match key { "llm" => "Chat", "image" => "Image and video", "voice" => "Voice", "music" => "Music", "clip" => "Clip", "cad" => "3D CAD", _ => "Code" } }

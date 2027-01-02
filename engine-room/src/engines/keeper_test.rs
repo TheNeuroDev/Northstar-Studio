@@ -97,9 +97,9 @@ async fn the_same_ask_twice_is_made_once() {
 async fn a_job_that_goes_wrong_says_why_and_the_next_one_goes_on() {
     // What the engine does, and what the person reads.
     for (does, says) in [
-        (json!({ "die": "job", "job_ms": 5000 }), "stopped by itself"),
+        (json!({ "die": "job", "job_ms": 5000 }), "stopped unexpectedly"),
         (json!({ "fail": "ggml: failed to allocate buffer" }), "more memory than the graphics card has"),
-        (json!({ "fail": "something new" }), "The image engine said: something new"),
+        (json!({ "fail": "something new" }), "The image engine reported: something new"),
         (json!({ "refuse": "unknown model architecture: 'x'" }), "newer than the engine"),
         (json!({ "model": "no such recipe" }), "no such recipe"),
     ] {
@@ -108,6 +108,7 @@ async fn a_job_that_goes_wrong_says_why_and_the_next_one_goes_on() {
         let j = m.ends(1).await;
         assert_eq!(j.state, State::Failed, "{does}");
         assert!(j.text("why").contains(says), "{does}: {}", j.text("why"));
+        assert!(!crate::log::kind(j.text("why")).contains("something new"), "the engine's own words stay out of the log: {}", j.text("why"));
         m.r.do_this(&json!({}));
         m.ask(2, "fast").await;
         assert_eq!(m.ends(2).await.state, State::Done, "{does}");
@@ -121,7 +122,7 @@ async fn a_job_that_goes_wrong_says_why_and_the_next_one_goes_on() {
     m.e.add(id(2), "upscale", image(""), Map::new(), json!({ "source": { "file": "2026-12/gone.png" } })).await.unwrap();
     m.e.add(id(3), "upscale", image(""), Map::new(), json!({ "source": { "file": "../../secrets/key.txt" } })).await.unwrap();
     m.e.add(id(4), "img_gen", image("not in the list"), Map::new(), picture(4)).await.unwrap();
-    for (n, says) in [(1, "multiple of 64"), (2, "not there any more"), (3, "not in your Studio folder")] { assert!(m.ends(n).await.text("why").contains(says), "{n}: {}", m.job(n).text("why")); }
+    for (n, says) in [(1, "multiple of 64"), (2, "no longer exists"), (3, "not in your Studio folder")] { assert!(m.ends(n).await.text("why").contains(says), "{n}: {}", m.job(n).text("why")); }
     // No such model and nothing given at the start: the engine has nothing to work with.
     assert!(!m.ends(4).await.state.open());
 }
@@ -572,8 +573,8 @@ async fn a_price_in_any_currency() {
     { let _a = m.e.talking("chat", CancellationToken::new()); tokio::time::sleep(Duration::from_millis(600)).await; }
     let v = m.e.measured().unwrap();
     let wh = |k: &str| v["sums"][k]["chat"].as_f64().unwrap();
-    assert!(v["price"] == 31.0 && v["own"] == true && wh("today") > 0.0 && wh("today") == wh("year") && wh("week") == wh("month") && v["days"].as_array().unwrap().len() == 30 && v["days"][29]["wh"]["chat"].as_f64() == Some(wh("today")) && v["days"][0]["wh"] == json!({}), "{v}");
-    assert!(v.get("all").is_none() && v["guessed"] == false && v["since"] == v["days"][29]["day"]);
+    assert!(v["price"] == 31.0 && v["own"] == true && wh("today") > 0.0 && wh("today") == wh("all") && wh("week") == wh("month") && v["days"].as_array().unwrap().len() == 31 && v["days"][30]["wh"]["chat"].as_f64() == Some(wh("today")) && v["days"][0]["wh"] == json!({}), "{v}");
+    assert!(v.get("all").is_none() && v["guessed"] == false && v["since"] == v["days"][30]["day"] && v["from"]["today"] == v["since"]);
     set(json!({ "on": false })).unwrap();
     assert!(m.e.cost().is_null() && m.e.measured().unwrap()["on"] == false, "off hides it in the Status window too");
 }
@@ -690,6 +691,32 @@ fn only_this_computer_and_nothing_online() {
     assert_ne!(before, spec::same(&spec::of(&r.0, &no_card(), &Need::Chat).unwrap()));
 }
 
+/// ACE-Step keeps every song and its words in files of its own, outside the sealed store and also after the song is deleted in Studio.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_music_engine_keeps_no_song_and_no_words() {
+    let m = room(json!({ "job_ms": 50, "load_ms": 20 }));
+    let own = |f: &str| m.r.0.join("audio/ace-step/.cache/acestep").join(f);
+    let (song, words, quick, before) = (own("tmp/api_audio/one.mp3"), own("local_redis/cache.db"), own("triton/kernel.bin"), own("before/tmp/api_audio/old.mp3"));
+    let plant = || for f in [&song, &words, &quick, &before] { std::fs::create_dir_all(f.parent().unwrap()).unwrap(); std::fs::write(f, "la la la").unwrap(); };
+    let sing = |n: u32| m.e.add(id(n), "music", Need::Music, Map::new(), json!({ "body": { "prompt": "calm", "lyrics": "la la la", "audio_duration": 12.0 }, "write_lyrics": false }));
+    // What an older version left isn't put aside yet: it is the owner's, and may hold a song that Studio never got.
+    plant(); sing(1).await.unwrap();
+    assert_eq!(m.ends(1).await.state, State::Done);
+    m.quiet().await; m.e.want(Need::Chat, true, None).await;
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    assert!(song.exists() && words.exists(), "nothing was taken for new");
+    m.r.write("logs/music-put-aside.txt", "since then");
+    sing(2).await.unwrap();
+    assert_eq!(m.ends(2).await.state, State::Done);
+    for _ in 0..100 { if !song.exists() { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    assert!(!song.exists(), "its copy goes once it is in Studio");
+    assert!(words.exists(), "the engine holds them open while it runs");
+    plant();
+    m.e.want(Need::Chat, true, None).await;
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    assert!(!own("tmp").exists() && !own("local_redis").exists(), "once it is stopped, no song and no words are left");
+    assert!(quick.exists() && before.exists(), "what makes its next start quick stays, and what was put aside");
+}
 #[tokio::test(flavor = "multi_thread")]
 async fn what_waits_for_an_install_keeps_its_place_and_the_others_go_on() {
     let mut m = room(json!({ "job_ms": 100 }));

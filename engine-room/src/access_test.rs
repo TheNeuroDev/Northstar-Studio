@@ -45,12 +45,15 @@ fn the_tailnet_lets_in_its_owner_and_the_list() {
     assert_eq!(code(go(&phone("/gw/status", "me@example.test"), &unreadable(), &rules())), 403);
 }
 #[test]
-fn a_program_here_cannot_use_the_tailnet_name_past_the_agents_wall() {
+fn nobody_here_comes_in_through_the_tailnet_name() {
     let a = |f| Ask { forwarded_for: f, ..phone("/gw/status", "me@example.test") };
     for f in [Some("203.0.113.9"), None, Some("nonsense"), Some("198.51.100.7, 203.0.113.9")] {
         assert_eq!(code(go(&a(f), &Trace::Tailscale, &with_agent())), 403, "{f:?}");
         assert_eq!(code(go(&a(f), &Trace::Tailscale, &Rules { tailnet_from_here: true, ..with_agent() })), 200);
-        assert_eq!(code(go(&a(f), &Trace::Tailscale, &rules())), 200);
+        // Without the agent's account it could be another account of this computer: the owner's Tailscale account counts for the whole computer.
+        assert_eq!(code(go(&a(f), &Trace::Tailscale, &rules())), 403, "{f:?}");
+        assert_eq!(code(go(&a(f), &Trace::NotHere, &rules())), 403);
+        assert_eq!(code(go(&a(f), &Trace::Tailscale, &Rules { tailnet_from_here: true, ..rules() })), 200);
     }
 }
 #[test]
@@ -64,15 +67,35 @@ fn the_agent_reaches_its_few_addresses() {
 fn changes_only_from_the_page() {
     let p = "/gw/chats/save";
     assert_eq!(code(go(&post(p), &user(OWN), &rules())), 200);
-    for o in [None, Some("null"), Some(""), Some("http://evil.example"), Some("http://127.0.0.1:3000"), Some("http://localhost:1240"), Some("http://127.0.0.1:1240.evil.example"), Some("ftp://127.0.0.1:1240"), Some("127.0.0.1:1240")] {
+    for o in [None, Some("null"), Some(""), Some("http://evil.example"), Some("http://127.0.0.1:3000"), Some("http://localhost:1240"), Some("http://127.0.0.1:1240.evil.example"), Some("ftp://127.0.0.1:1240"), Some("127.0.0.1:1240"), Some("https://127.0.0.1:1240")] {
         for m in ["POST", "PUT", "DELETE", "PATCH", "WEIRD"] { assert_eq!(code(go(&Ask { origin: o, method: m, ..post(p) }, &user(OWN), &rules())), 403, "{m} {o:?}"); }
     }
     assert_eq!(code(go(&Ask { origin: Some("https://studio.example.test"), method: "POST", ..phone(p, "me@example.test") }, &Trace::Tailscale, &rules())), 200);
+    // The same name without the protection is not this page: anybody on the way could have written it. Nor is an https page at this computer.
+    assert_eq!(code(go(&Ask { origin: Some("http://studio.example.test"), method: "POST", ..phone(p, "me@example.test") }, &Trace::Tailscale, &rules())), 403);
+    for (host, o, c) in [("localhost:1240", "http://localhost:1240", 200), ("LOCALHOST:1240", "http://localhost:1240", 200), ("localhost:1240", "https://localhost:1240", 403), ("studio.example.test:8444", "https://studio.example.test:8444", 200), ("Studio.example.test", "https://studio.example.test", 200)] { assert_eq!(code(go(&Ask { origin: Some(o), host, ..post(p) }, &user(OWN), &rules())), c, "{o}"); }
     // Code's workspace on the same name, another port
     assert_eq!(code(go(&Ask { origin: Some("https://studio.example.test:8443"), method: "POST", ..phone(p, "me@example.test") }, &Trace::Tailscale, &rules())), 403);
     // Programs with an exception
     for p in ["/gw/voice-control/hello", "/gw/voice-control/v1/chat/completions", "/gw/memory/add"] { assert_eq!(code(go(&Ask { origin: None, ..post(p) }, &user(OWN), &rules())), 200, "{p}"); }
     for p in ["/gw/voice-control/key", "/GW/voice-control/hello", "/gw/voice-control/v1/chat/completions/"] { assert_eq!(code(go(&Ask { origin: None, ..post(p) }, &user(OWN), &rules())), 403, "{p}"); }
+}
+#[test]
+fn a_browser_that_does_not_say_who_asks_starts_nothing_from_another_page() { // L14
+    const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Safari/605.1.15";
+    let r = rules();
+    for p in ["updates", "remote", "storage", "uninstall", "parts", "move"] {
+        let p = format!("/api/v1/manage/{p}");
+        let a = |from, agent| code(go(&Ask { referer: from, agent, ..get(&p) }, &user(OWN), &r));
+        // Another page's address, none because that page hid it, or one that only begins like Northstar's.
+        for from in [Some("https://evil.example/"), None, Some("http://127.0.0.1:1240.evil.example/"), Some("http://127.0.0.1:4097/"), Some("")] { assert_eq!(a(from, Some(SAFARI)), 403, "{from:?} {p}"); }
+        for from in ["http://127.0.0.1:1240/", "http://127.0.0.1:1240/?inside=1", "http://127.0.0.1:1240"] { assert_eq!(a(Some(from), Some(SAFARI)), 200, "{from} {p}"); }
+        // A newer one says it in so many words, and a program is no page.
+        assert_eq!(code(go(&Ask { site: Some("same-origin"), agent: Some(SAFARI), ..get(&p) }, &user(OWN), &r)), 200);
+        for agent in [None, Some("curl/8"), Some("Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowerShell/5.1.26100.1")] { assert_eq!(a(None, agent), 200, "{agent:?} {p}"); }
+    }
+    assert_eq!(code(go(&Ask { agent: Some(SAFARI), ..get("/") }, &user(OWN), &r)), 200, "opening Northstar itself");
+    assert_eq!(code(go(&Ask { agent: Some(SAFARI), referer: Some("https://studio.example.test/"), ..phone("/api/v1/manage/updates", "me@example.test") }, &Trace::Tailscale, &r)), 200);
 }
 #[test]
 fn reads_from_other_pages() { // finding 40
@@ -87,7 +110,7 @@ fn reads_from_other_pages() { // finding 40
     }
     for site in ["same-origin", "none"] { assert_eq!(code(go(&a("/gw/uninstall", site, "cors", "empty"), &user(OWN), &rules())), 200); }
     // An old browser says only the address of the page that asks.
-    for (o, c) in [("https://evil.example", 403), ("null", 403), ("http://127.0.0.1:4097", 403), ("http://127.0.0.1:1240", 200)] {
+    for (o, c) in [("https://evil.example", 403), ("null", 403), ("http://127.0.0.1:4097", 403), ("https://127.0.0.1:1240", 403), ("http://127.0.0.1:1240", 200)] {
         for p in ["/gw/uninstall", "/gw/ui.js", "/gw/models/hf"] { assert_eq!(code(go(&Ask { origin: Some(o), ..get(p) }, &user(OWN), &rules())), c, "{o} {p}"); }
         assert_eq!(code(go(&Ask { origin: Some(o), ..get("/gw/code/raw/My%20App/app.js") }, &user(OWN), &rules())), 200, "{o}"); // a preview has no address of its own
     }
@@ -127,4 +150,18 @@ fn an_address_that_can_be_read_in_two_ways() { // A5: Windows reads /gw/%63hats 
         "/gw/file/2026-12/a%20b.png", "/gw/file/2026-12/K%C3%BCche%20am%20See.png", "/gw/file/2026-12/v1.2.final.png", "/gw/file/.thumbs/x.svg", "/gw/file/2026-12/50%25.png", "/gw/file/2026-12/50%25%20off.png", "/gw/file/2026-12/50%25up.png", "/gw/file/2026-12/a%2520b.png", "/gw/file/2026-12/it's%20(1)~!*.png", "/gw/file/2026-12/a%26b%3Dc%23d%2Be%3F.png", "/gw/file/2026-12/%E6%98%9F.png", "/gw/file/2026-12/...png",
         "/gw/code/raw/My%20App/src/..hidden/app.js", "/gw/code/raw/My%20App/img//logo.png", "/gw/code/raw/caf\u{e9}/a.js", "/gw/code/raw/x/[id]/page.tsx", "/gw/code/raw/x/%5Bid%5D/page.tsx", "/gw/code/raw/x/@scope/a,b;c=1.js",
     ] { assert_eq!(code(go(&get(p), &user(OWN), &rules())), 200, "{p}"); }
+}
+#[test]
+fn what_only_the_owner_may_do() {
+    for p in ["/gw/models", "/gw/models/delete", "/GW/Models/x", "/gw/%6dodels/x", "/gw//models/x", "/gw/./models/x", "/gw/a/../models/x", "/gw%2fmodels%2fx", "/gw/a/%2E%2e/models/x", "\\gw\\models\\x", "/gw/picker/install", "/gw/install", "/gw/setup/remove", "/GW/Setup/Remove", "/api/v1/downloads/d_1/stop", "/api/v1/models/open", "/api/v1/network", "/gw/%zz"] {
+        assert!(owners_only("POST", p) && owners_only("DELETE", p), "{p}");
+        assert!(!owners_only("GET", p), "{p}: reading is another thing");
+    }
+    for p in ["/gw/modelsx", "/gw/setup", "/gw/chats", "/gw/models/../chats", "/sdcpp/v1/img_gen", "/api/v1/jobs", "/"] { assert!(!owners_only("POST", p), "{p}"); }
+    assert!(owners_only("GET", "/api/v1/connections"));
+    let r = Rules { tailnet_owner: "me@example.test".into(), tailnet_allowed: vec!["friend@example.test".into()], ..rules() };
+    let t = |l: &str| Caller::Tailnet { login: l.into() };
+    assert!(Caller::Owner.owns(&r) && t("me@example.test").owns(&r) && !t("me@example.test").here());
+    for c in [t("friend@example.test"), t(""), Caller::Agent, Caller::Other, Caller::Helper { id: "x".into() }] { assert!(!c.owns(&r) && !c.here(), "{c:?}"); }
+    assert!(!t("").owns(&Rules { tailnet_owner: String::new(), ..r }), "nobody is signed in to Tailscale here");
 }

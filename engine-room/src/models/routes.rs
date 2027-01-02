@@ -12,12 +12,12 @@ pub fn finder(root: &Path, net: Arc<Net>, card: &Card) -> Finder {
     Finder::new(root, net, room).rooms(move |f| Room::of(&card, ram, f)).free(|p| platform::space(p).map(|s| s.1)).language(suits)
 }
 /// The label of a chat model from what a list says of it, with the lengths that it can have here.
-fn suits(room: Room, m: &About) -> Suits {
+pub(super) fn suits(room: Room, m: &About) -> Suits {
     if m.bytes == 0 { return super::find::language::coarse(room, m); }
     let h = fit::guess(m.bytes, m.params_b, m.active, m.ctx);
     let l = fit::contexts(room, &h, 0);
     let Some(best) = l.iter().find(|c| c.best).or(l.first()) else { return super::find::language::coarse(room, m) };
-    Suits { runs: best.fits.runs, why: format!("{} Worked out from its name and size.", best.fits.why), contexts: l.iter().map(fit::Context::write).collect() }
+    Suits { runs: best.fits.runs, why: format!("{} Estimated from name and size.", best.fits.why), contexts: l.iter().map(fit::Context::write).collect() }
 }
 
 pub fn mine(door: &Door, path: &str) -> Option<(Arc<Finder>, Arc<Fetch>)> {
@@ -26,20 +26,22 @@ pub fn mine(door: &Door, path: &str) -> Option<(Arc<Finder>, Arc<Fetch>)> {
 }
 pub async fn serve(f: Arc<Finder>, get: Arc<Fetch>, req: Request<Body>) -> Response<Body> {
     let low = req.uri().path().to_ascii_lowercase();
-    let looks = matches!(low.as_str(), "/gw/picker" | "/gw/models/fit" | "/gw/models/fit/here" | "/gw/models/hf");
+    let looks = matches!(low.as_str(), "/gw/picker" | "/gw/models/fit" | "/gw/models/fit/here" | "/gw/models/fit/weekly" | "/gw/models/hf");
+    // The two switches can be set and the sizes are worked out here; everything else asks the internet, or leads there.
+    if get.offline() && !matches!(low.as_str(), "/gw/models/fit/here" | "/gw/models/fit/weekly" | "/api/v1/models/open") { return crate::fetch::routes::offline(); }
     match *req.method() {
         Method::GET if looks => {
             let q = req.uri().query().unwrap_or_default().to_string();
             // On its own: a page that is closed doesn't break off a search that the next one can use.
             let r = tokio::spawn(async move { f.answer(&low, &q).await }).await;
-            return match r { Ok((c, v)) => say(c, &v), Err(e) => { log::line(&format!("the model finder: {e}")); files::problem(500, "The search broke off. Try again.") } };
+            return match r { Ok((c, v)) => say(c, &v), Err(e) => { log::line(&format!("the model finder: {e}")); files::problem(500, "The search was interrupted. Retry.") } };
         }
-        Method::POST if !looks => {}
+        Method::POST if !looks || low == "/gw/models/fit/weekly" => {}
         _ => return files::problem(405, "method"),
     }
-    let Ok(b) = Limited::new(req.into_body(), 1 << 16).collect().await else { return files::problem(413, "That request is too big.") };
+    let Ok(b) = Limited::new(req.into_body(), 1 << 16).collect().await else { return files::problem(413, "Request too large.") };
     let b = b.to_bytes();
-    let Some(a) = (if b.is_empty() { Some(json!({})) } else { json::read(&b).map(|v| v.0) }).filter(Value::is_object) else { return files::problem(400, "That request can't be read.") };
+    let Some(a) = (if b.is_empty() { Some(json!({})) } else { json::read(&b).map(|v| v.0) }).filter(Value::is_object) else { return files::problem(400, "Invalid request.") };
     let flag = |k: &str| a.get(k).and_then(Value::as_bool);
     let done = |r: Result<(), String>, v: Value| match r { Ok(()) => say(200, &v), Err(e) => files::problem(500, &e) };
     match low.as_str() {
@@ -48,7 +50,7 @@ pub async fn serve(f: Arc<Finder>, get: Arc<Fetch>, req: Request<Body>) -> Respo
         "/gw/models/fit/catalog" => match f.get_list().await { Ok(n) => say(200, &json!({ "ok": true, "models": n })), Err((c, e)) => files::problem(c, &e) },
         "/gw/models/fit/install" => match pick(&f, &get, "tool|llmfit", &a).await {
             // The page of before waits for the end of it. The download is on the list meanwhile.
-            Ok((id, name)) => match ended(&get, &id).await { Some((State::Done, _)) => say(200, &json!({ "ok": true, "id": id, "version": name.trim_start_matches("llmfit ") })), Some((_, why)) => files::problem(502, if why.is_empty() { "It was stopped." } else { &why }), None => say(202, &json!({ "ok": true, "id": id, "version": name.trim_start_matches("llmfit ") })) },
+            Ok((id, name)) => match ended(&get, &id).await { Some((State::Done, _)) => say(200, &json!({ "ok": true, "id": id, "version": name.trim_start_matches("llmfit ") })), Some((_, why)) => files::problem(502, if why.is_empty() { "The download was cancelled." } else { &why }), None => say(202, &json!({ "ok": true, "id": id, "version": name.trim_start_matches("llmfit ") })) },
             Err((c, e)) => files::problem(c, &e),
         },
         _ => match pick(&f, &get, json::text(a.get("id")), &a).await { Ok((id, name)) => say(202, &json!({ "id": id, "group": id, "tasks": [id], "label": name })), Err((c, e)) => files::problem(c, &e) },

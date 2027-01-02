@@ -9,7 +9,7 @@ import { bring, lists } from 'manage-down';
 import { find, pick, put, rules, filesOf, pageOf, search, studio, NOUN } from 'manage-find';
 
 const KINDS = [['llm', 'Chat and Code'], ['image', 'Image'], ['edit', 'Edit'], ['video', 'Video'], ['upscale', 'Upscale'], ['voice', 'Voice'], ['music', 'Music']];
-const FOLDERS = [['diffusion_models', 'The model itself'], ['text_encoders', 'Its text encoder'], ['vae', 'Its VAE, which turns the result into a picture']];
+const FOLDERS = [['diffusion_models', 'Model'], ['text_encoders', 'Text encoder'], ['vae', 'VAE']];
 let w = null, kind = 'llm', way = 'find', end = () => {}, m = null;
 
 export function add(k, from) {
@@ -17,10 +17,10 @@ export function add(k, from) {
 }
 function choose(what, options, value) { const s = el('select'); s.setAttribute('aria-label', what); for (const [v, t] of options) { const o = el('option', null, t); o.value = v; s.append(o); } s.value = value; return s; }
 function build() {
-  const win = sheet('add-model', 'Add a model', 'small-sheet side mg-add'), kinds = pick('What the model is for', KINDS, kind, v => { kind = v; draw(); }), box = el('div', 'add-box'), use = el('label', 'add-use');
+  const win = sheet('add-model', 'Add a model', 'small-sheet side mg-add'), kinds = pick('Purpose', KINDS, kind, v => { kind = v; draw(); }), box = el('div', 'add-box'), use = el('label', 'add-use');
   kinds.classList.add('wrap');
-  const ways = pick('How to get it', [['find', 'Find one that fits this computer'], ['own', 'Bring your own model']], way, v => { way = v; draw(); });
-  const role = choose('Use it for', [['chat,code', 'Chat and Code'], ['chat', 'Chat'], ['code', 'Code'], ['', 'Nothing yet, only add it']], ''); use.append(el('span', null, 'Use it for'), role); win.body.append(kinds, ways, use, box);
+  const ways = pick('Source', [['find', 'Compatible models'], ['own', 'Bring your own model']], way, v => { way = v; draw(); });
+  const role = choose('Use it for', [['chat,code', 'Chat and Code'], ['chat', 'Chat'], ['code', 'Code'], ['', 'None, add only']], ''); use.append(el('span', null, 'Use it for'), role); win.body.append(kinds, ways, use, box);
   win.d.addEventListener('close', () => { if (!win.d.open) { end(); end = () => {}; box.replaceChildren(); } });
   const roles = () => kind === 'llm' ? role.value.split(',').filter(Boolean) : [];
   function draw(anew) {
@@ -46,12 +46,12 @@ async function look(file, kind) {
 async function send(file, kind, where, to, win) {
   win.close(); const there = bring(file, { for: feature(kind), ...where }, called(kind)); m.jump('downloads'); const r = await there; if (!r) return;
   const n = bare(file.name);
-  try { for (const role of to) await ask('/gw/models/use', { body: { role, path: r.path }, ms: 60000 }); } catch (e) { wrong(e, `${n} is on your computer, but it couldn't be set as the model in use.`); }
-  say(`${n} is on your computer, for ${called(kind)}.`, kind === 'upscale' ? { seconds: 20, action: { label: 'Use it for Upscale', run: () => ask('/gw/models/use', { body: { role: 'upscale', path: r.path }, ms: 60000 }).then(() => { say(`Upscale uses ${n} from now on.`); lists.again(); }, wrong) } } : {}); lists.again();
+  try { for (const role of to) await ask('/gw/models/use', { body: { role, path: r.path }, ms: 60000 }); } catch (e) { wrong(e, `${n} was added but could not be set as the active model.`); }
+  say(`${n} added for ${called(kind)}.`, kind === 'upscale' ? { seconds: 20, action: { label: 'Use it for Upscale', run: () => ask('/gw/models/use', { body: { role: 'upscale', path: r.path }, ms: 60000 }).then(() => { say(`Upscale now uses ${n}.`); lists.again(); }, wrong) } } : {}); lists.again();
 }
 function own(box, kind, roles, offline, win) {
   const name = called(kind);
-  if (kind === 'voice' || kind === 'music') return put(box, note(`${name} runs only the models made for its own program, so there is nothing to bring here. Find one that fits this computer instead.`));
+  if (kind === 'voice' || kind === 'music') return put(box, note(`${name} supports only models made for its engine. Select a compatible model instead.`));
   const llm = kind === 'llm', up = kind === 'upscale', f = el('input'), l = [], folder = () => up ? 'upscale_models' : llm ? '' : FOLDERS[0][0];
   let gone = false; end = () => { gone = true; };
   f.type = 'file'; f.hidden = true; f.setAttribute('aria-label', 'Model file');
@@ -66,39 +66,39 @@ function own(box, kind, roles, offline, win) {
     if (!r.ask) {
       // Voice and Music take no file of your own: there the list of what fits is the way. A text encoder is often a whole chat model.
       const text = !llm && !up && ['language', 'language-parts', 'eyes'].includes(r.what);
-      return says(r.error, ...[...new Set((r.fits || []).map(kindOf))].map((k, i) => r.kind ? button(i ? 'btn' : 'btn main', `Add it to ${called(k)}`, () => go(k)) : button('btn main', `Look under ${called(k)}`, () => w.turn(k, 'find'))), ...(text ? [button('btn', `Add it as a text encoder for ${name}`, () => go(kind, { kind: 'image', folder: 'text_encoders' }))] : []));
+      return says(r.error, ...[...new Set((r.fits || []).map(kindOf))].map((k, i) => r.kind ? button(i ? 'btn' : 'btn main', `Add to ${called(k)}`, () => go(k)) : button('btn main', `Show models for ${called(k)}`, () => w.turn(k, 'find'))), ...(text ? [button('btn', `Add as a text encoder for ${name}`, () => go(kind, { kind: 'image', folder: 'text_encoders' }))] : []));
     }
-    const gguf = /\.gguf$/i.test(file.name), can = KINDS.filter(([k]) => k === 'llm' ? gguf : k === 'upscale' ? /\.(pth|safetensors)$/i.test(file.name) : ['image', 'edit', 'video'].includes(k)), at = choose('Which part of an image or video model it is', FOLDERS, FOLDERS[0][0]);
-    says('Northstar can\'t tell from this file what it is for. What is it for?', ...can.map(([k, t]) => button(k === kind ? 'btn main' : 'btn', t, () => go(k, k === 'llm' ? { kind: 'llm' } : { kind: 'image', folder: k === 'upscale' ? 'upscale_models' : at.value })))); told.append(note('For Image, Edit and Video: which part of the model is it?'), at);
+    const gguf = /\.gguf$/i.test(file.name), can = KINDS.filter(([k]) => k === 'llm' ? gguf : k === 'upscale' ? /\.(pth|safetensors)$/i.test(file.name) : ['image', 'edit', 'video'].includes(k)), at = choose('Component type of an image or video model', FOLDERS, FOLDERS[0][0]);
+    says('The purpose of this file could not be identified. Select one.', ...can.map(([k, t]) => button(k === kind ? 'btn main' : 'btn', t, () => go(k, k === 'llm' ? { kind: 'llm' } : { kind: 'image', folder: k === 'upscale' ? 'upscale_models' : at.value })))); told.append(note('For Image, Edit and Video: select the component type.'), at);
   };
-  l.push(el('h3', null, 'A file on this device'));
-  l.push(note('Northstar reads the file and puts it where it belongs. A copy goes to your computer; the file here stays as it is.'));
-  if (!llm && !up) l.push(note('A model for pictures or video is often several files. With the link to its page, below, Northstar gets all of them and sets it up.'));
+  l.push(el('h3', null, 'Local file'));
+  l.push(note('Northstar identifies the model and copies it to the PC. The original file is unchanged.'));
+  if (!llm && !up) l.push(note('Image and video models often consist of several files. A link to the model page retrieves all of them.'));
   l.push(pick1, f, told);
   if (!offline) {
-    const url = el('input'), out = el('div', 'offers'), go = button('btn', 'Look', check), line = el('div', 'add-link'); url.type = 'url'; url.placeholder = 'https://huggingface.co/...'; url.spellcheck = false; url.autocomplete = 'off'; url.setAttribute('aria-label', 'Link to the model'); url.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) check(); }; line.append(url, go);
+    const url = el('input'), out = el('div', 'offers'), go = button('btn', 'Check', check), line = el('div', 'add-link'); url.type = 'url'; url.placeholder = 'https://huggingface.co/...'; url.spellcheck = false; url.autocomplete = 'off'; url.setAttribute('aria-label', 'Link to the model'); url.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) check(); }; line.append(url, go);
     async function check() {
-      const p = pasted(url.value); if (!p) return put(out, bad('That is no link to a model. Paste the whole address, starting with https://.'));
-      go.disabled = true; const b = bar(null); b.setAttribute('aria-label', 'Looking'); put(out, b);
-      try { const r = await (p.file ? file(p.file) : page(p)); if (!gone && r) put(out, ...r); } catch (e) { if (!gone) { out.replaceChildren(); wrong(e, 'That page couldn\'t be read. Nothing was changed.'); } } go.disabled = false;
+      const p = pasted(url.value); if (!p) return put(out, bad('Invalid link. Enter the full address, starting with https://.'));
+      go.disabled = true; const b = bar(null); b.setAttribute('aria-label', 'Reading the page'); put(out, b);
+      try { const r = await (p.file ? file(p.file) : page(p)); if (!gone && r) put(out, ...r); } catch (e) { if (!gone) { out.replaceChildren(); wrong(e, 'The page could not be read. Nothing was changed.'); } } go.disabled = false;
     }
     async function file(href) {
       const to = roles(); await post('/gw/models/download', { kind: llm ? 'llm' : 'image', url: href, folder: folder(), ...(to.length && { use: to }) }); url.value = '';
-      return [note(`It downloads now. You can follow it at the top of Settings.${up ? ' Once it is there, press Use for Upscale at its row.' : ''}`)];
+      return [note(`Download started. Progress is shown at the top of Settings.${up ? ' Select Use for Upscale when it completes.' : ''}`)];
     }
     async function page(p) {
       await rules();
-      if (llm) { if (!p.repo) return [bad('Northstar can read pages on huggingface.co, or take the link to the file itself.')]; const r = pageOf(p.repo, await filesOf(p.repo), roles); return r.length ? r : [bad('There is no file on that page that Chat can run. Look for one whose name ends in GGUF.')]; }
+      if (llm) { if (!p.repo) return [bad('Supported links: model pages on huggingface.co and direct file links.')]; const r = pageOf(p.repo, await filesOf(p.repo), roles); return r.length ? r : [bad('No compatible file on this page. Chat requires a GGUF file.')]; }
       // Which files belong together depends on the kind of model it is made from.
-      const fam = (await search(kind)).families || []; if (!fam.length) return [bad(`Northstar can't set up ${NOUN[kind]} models here.`)];
-      const words = f => (f.label || '').toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length > 1), t = url.value.toLowerCase(), like = f => words(f).filter(x => t.includes(x)).length / (words(f).length || 1), s = choose('What it is made from', fam.map(f => [f.id, f.label]), fam.slice().sort((a, b) => like(b) - like(a))[0].id), res = el('div', 'offers'), repo = p.repo || p.page;
-      const see = button('btn', 'Show its files', async () => {
-        see.disabled = true; try { const r = await ask(`/gw/picker?feature=${kind}&family=${encodeURIComponent(s.value)}&repo=${encodeURIComponent(repo)}`, { ms: 60000 }); if (!gone) put(res, ...((r && r.picks) || []).length ? r.picks.map(x => studio(x, { ...r, feature: kind })) : [bad((r && r.error) || 'No file there is one that this kind of model can use.')]); } catch (e) { wrong(e); } see.disabled = false;
+      const fam = (await search(kind)).families || []; if (!fam.length) return [bad(`Importing ${NOUN[kind]} models is not supported here.`)];
+      const words = f => (f.label || '').toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length > 1), t = url.value.toLowerCase(), like = f => words(f).filter(x => t.includes(x)).length / (words(f).length || 1), s = choose('Base model', fam.map(f => [f.id, f.label]), fam.slice().sort((a, b) => like(b) - like(a))[0].id), res = el('div', 'offers'), repo = p.repo || p.page;
+      const see = button('btn', 'Show files', async () => {
+        see.disabled = true; try { const r = await ask(`/gw/picker?feature=${kind}&family=${encodeURIComponent(s.value)}&repo=${encodeURIComponent(repo)}`, { ms: 60000 }); if (!gone) put(res, ...((r && r.picks) || []).length ? r.picks.map(x => studio(x, { ...r, feature: kind })) : [bad((r && r.error) || 'No compatible file for this model type.')]); } catch (e) { wrong(e); } see.disabled = false;
       });
-      const row = el('div', 'add-link'); row.append(s, see); return [note(`What is it made from? ${many(fam.length, 'kind')} can be set up.`), row, res];
+      const row = el('div', 'add-link'); row.append(s, see); return [note(`Select the base model. ${many(fam.length, 'type')} supported.`), row, res];
     }
     const bad = t => { const n = el('p', 'bad', t); n.setAttribute('role', 'alert'); return n; };
-    l.push(el('h3', null, 'A link'), note(llm ? 'To a model\'s page on huggingface.co, or to the .gguf file itself.' : up ? 'To the page of the upscaler, or to its file.' : 'To the model\'s page on huggingface.co, or to one file.'), line, out);
+    l.push(el('h3', null, 'A link'), note(llm ? 'A model page on huggingface.co, or a direct link to a .gguf file.' : up ? 'The upscaler\'s page, or a direct file link.' : 'A model page on huggingface.co, or a direct file link.'), line, out);
   }
   put(box, ...l);
 }

@@ -247,7 +247,7 @@ function Tick-ModelDownload($t) {
     $t.progress = if ($s.total) { [Math]::Round(100.0 * $s.bytes / $s.total) } else { $null }
     $t.stage = if ($s.stage -eq 'checking') { 'checking the file' } else { "downloading $([Math]::Round($s.bytes / 1GB, 2)) GB$(if ($s.total) { " of $([Math]::Round($s.total / 1GB, 2)) GB" })" }
     if (-not $s.finished) { return }
-    if ($s.error) { if ($s.cancel) { $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date; Log "model download cancelled: $($t.name)" } else { Fail-Task $t $s.error } }
+    if ($s.error) { if ($s.cancel) { $t.status = 'cancelled'; $t.error = 'Cancelled.'; $t.finished = Get-Date; Log "model download cancelled: $($t.name)" } else { Fail-Task $t $s.error "the model download: $(Error-Kind $s.error)" } }
     else {
         $t.status = 'done'; $t.finished = Get-Date; $t.stage = 'done'; Log "model downloaded: $($t.kind2) $($t.path)"
         if (-not $t.quiet) { [void](Notify 'studio' 'Model downloaded' $t.name 'studio') }   # quiet: a pick of many files says so once

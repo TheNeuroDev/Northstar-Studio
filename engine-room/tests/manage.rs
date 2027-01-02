@@ -50,7 +50,7 @@ async fn the_features_with_what_the_gateway_knows() {
     }).await;
     assert_eq!((r.0, m.old.told("POST /gw/install")), (200, vec![r#"POST /gw/install {"key":"clip","do":"add"}"#.to_string()]));
     let states: Vec<String> = l.iter().map(|v| v["parts"].as_array().map_or("over".into(), |l| l.iter().map(|p| format!("{} {} {}", p["key"], p["state"], p["error"])).collect())).collect();
-    assert!(states.iter().any(|s| s == r#""clip" "waiting" """#) && states.iter().any(|s| s == r#""clip" "failed" "It could not be set up.""#) && states.last().unwrap() == "over", "{states:?}");
+    assert!(states.iter().any(|s| s == r#""clip" "waiting" """#) && states.iter().any(|s| s == r#""clip" "failed" "Installation failed.""#) && states.last().unwrap() == "over", "{states:?}");
     // What the gateway refuses comes with its own sentence. An older one has no such address.
     m.old.say("POST /gw/install", 409, json!({ "error": "Music needs about 14 GB of room, and this drive has 3 GB left.", "need": 1, "free": 1 }));
     let (c, v) = m.post("parts", json!({ "key": "music", "do": "add" })).await;
@@ -97,7 +97,7 @@ async fn a_link_is_never_followed() {
     std::fs::rename(m.r.0.join("llama.cpp"), &far).unwrap();
     std::os::unix::fs::symlink(&far, m.r.0.join("llama.cpp")).unwrap();
     let (c, v) = m.post("parts", json!({ "key": "llm", "do": "remove" })).await;
-    assert!(c == 409 && v["error"].as_str().unwrap().contains("is a link"), "{v}");
+    assert!(c == 409 && v["error"].as_str().unwrap().contains("links to another location"), "{v}");
     assert!(far.join("llama-server").exists() && m.r.0.join("llama.cpp").exists());
     assert_eq!(m.get("parts").await.1["busy"], "", "and it can be tried again");
 }
@@ -106,7 +106,7 @@ async fn three_d_parts_only_where_they_are_already() {
     let m = room().await;
     assert!(!asked(&m.get("parts").await.1).contains(&"cad"));
     let (c, v) = m.post("parts", json!({ "key": "cad", "do": "add" })).await;
-    assert!(c == 409 && v["error"].as_str().unwrap().contains("not in this version") && m.old.told("POST /gw/install").is_empty(), "{v}");
+    assert!(c == 409 && v["error"].as_str().unwrap().contains("not included in this version") && m.old.told("POST /gw/install").is_empty(), "{v}");
     // Somebody has it from before: it is there, and goes as usual. Then it is gone for good.
     checks(&m, vec![check("cad", true, json!(null))]);
     let v = m.get("parts").await.1;
@@ -171,8 +171,8 @@ async fn is_northstar_all_right() {
     m.ask_as(&[], "POST", "/gw/use", json!({ "engine": "llm" })).await;
     m.r.write("logs/gateway.log", &(0..30).map(|i| format!("2099-01-01 00:00:{i:02} made up failed\n")).collect::<String>());
     let v = m.get("health").await.1;
-    let l = v["lines"].as_array().unwrap().iter().find(|l| l["text"].as_str().unwrap().contains("30 times")).unwrap_or_else(|| panic!("{v}")).clone();
-    assert!(v["good"] == false && l["is"] == "look" && l["more"] == "Logs, further down, says what it was.");
+    let l = v["lines"].as_array().unwrap().iter().find(|l| l["text"].as_str().unwrap().contains("30 errors")).unwrap_or_else(|| panic!("{v}")).clone();
+    assert!(v["good"] == false && l["is"] == "look" && l["more"] == "Details are in the diagnostic log under Advanced.");
     let e = m.get("health/engines").await.1;
     let keys: Vec<&str> = e["engines"].as_array().unwrap().iter().map(|e| e["key"].as_str().unwrap()).collect();
     assert_eq!(keys, ["llm", "image", "voice", "music", "cad"]);
@@ -184,13 +184,36 @@ async fn the_logs_in_plain_words_without_a_name() {
     let m = room_with("new", |_| {}).await;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
     let root = m.r.0.display().to_string();
-    m.r.write("logs/gateway.log", &format!("2001-01-01 00:00:00 task t0 failed: long ago\n2099-01-01 00:00:01 task t1 (music) failed: music generation failed: OutOfMemoryError\n2099-01-01 00:00:02 gallery: {root}{}a.png could not be read\n2099-01-01 00:00:03 task t2 (music) failed: Cancelled.\n", std::path::MAIN_SEPARATOR));
+    m.r.write("logs/gateway.log", &format!("2001-01-01 00:00:00 task t0 failed: long ago\n2099-01-01 00:00:01 task music_1a2b failed: OutOfMemoryError\n2099-01-01 00:00:02 gallery: {root}{}a.png could not be read\n2099-01-01 00:00:03 task music_3c4d failed: Cancelled\n", std::path::MAIN_SEPARATOR));
     let (c, v) = m.get("logs").await;
     let l: Vec<(String, i64)> = v["items"].as_array().unwrap().iter().map(|i| (i["text"].as_str().unwrap().to_string(), i["times"].as_i64().unwrap())).collect();
     assert!(c == 200 && v["items"][0]["at"].as_i64() > Some(now), "{v}");
-    assert_eq!(l[..2], [("Northstar could not save or read something.".to_string(), 1), ("A song could not be made. The graphics card had too little memory.".to_string(), 1)], "{v}");
+    assert_eq!(l[..2], [("Data could not be saved or read.".to_string(), 1), ("Song generation failed. Out of VRAM.".to_string(), 1)], "{v}");
     assert!(!v["items"].to_string().contains(&root.replace('\\', "\\\\")) && v["items"][0]["lines"][0]["text"].as_str().unwrap().contains("<Northstar>"), "{v}");
     assert!(v["folder"].as_str().unwrap().ends_with("logs"), "at the computer itself the folder is named: {v}");
     assert_eq!((m.get("logs/x").await.0, m.post("logs", json!({})).await.0, m.get("logs/open").await.0), (404, 405, 405));
     if !cfg!(windows) { assert_eq!(m.post("logs/open", json!({})).await.0, 409, "no window here: the path to copy"); }
+    // A log that can't be read is no good week (M12).
+    assert_eq!(v["unread"], json!([]));
+    std::fs::remove_file(m.r.0.join("logs/gateway.log")).unwrap();
+    std::fs::create_dir(m.r.0.join("logs/gateway.log")).unwrap();
+    assert_eq!(m.get("logs").await.1["unread"], json!(["gateway.log"]));
+    let h = m.get("health").await.1;
+    assert!(h["lines"].as_array().unwrap().iter().any(|l| l["is"] == "look" && l["text"].as_str().unwrap().contains("recent errors are unknown")), "{h}");
+}
+/// H5 of the independent check: these came out with the names in them. The rule itself has more of them: tests\clean_cases.json.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bug_report_names_nobody_and_nothing_of_theirs() {
+    let mut m = room_with("new", |_| {}).await;
+    m.kill();
+    m.env = vec![("USERPROFILE", r"D:\Users\Annabel".into()), ("USERNAME", "Annabel".into())];
+    m.start();
+    let lines = [r"safety copy: D:\Users\Annabel\OneDrive - Contoso\Tax 2026\notes.txt failed", r"export: E:\Annabel backups\Tax 2026\x could not be written", r"could not read D:\Users\ANNABE~1\AppData\Local\x", "error on GET /gw/code/tree?project=Divorce%20papers&path=C%3A%5CUsers%5CAnnabel%5CDocs: failed",
+        "clip t1: could not remove upload Birthday at Annas.mp4", "task a1 failed: NameError: name 'gift_for_anna' is not defined", "device annabels-iphone did not answer", r"could not open D:\Divorce\letter to the judge.docx", r"could not open \\NAS\family\will.docx"];
+    m.r.write("logs/gateway.log", &lines.iter().enumerate().map(|(i, l)| format!("2099-01-01 00:00:{i:02} {l}\n")).collect::<String>());
+    let v = m.get("logs").await.1;
+    let n: i64 = v["items"].as_array().unwrap().iter().map(|i| i["times"].as_i64().unwrap()).sum();
+    let t = v["items"].to_string();
+    let left: Vec<&str> = ["Anna", "anna", "ANNA", "OneDrive", "Tax", "notes", "backups", "Divorce", "%20", "%5C", "Birthday", "gift", "iphone", "judge", "NAS", "family", "will.docx"].into_iter().filter(|w| t.contains(w)).collect();
+    assert!(n == lines.len() as i64 && left.is_empty(), "{left:?}: {v}");
 }

@@ -190,7 +190,7 @@ function Reap-Waits {
         $Waits.RemoveAt($i)
         try { & $w.then $w.ctx $w.task $w.state $late }
         catch {
-            Log "error on $($w.ctx.Request.HttpMethod) $($w.ctx.Request.Url.PathAndQuery): $_"
+            Log "error on $($w.ctx.Request.HttpMethod) $($w.ctx.Request.Url.AbsolutePath): $_"
             try { Send-Json $w.ctx 500 @{ error = "$_" } } catch {}
         }
     }
@@ -266,7 +266,7 @@ function Read-Body($ctx) {
 function Read-Json($ctx) {
     $b = Read-Body $ctx
     if ($b.Length -eq 0) { return @{} }
-    return $Json.DeserializeObject($Utf8.GetString($b))
+    try { return $Json.DeserializeObject($Utf8.GetString($b)) } catch { throw 'The request was not valid JSON.' }   # .NET's own sentence repeats what was sent, and the error goes into the log
 }
 # Free bytes on the drive that holds $path ($null if unknown). Writes that could fill the disk check it first.
 function Get-FreeBytes($path) {

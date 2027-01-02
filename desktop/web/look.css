@@ -11,7 +11,7 @@ html[data-accent] { --rose: var(--accent); --amber: color-mix(in oklab, var(--ac
 @keyframes shoot { 0% { opacity: 0; transform: rotate(var(--a)) translateX(0) scaleX(.3); } 15% { opacity: .9; }
   65% { opacity: .9; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(360px) scaleX(1); } }
 
-/* Motion (the frame's Look and comfort, on <html> of both pages): calm has still stars and nothing that flies or pulses, off moves nothing at all. */
+/* Motion (the frame's Appearance, on <html> of both pages): calm has still stars and nothing that flies or pulses, off moves nothing at all. */
 [data-motion="calm"] :is(.engine .dot, .placeholder)::after, [data-motion="calm"] .placeholder::before, [data-motion="calm"] .shimmer { animation: none !important; }
 html:is([data-motion="calm"], [data-motion="off"]) { scroll-behavior: auto !important; }
 html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
