@@ -16,7 +16,8 @@ use std::{collections::HashSet, io::{self, Write}, path::{Path, PathBuf}, sync::
 
 /// The kind of file that is written here. A file of a higher kind comes from a newer Northstar and isn't guessed at.
 pub const FORMAT: u64 = 1;
-pub const KINDS: [(&str, &str); 7] = [("chats", "Chats"), ("memory", "Memory notes"), ("settings", "Settings"), ("voices", "Voices"), ("gallery", "Gallery"), ("code", "Code projects"), ("models", "Models")];
+/// Engines only come from a backup (kept.rs), never from a file.
+pub const KINDS: [(&str, &str); 9] = [("chats", "Chats"), ("memory", "Memory notes"), ("settings", "Settings"), ("voices", "Voices"), ("gallery", "Gallery"), ("code", "Code projects"), ("models", "Models"), ("skills", "Code skills"), ("engines", "Engines")];
 pub const STOPPED: &str = "stopped";
 const FULL: &str = "The disk is full.";
 /// So much stays free on every disk.
@@ -221,6 +222,7 @@ pub fn nest(base: &Path) -> PathBuf { base.join(".importing") }
 pub const PROJECT: &str = ".importing-from-pc-";
 pub fn clear(door: &Door) {
     if let Some(d) = &door.data { for p in [&d.places.pictures, &d.places.voices] { let _ = std::fs::remove_dir_all(nest(p)); } }
+    let _ = std::fs::remove_dir_all(nest(&door.settings.root.join("config").join("skills")));
     for p in door.settings.code().and_then(|c| std::fs::read_dir(c).ok()).into_iter().flatten().flatten() { if p.file_name().to_string_lossy().starts_with(PROJECT) { let _ = std::fs::remove_dir_all(p.path()); } }
 }
 /// Once at a start: what was cut off. Half an export goes, a file that was being taken in is offered again.

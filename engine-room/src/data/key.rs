@@ -52,6 +52,8 @@ impl Key {
     /// `about`: where the file is, from the store's folder. It opens only there.
     pub fn seal(&self, about: &str, b: &[u8]) -> Res<Vec<u8>> { seal::seal(&self.files, about, b).map_err(Fault) }
     pub fn open(&self, about: &str, b: &[u8]) -> Option<Vec<u8>> { seal::open(&self.files, about, b) }
+    /// A key for one big file in a backup (manage\kept.rs): each has its own, made from 16 bytes that stand at its beginning.
+    pub fn for_file(&self, salt: &[u8; 16]) -> Res<[u8; 32]> { seal::derive(&self.files, &[b"backup file ".as_slice(), salt].concat()).map_err(Fault) }
 }
 fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
 

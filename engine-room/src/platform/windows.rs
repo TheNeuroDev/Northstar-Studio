@@ -447,6 +447,13 @@ pub fn pieces(folder: &std::path::Path) -> Vec<String> {
     };
     of().unwrap_or_default()
 }
+/// The biggest file that a folder's drive can hold. None: as big as the drive.
+pub fn largest_file(folder: &std::path::Path) -> Option<u64> {
+    let root: Vec<u16> = disk(folder)?.0.encode_utf16().chain([0]).collect();
+    let (mut system, none) = ([0u16; 32], std::ptr::null_mut);
+    if unsafe { GetVolumeInformationW(root.as_ptr(), std::ptr::null_mut(), 0, none(), none(), none(), system.as_mut_ptr(), 32) } == 0 { return None; }
+    up_to_zero(&system).to_uppercase().starts_with("FAT").then_some(u32::MAX.into()) // FAT32 and FAT; exFAT begins otherwise
+}
 /// From now on this thread gets an error for a drive without a disk in it, and the screen no window that asks for one.
 pub fn no_windows() { unsafe { SetThreadErrorMode(1, std::ptr::null_mut()); } }
 /// Every drive with a letter that something can be copied to: disks, USB drives and shares. A reader without a card in it is none.

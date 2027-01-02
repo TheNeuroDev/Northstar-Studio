@@ -47,6 +47,8 @@ fn sync(f: &Path) -> Res<()> { at(f, File::options().write(true).open(f).and_the
 impl Data {
     /// Whose store it is. It says nothing else.
     pub fn mark(&self) -> String { self.key.mark() }
+    /// For what is encrypted beside the store in a backup (manage\kept.rs).
+    pub fn own_key(&self) -> &key::Key { &self.key }
     /// About how many bytes a copy has.
     pub fn safety_bytes(&self) -> Res<u64> {
         let n = |e: &str| std::fs::metadata(self.places.db().with_extension(e)).map_or(0, |m| m.len());

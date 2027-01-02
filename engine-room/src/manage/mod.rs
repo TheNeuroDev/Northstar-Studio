@@ -4,6 +4,7 @@
 //! Two rules: nobody waits while a folder is counted (that goes on beside, and the last numbers are kept), and what changes this
 //! computer is only for its owner, here or on a device of their own account.
 pub mod health;
+pub mod kept;
 #[cfg(test)]
 mod keys;
 pub mod lockbox;

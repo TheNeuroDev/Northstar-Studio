@@ -47,13 +47,15 @@ impl Wanted {
 
 /* ---------------- what there is ---------------- */
 /// One project or one model: all its files.
-struct Group { id: String, name: String, kind: &'static str, files: Vec<Found>, empty: Vec<String>, bytes: u64 }
-struct Item { entry: Value, files: Vec<(String, PathBuf, u64)> }
-struct All { chats: Vec<String>, chat_bytes: u64, notes: Vec<Value>, settings: Map<String, Value>, voices: Vec<Found>, items: Vec<Item>, /// Entries of the gallery without their file.
-    lost: usize, code: Vec<Group>, models: Vec<Group>, /// Files that can't be read.
-    shut: usize }
+pub struct Group { pub id: String, pub name: String, pub kind: &'static str, pub files: Vec<Found>, pub empty: Vec<String>, pub bytes: u64 }
+pub struct Item { pub entry: Value, pub files: Vec<(String, PathBuf, u64)> }
+pub struct All { chats: Vec<String>, chat_bytes: u64, notes: Vec<Value>, settings: Map<String, Value>, pub voices: Vec<Found>, /// Your own skills for Code, each a folder.
+    pub skills: Vec<Group>, pub items: Vec<Item>, /// Entries of the gallery without their file.
+    lost: usize, pub code: Vec<Group>, pub models: Vec<Group>, /// How Studio uses the picture models.
+    pub models_setup: Option<Vec<u8>>, /// Files that can't be read.
+    pub shut: usize }
 fn sum(l: &[Found]) -> u64 { l.iter().map(|f| f.bytes).sum() }
-fn gather(door: &Door, d: &Data) -> Res<All> {
+pub fn gather(door: &Door, d: &Data) -> Res<All> {
     let root = &door.settings.root;
     d.take_new()?;
     let mut settings: BTreeMap<&str, Map<String, Value>> = BTreeMap::new();
@@ -75,6 +77,14 @@ fn gather(door: &Door, d: &Data) -> Res<All> {
         shut += bad;
         code.push(Group { id: name.into(), name: name.into(), kind: "", bytes: sum(&files), files, empty });
     } }
+    let mut skills = Vec::new();
+    for p in crate::data::list(&root.join("config").join("skills")).unwrap_or_default() {
+        let Some(name) = p.file_name().and_then(|n| n.to_str()).filter(|n| super::zip::good(n)) else { continue };
+        if !p.join("SKILL.md").is_file() || std::fs::symlink_metadata(&p).is_ok_and(|m| platform::is_link(&m)) { continue; }
+        let (files, empty, bad) = below(&p, &made_again);
+        shut += bad;
+        skills.push(Group { id: name.into(), name: name.into(), kind: "", bytes: sum(&files), files, empty });
+    }
     let mut models: Vec<Group> = Vec::new();
     for kind in ["llm", "image"] {
         let Some(dir) = folder(root, kind) else { continue };
@@ -87,13 +97,15 @@ fn gather(door: &Door, d: &Data) -> Res<All> {
             match models.last_mut().filter(|m| m.id == id) { Some(m) => { m.bytes += f.bytes; m.files.push(f); } None => models.push(Group { name: id.rsplit('/').next().unwrap_or_default().into(), id, kind, bytes: f.bytes, files: vec![f], empty: Vec::new() }) }
         }
     }
-    Ok(All { chats: d.chat_ids()?, chat_bytes: d.chat_bytes()?, notes: d.notes()?, settings: settings.into_iter().map(|(k, v)| (k.to_string(), Value::Object(v))).collect(), voices, items, lost, code, models, shut })
+    // Only the names inside their own folder: a whole path means nothing elsewhere.
+    let models_setup = spec::settings(root, "models.json").ok().flatten().map(|m| m.into_iter().filter(|(k, v)| matches!(k.as_str(), "profiles" | "preload" | "ui") && in_place(v)).collect::<Map<_, _>>()).filter(|m| !m.is_empty() && models.iter().any(|g| g.kind == "image")).map(|m| text::write(&Value::Object(m)).into_bytes());
+    Ok(All { chats: d.chat_ids()?, chat_bytes: d.chat_bytes()?, notes: d.notes()?, settings: settings.into_iter().map(|(k, v)| (k.to_string(), Value::Object(v))).collect(), voices, skills, items, lost, code, models, models_setup, shut })
 }
 impl All {
     fn kinds(&self) -> Vec<(usize, u64)> {
         let g = |l: &[Group]| (l.len(), l.iter().map(|g| g.bytes).sum());
         let settings = self.settings.values().filter_map(Value::as_object).map(Map::len).sum();
-        vec![(self.chats.len(), self.chat_bytes), (self.notes.len(), text::write(&json!(self.notes)).len() as u64), (settings, 0), (self.voices.len(), sum(&self.voices)), (self.items.len(), self.items.iter().flat_map(|i| &i.files).map(|f| f.2).sum()), g(&self.code), g(&self.models)]
+        vec![(self.chats.len(), self.chat_bytes), (self.notes.len(), text::write(&json!(self.notes)).len() as u64), (settings, 0), (self.voices.len(), sum(&self.voices)), (self.items.len(), self.items.iter().flat_map(|i| &i.files).map(|f| f.2).sum()), g(&self.code), g(&self.models), g(&self.skills)]
     }
 }
 fn table(l: &[(usize, u64)]) -> Vec<Value> { KINDS.iter().zip(l).map(|((k, name), (n, b))| json!({ "key": k, "name": name, "n": n, "bytes": b })).collect() }
@@ -210,6 +222,7 @@ fn fill<W: Write>(w: &Work, d: &Data, a: &All, z: Writer<W>) -> Res<(Writer<W>, 
     w.says("Exporting voices");
     let mut voices = 0;
     for f in &a.voices { voices += usize::from(o.file(&format!("voices/{}", f.rel), &f.path, f.bytes, f.ms, true)?); }
+    for g in &a.skills { for f in &g.files { o.file(&format!("skills/{}/{}", g.id, f.rel), &f.path, f.bytes, f.ms, true)?; } }
     w.says("Exporting the gallery");
     let mut lines = String::new();
     let (mut had, mut items) = (HashSet::new(), 0);
@@ -234,11 +247,7 @@ fn fill<W: Write>(w: &Work, d: &Data, a: &All, z: Writer<W>) -> Res<(Writer<W>, 
         w.says("Exporting models");
         for f in &g.files { o.file(&format!("models/{}/{}", g.kind, f.rel), &f.path, f.bytes, f.ms, false)?; }
     }
-    // How Studio uses the picture models. Only the names inside their own folder: a whole path means nothing elsewhere.
-    if a.models.iter().any(|g| g.kind == "image") && let Ok(Some(m)) = spec::settings(&w.door.settings.root, "models.json") {
-        let m: Map<String, Value> = m.into_iter().filter(|(k, v)| matches!(k.as_str(), "profiles" | "preload" | "ui") && in_place(v)).collect();
-        if !m.is_empty() { o.text("models/image-settings.json", text::write(&Value::Object(m)).as_bytes())?; }
-    }
+    if a.models.iter().any(|g| g.kind == "image") && let Some(b) = &a.models_setup { o.text("models/image-settings.json", b)?; }
     if o.shut + a.shut > 0 { left.push(format!("{} could not be read. They are listed in the log (front-door.log).", many(o.shut + a.shut, "file", "files"))); }
     w.says("Completing the file");
     for (i, n) in [(0, chats), (3, voices), (4, items)] { if let Some(k) = kinds.get_mut(i) { k.0 = n; } }

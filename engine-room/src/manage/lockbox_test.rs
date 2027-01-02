@@ -84,3 +84,18 @@ fn whatever_was_changed_is_noticed() {
     newer[8] = 3;
     assert_eq!(open(&newer, "p"), Err("Newer".into()));
 }
+/// A file in a backup: the key comes from elsewhere, and each file has another one.
+#[test]
+fn without_a_password() {
+    let of = |salt: &[u8; 16]| -> io::Result<[u8; 32]> { crate::seal::derive(b"the store", salt).map_err(io::Error::other) };
+    for n in [0, 1, PIECE, 2 * PIECE + 5] {
+        let mut l = Lock::with(Vec::new(), of).unwrap();
+        l.write_all(&words(n)).unwrap();
+        let b = l.end().unwrap();
+        assert_eq!(b.len() as u64, length(n as u64), "{n}");
+        let open = |b: &[u8]| { let mut r = Cursor::new(b.to_vec()); let k = key_of(&mut r, of)?; let mut o = Vec::new(); Unlock::with_key(r, k)?.read_to_end(&mut o).map_err(|_| Shut::Damaged)?; Ok::<_, Shut>(o) };
+        assert!(open(&b).unwrap() == words(n));
+        for at in [9, 12, b.len() - 1] { let mut x = b.clone(); x[at] ^= 1; assert!(open(&x).is_err(), "{n} at {at}"); }
+        assert!(open(&b[..b.len() - 1]).is_err() && Unlock::with_password(Cursor::new(b), "").is_err());
+    }
+}

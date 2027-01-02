@@ -4,6 +4,7 @@
 //! A password that is forgotten can't be got back by anybody.
 //!
 //!   NSLOCK\r\n | version 2 | 20: pieces of 2^20 | KiB of memory | rounds (4 bytes each) | salt (16 bytes)      then the pieces, each 16 bytes longer
+//!   NSLOCK\r\n | version 3 | 20               | salt (16 bytes)          a file in a backup (kept.rs): its key comes from the store's, not from a password
 //!   NSLOCK\r\n | version 1 | 20               | rounds (4 bytes) | salt (16 bytes)          as it was first: PBKDF2. Still read, no longer written
 use crate::login::password::Way;
 use ring::{aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey}, pbkdf2};
@@ -12,6 +13,7 @@ use std::{io::{self, Read, Seek, SeekFrom, Write}, num::NonZeroU32};
 const MARK: &[u8; 8] = b"NSLOCK\r\n";
 const HEAD: usize = 34;
 const HEAD1: usize = 30;
+const HEAD3: usize = 26;
 const PIECE: usize = 1 << 20;
 const SEAL: usize = 16;
 /// What a file may ask for. More than that and a made-up one would take all memory, or keep this computer busy for minutes.
@@ -51,6 +53,17 @@ fn read(r: &mut impl Read, password: &str) -> Result<Key, Shut> {
     };
     key(head, k).map_err(|_| Shut::Damaged)
 }
+/// The key of a file that has no password: made from the 16 bytes at its beginning.
+pub fn key_of(r: &mut impl Read, of: impl FnOnce(&[u8; 16]) -> io::Result<[u8; 32]>) -> Result<Key, Shut> {
+    let mut b = [0u8; HEAD3];
+    r.read_exact(&mut b).map_err(|_| Shut::Damaged)?;
+    if !b.starts_with(MARK) { return Err(Shut::Damaged); }
+    if b[8..10] != [3, 20] { return Err(Shut::Newer); }
+    let salt = b.last_chunk::<16>().ok_or(Shut::Damaged)?;
+    of(salt).and_then(|k| key(&b, k)).map_err(|_| Shut::Damaged)
+}
+/// How long such a file is for so much content.
+pub fn length(n: u64) -> u64 { HEAD3 as u64 + n + n.div_ceil(PIECE as u64).max(1) * SEAL as u64 }
 fn nonce(n: u64, last: bool) -> Nonce {
     let mut b = [0u8; 12];
     for (to, from) in b.iter_mut().zip([0, 0, 0, u8::from(last)].into_iter().chain(n.to_be_bytes())) { *to = from; }
@@ -64,6 +77,15 @@ impl<W: Write> Lock<W> {
         let way = Way::new().map_err(io::Error::other)?;
         let head: Vec<u8> = MARK.iter().copied().chain([2, 20]).chain(way.memory.to_be_bytes()).chain(way.rounds.to_be_bytes()).chain(way.salt).collect();
         let key = key(&head, way.raw(password).map_err(io::Error::other)?)?;
+        w.write_all(&head)?;
+        Ok(Lock { w, key, n: 0, b: Vec::with_capacity(PIECE + SEAL) })
+    }
+    /// Without a password (key_of).
+    pub fn with(mut w: W, of: impl FnOnce(&[u8; 16]) -> io::Result<[u8; 32]>) -> io::Result<Self> {
+        let mut salt = [0u8; 16];
+        getrandom::fill(&mut salt).map_err(io::Error::other)?;
+        let head: Vec<u8> = MARK.iter().copied().chain([3, 20]).chain(salt).collect();
+        let key = key(&head, of(&salt)?)?;
         w.write_all(&head)?;
         Ok(Lock { w, key, n: 0, b: Vec::with_capacity(PIECE + SEAL) })
     }

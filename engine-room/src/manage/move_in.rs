@@ -4,7 +4,7 @@
 //!
 //! The file can come from anywhere, so nothing in it is believed: its names (zip.rs), its settings (moving.rs, PORTABLE), its contents
 //! (each has to have the SHA-256 that the file's own list says).
-use super::{Ask, No, Said, lockbox::{Key, Shut, Unlock, locked}, move_out::in_place, moving::{self, Disk, FORMAT, KINDS, Looked, STOPPED, Work, half, incoming, nest, note, portable, put_back, rename, room, size}, no, zip::{Reader, good, hex}};
+use super::{Ask, No, Said, kept, lockbox::{Key, Shut, Unlock, locked}, move_out::in_place, moving::{self, Disk, FORMAT, KINDS, Looked, STOPPED, Work, half, incoming, nest, note, portable, put_back, rename, room, size}, no, zip::{Reader, good, hex}};
 use crate::{Door, access::Caller, data::{Data, Fault, Res, at, bring::{Came, Whole}, chats, gallery, json as text}, engines::{routes::say, spec}, fetch::routes::ENDS, files, log, models::{beside, config, done, place}};
 use axum::{body::Body, http::{Request, Response}};
 use http_body_util::BodyExt;
@@ -58,7 +58,7 @@ pub fn check(p: &Path, password: &str) -> Res<Value> {
     if list.iter().any(|(_, f)| z.entries.get(f.at).is_none_or(|e| e.bytes != f.bytes)) { return Err(Fault("the file that was made isn't whole".into())); }
     Ok(v)
 }
-struct There { at: usize, bytes: u64, sha256: String }
+pub struct There { pub at: usize, pub bytes: u64, pub sha256: String }
 /// Every file that was whole when it was put in, by its name.
 fn list(z: &mut Zip) -> Res<HashMap<String, There>> {
     let v = z.find("manifest.json").map(|i| z.json(i, LIST)).transpose()?.unwrap_or_default();
@@ -71,14 +71,34 @@ fn list(z: &mut Zip) -> Res<HashMap<String, There>> {
 /* ---------------- one kind after the other ---------------- */
 /// What became of everything of one kind.
 #[derive(Default)]
-pub struct Part { pub n: u64, pub new: u64, here: u64, gone: u64, pub beside: u64, bytes: u64, pub left: Vec<String> }
+pub struct Part { pub n: u64, pub new: u64, here: u64, gone: u64, pub beside: u64, pub bytes: u64, pub left: Vec<String> }
 impl Part {
     pub fn one(&mut self, c: Came, bytes: u64) { self.n += 1; match c { Came::New => self.new += 1, Came::Here => self.here += 1, Came::Gone => self.gone += 1, Came::Beside => self.beside += 1 } if matches!(c, Came::New | Came::Beside) { self.bytes += bytes; } }
     pub fn not(&mut self, why: String) { self.n += 1; if self.left.len() < 100 && !self.left.contains(&why) { self.left.push(why); } }
     pub fn json(&self, key: &str) -> Value { json!({ "key": key, "name": KINDS.iter().find(|k| k.0 == key).map(|k| k.1), "n": self.n, "new": self.new, "here": self.here, "gone": self.gone, "beside": self.beside, "bytes": self.bytes, "left": self.left }) }
 }
-struct In<'a> { w: &'a Work, d: Arc<Data>, root: PathBuf, zip: Zip, list: HashMap<String, There>, /// The names of the list, as they lie in the file.
-    names: Vec<String>, really: bool }
+/// Where the files come from: an export (a ZIP file), or the large part of a backup (kept.rs).
+pub trait Source {
+    /// The content of one, piece by piece.
+    fn read(&mut self, at: usize) -> std::io::Result<Box<dyn Read + '_>>;
+    fn whole(&mut self, at: usize, most: u64) -> std::io::Result<Vec<u8>>;
+    fn ms(&self, at: usize) -> i64;
+    /// Folders with nothing in them.
+    fn folders(&self) -> Vec<String>;
+}
+impl Source for Zip {
+    fn read(&mut self, at: usize) -> std::io::Result<Box<dyn Read + '_>> { Reader::read(self, at).map(|r| Box::new(r) as Box<dyn Read>) }
+    fn whole(&mut self, at: usize, most: u64) -> std::io::Result<Vec<u8>> { Reader::whole(self, at, most) }
+    fn ms(&self, at: usize) -> i64 { self.entries.get(at).map_or(0, |e| e.ms) }
+    fn folders(&self) -> Vec<String> { self.entries.iter().filter_map(|e| e.name.strip_suffix('/')).map(str::to_string).collect() }
+}
+/// Who does the work: it says how far it is, and hears of a Stop.
+pub trait Goes { fn door(&self) -> &Arc<Door>; fn says(&self, t: &str); fn step(&self, n: u64) -> std::io::Result<()>; fn total(&self, n: u64); }
+impl Goes for Work { fn door(&self) -> &Arc<Door> { &self.door } fn says(&self, t: &str) { Work::says(self, t) } fn step(&self, n: u64) -> std::io::Result<()> { Work::step(self, n) } fn total(&self, n: u64) { Work::total(self, n) } }
+pub struct In<'a> { pub w: &'a dyn Goes, pub d: Arc<Data>, pub root: PathBuf, pub zip: Box<dyn Source + 'a>, pub list: HashMap<String, There>, /// The names of the list, as they lie in the file.
+    pub names: Vec<String>, pub really: bool, /// It comes from a backup of one's own, and the recovery code has opened it: then engines may come too.
+    pub own: bool, /// The Engine folder and the kind of graphics card that the engines in it were made for.
+    pub made_for: (String, String) }
 /// Is this very content there already?
 fn same(p: &Path, t: &There) -> bool {
     if !std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == t.bytes) { return false; }
@@ -88,6 +108,9 @@ fn same(p: &Path, t: &There) -> bool {
 }
 const DAMAGED: &str = "is damaged in this file";
 impl In<'_> {
+    /// What stands behind the name of something whose own name is taken.
+    fn from(&self) -> &'static str { if self.own { "a backup" } else { "another PC" } }
+    fn dashed(&self) -> &'static str { if self.own { "-from-a-backup" } else { "-from-another-PC" } }
     fn under(&self, dir: &str) -> Vec<String> { self.names.iter().filter(|n| n.starts_with(dir)).cloned().collect() }
     /// Damaged, or not there: Ok(None). Only somebody's Stop is an error.
     fn text(&mut self, name: &str, most: u64) -> Option<Vec<u8>> {
@@ -100,7 +123,7 @@ impl In<'_> {
     fn file(&mut self, name: &str, beside: &Path, to: &Path) -> Res<bool> {
         let Some(t) = self.list.get(name) else { return Ok(false) };
         if let Some(d) = beside.parent() { at(d, std::fs::create_dir_all(d))?; }
-        let ms = self.zip.entries.get(t.at).map_or(0, |e| e.ms);
+        let ms = self.zip.ms(t.at);
         let mut out = Disk(at(beside, std::fs::File::create(beside))?);
         let r = (|| -> Res<bool> {
             let (mut h, mut b, mut n) = (Sha256::new(), vec![0u8; 1 << 18], 0u64);
@@ -176,8 +199,9 @@ impl In<'_> {
             let Some(t) = self.list.get(&name) else { continue };
             // The same recording under any name.
             if crate::data::list(&dir)?.iter().any(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) && same(f, t)) { p.one(Came::Here, 0); continue; }
+            let from = self.from();
             let base = v.get(..v.len().min(20)).unwrap_or_default().trim();
-            let tries = std::iter::once(v.to_string()).chain((1..100).map(|k| if k == 1 { format!("{base} from another PC") } else { format!("{base} from another PC {k}") }));
+            let tries = std::iter::once(v.to_string()).chain((1..100).map(|k| if k == 1 { format!("{base} from {from}") } else { format!("{base} from {from} {k}") }));
             let (mut to, mut came, bytes) = (None, Came::New, t.bytes);
             for n in tries { let f = dir.join(format!("{n}.wav")); if !f.exists() { to = Some(f); break; } came = Came::Beside; }
             if let Some(to) = to.filter(|_| self.really) && !self.file(&name, &nest(&dir).join("voice"), &to)? { p.not(format!("The voice {v} {DAMAGED}.")); continue; }
@@ -254,10 +278,10 @@ impl In<'_> {
         Ok(None)
     }
     fn code(&mut self, p: &mut Part) -> Res<()> {
-        let Some(dir) = self.w.door.settings.code() else { return Ok(()) };
+        let Some(dir) = self.w.door().settings.code() else { return Ok(()) };
         let mut all: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
         for n in self.under("code/") { if let Some((name, _)) = n.strip_prefix("code/").and_then(|r| r.split_once('/')) { all.entry(name.into()).or_default().0.push(n); } }
-        for e in &self.zip.entries { if let Some(r) = e.name.strip_suffix('/').and_then(|n| n.strip_prefix("code/")) { let (name, d) = r.split_once('/').unwrap_or((r, "")); all.entry(name.into()).or_default().1.push(d.into()); } }
+        for e in self.zip.folders() { if let Some(r) = e.strip_prefix("code/") { let (name, d) = r.split_once('/').unwrap_or((r, "")); all.entry(name.into()).or_default().1.push(d.into()); } }
         for (name, (l, empty)) in all {
             if name.starts_with('.') { p.not(format!("Project {name}: invalid name.")); continue; }
             let bytes = l.iter().filter_map(|n| self.list.get(n)).map(|t| t.bytes).sum();
@@ -266,10 +290,10 @@ impl In<'_> {
             // The very same project: nothing in it was changed since.
             let whole = |i: &In, at: &Path| -> Res<bool> { for n in &l { i.w.step(0)?; if !i.list.get(n).is_some_and(|t| files::inside(at, &rel(n)).is_some_and(|f| same(&f, t))) { return Ok(false); } } Ok(true) };
             // One that had to take another name there may be the project itself here.
-            if let Some((n, _)) = name.split_once("-from-another-PC") && dir.join(n).exists() && !n.is_empty() && whole(self, &dir.join(n))? { to = Some((dir.join(n), Came::Here)); }
+            if let Some((n, _)) = name.split_once("-from-another-PC").or_else(|| name.split_once("-from-a-backup")) && dir.join(n).exists() && !n.is_empty() && whole(self, &dir.join(n))? { to = Some((dir.join(n), Came::Here)); }
             for k in 0..100 {
                 if to.is_some() { break; }
-                let new = match k { 0 => name.clone(), 1 => format!("{name}-from-another-PC"), k => format!("{name}-from-another-PC-{k}") };
+                let new = match k { 0 => name.clone(), 1 => format!("{name}{}", self.dashed()), k => format!("{name}{}-{k}", self.dashed()) };
                 let at = dir.join(&new);
                 if !at.exists() { to = Some((at, if k == 0 { Came::New } else { Came::Beside })); break; }
                 if whole(self, &at)? { to = Some((at, Came::Here)); }
@@ -290,8 +314,90 @@ impl In<'_> {
         }
         Ok(())
     }
+    /// Your own skills for Code: a folder each. One that was changed since stays, and the other comes beside it.
+    fn skills(&mut self, p: &mut Part) -> Res<()> {
+        let dir = self.root.join("config").join("skills");
+        let mut all: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for n in self.under("skills/") { if let Some((name, _)) = n.strip_prefix("skills/").and_then(|r| r.split_once('/')) { all.entry(name.into()).or_default().push(n); } }
+        for (name, l) in all {
+            // As the gateway names them (llm-config.ps1, Test-SkillName).
+            if !(1..=60).contains(&name.len()) || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)) || name.starts_with(['_', '-']) || !self.list.contains_key(&format!("skills/{name}/SKILL.md")) { p.not(format!("Skill {name}: invalid name.")); continue; }
+            let bytes = l.iter().filter_map(|n| self.list.get(n)).map(|t| t.bytes).sum();
+            let rel = |n: &str| n.get("skills/".len() + name.len() + 1..).unwrap_or_default().to_string();
+            let whole = |i: &In, at: &Path| l.iter().all(|n| i.list.get(n).is_some_and(|t| files::inside(at, &rel(n)).is_some_and(|f| same(&f, t))));
+            let (mut to, mut came) = (dir.join(&name), Came::New);
+            if to.exists() { if whole(self, &to) { p.one(Came::Here, 0); continue; } to = dir.join(format!("{}{}", name.get(..name.len().min(40)).unwrap_or_default(), self.dashed())); came = Came::Beside; }
+            if to.exists() { if whole(self, &to) { p.one(Came::Here, 0); } else { p.not(format!("Skill {name}: a different version exists on this PC and was kept.")); } continue; }
+            if self.really && !self.folder(&l, &rel, &moving::nest(&dir).join(&name), &to)? { p.not(format!("Skill {name} {DAMAGED}, so it was skipped.")); continue; }
+            p.one(came, bytes);
+        }
+        Ok(())
+    }
+    /// A whole folder, which gets its name once all of it is here.
+    fn folder(&mut self, l: &[String], rel: &dyn Fn(&str) -> String, part: &Path, to: &Path) -> Res<bool> {
+        if part.exists() { at(part, std::fs::remove_dir_all(part))?; }
+        at(part, std::fs::create_dir_all(part))?;
+        let r = (|| -> Res<bool> { for n in l { let Some(f) = files::inside(part, &rel(n)) else { return Ok(false) }; if !self.file(n, &f, &f)? { return Ok(false); } } at(to, rename(part, to)).map(|()| true) })();
+        if !matches!(r, Ok(true)) { let _ = std::fs::remove_dir_all(part); }
+        r
+    }
+    /// Models that lie in a folder of their engine: each file that isn't here yet.
+    fn sets(&mut self, p: &mut Part) -> Res<()> {
+        for (kind, label) in kept::SETS {
+            let (Some(base), l) = (kept::set_folder(&self.root, kind), self.under(&format!("models/{kind}/"))) else { continue };
+            if l.is_empty() { continue; }
+            let (mut bytes, mut other, mut bad) = (0, 0, false);
+            for n in l {
+                let (Some(to), Some(t)) = (files::inside(&base, n.get("models/".len() + kind.len() + 1..).unwrap_or_default()), self.list.get(&n).map(|t| t.bytes)) else { bad = true; continue };
+                if let Ok(m) = std::fs::metadata(&to) { other += usize::from(m.len() != t); continue; }
+                bytes += t;
+                if self.really && !self.file(&n, &moving::half(&to), &to)? { bad = true; }
+            }
+            if bad { p.not(format!("{label}: a file {DAMAGED}.")); continue; }
+            if other > 0 { p.left.push(format!("{label}: {other} files differ on this PC and were kept.")); }
+            p.one(if bytes > 0 { Came::New } else { Came::Here }, bytes);
+        }
+        Ok(())
+    }
+    /// Engines: only from a backup of one's own, only where the feature isn't installed, and only where they can run.
+    fn engines(&mut self, p: &mut Part) -> Res<()> {
+        if !self.own { return Ok(()); }
+        let mark = self.made_for.clone();
+        for e in &kept::ENGINES {
+            // The build for this PC's card. What has only one build takes all its folders.
+            let build = self.w.door().engines.as_ref().map_or("", |x| x.card.vendor.folder());
+            let dirs: Vec<&str> = if e.moves { e.dirs.iter().copied().filter(|d| d.ends_with("-vulkan") != build.is_empty()).collect() } else { e.dirs.to_vec() };
+            let any = e.dirs.iter().any(|d| !self.under(&format!("engines/{d}/")).is_empty());
+            let l: Vec<(String, Vec<String>)> = dirs.iter().map(|d| (d.to_string(), self.under(&format!("engines/{d}/")))).filter(|x| !x.1.is_empty()).collect();
+            if !any { continue; }
+            let name = e.name();
+            if kept::installed(&self.root, e, build) { if e.key != "tools" { p.one(Came::Here, 0); } continue; }
+            if l.is_empty() { p.not(format!("{name}: built for another GPU type. Install it in Features.")); continue; }
+            if !e.moves && (mark.0 != self.root.display().to_string() || mark.1 != kept::gpu(self.w.door())) { if e.key != "tools" { p.not(format!("{name}: built for another PC or folder. Install it in Features.")); } continue; }
+            let bytes = l.iter().flat_map(|x| &x.1).filter_map(|n| self.list.get(n)).map(|t| t.bytes).sum();
+            if self.really {
+                let mut whole = true;
+                for (d, names) in &l {
+                    let to = self.root.join(d);
+                    if e.key == "tools" && to.exists() { continue; }
+                    let part = kept::coming(&to);
+                    if part.exists() { at(&part, std::fs::remove_dir_all(&part))?; }
+                    for n in names { let Some(f) = files::inside(&part, n.get("engines/".len() + d.len() + 1..).unwrap_or_default()) else { whole = false; break }; if !self.file(n, &f, &f)? { whole = false; break; } crate::platform::runnable(&f); }
+                    if !whole { break; }
+                }
+                // All of its folders are here before the first gets its name: half an engine would look installed.
+                if whole { for (d, _) in &l { let to = self.root.join(d); if e.key != "tools" || !to.exists() { kept::place(&kept::coming(&to), &to)?; } } }
+                for (d, _) in &l { let _ = std::fs::remove_dir_all(kept::coming(&self.root.join(d))); }
+                if !whole { p.not(format!("{name} {DAMAGED}. Install it in Features.")); continue; }
+            }
+            if e.key == "tools" { p.bytes += bytes; } else { p.one(Came::New, bytes); }
+        }
+        Ok(())
+    }
     fn models(&mut self, p: &mut Part) -> Res<()> {
+        if self.own { self.sets(p)?; }
         for name in self.under("models/") {
+            if name == "models/image-settings.json" || (self.own && kept::SETS.iter().any(|(k, _)| name.starts_with(&format!("models/{k}/")))) { continue; }
             let Some((kind, rel)) = name.strip_prefix("models/").and_then(|r| r.split_once('/')).map(|(k, r)| (k.to_string(), r.to_string())) else { continue };
             let (Some(to), true) = (place(&self.root, &kind, &rel).filter(|_| matches!(kind.as_str(), "llm" | "image")), ENDS.iter().any(|e| rel.to_ascii_lowercase().ends_with(&format!(".{e}")))) else { p.not(format!("{rel}: not a model file.")); continue };
             let bytes = self.list.get(&name).map_or(0, |t| t.bytes);
@@ -303,7 +409,7 @@ impl In<'_> {
             }
             p.one(Came::New, bytes);
         }
-        if self.really && p.new > 0 { self.w.door.shelf.changed(); self.pictures_setup()?; }
+        if self.really && p.new > 0 { self.w.door().shelf.changed(); self.pictures_setup()?; }
         Ok(())
     }
     /// How Studio uses its picture models: only where nothing is set up yet, and only when every file it names is here.
@@ -334,14 +440,14 @@ fn renamed(v: &mut Value, to: &HashMap<String, String>) {
 }
 
 /* ---------------- the look, and taking it in ---------------- */
-type Parts = Vec<(&'static str, Part)>;
+pub type Parts = Vec<(&'static str, Part)>;
 /// What is worth most and smallest comes first. What was already done when something goes wrong is told too.
-fn all(i: &mut In, skip: &HashSet<String>, parts: &mut Parts) -> Res<()> {
+pub fn all(i: &mut In, skip: &HashSet<String>, parts: &mut Parts) -> Res<()> {
     type One<'a> = (&'static str, &'static str, fn(&mut In<'a>, &mut Part) -> Res<()>);
-    fn each<'a>() -> [One<'a>; 7] { [("settings", "settings", In::settings), ("memory", "memory notes", In::memory), ("chats", "chats", In::chats), ("voices", "voices", In::voices), ("gallery", "gallery", In::gallery), ("code", "projects", In::code), ("models", "models", In::models)] }
+    fn each<'a>() -> [One<'a>; 9] { [("settings", "settings", In::settings), ("memory", "memory notes", In::memory), ("chats", "chats", In::chats), ("voices", "voices", In::voices), ("skills", "skills", In::skills), ("gallery", "gallery", In::gallery), ("code", "projects", In::code), ("models", "models", In::models), ("engines", "engines", In::engines)] }
     for (k, name, f) in each() {
         if skip.contains(k) { continue; }
-        i.w.says(&if i.really { format!("Importing {name}") } else { format!("Reading {name}") });
+        i.w.says(&if i.really { format!("{} {name}", if i.own { "Restoring" } else { "Importing" }) } else { format!("Reading {name}") });
         let mut p = Part::default();
         let r = f(i, &mut p);
         parts.push((k, p));
@@ -349,7 +455,7 @@ fn all(i: &mut In, skip: &HashSet<String>, parts: &mut Parts) -> Res<()> {
     }
     Ok(())
 }
-fn told(parts: &Parts) -> Vec<Value> { KINDS.iter().filter_map(|(k, _)| parts.iter().find(|p| p.0 == *k)).filter(|p| p.1.n > 0).map(|(k, p)| p.json(k)).collect() }
+pub fn told(parts: &Parts) -> Vec<Value> { KINDS.iter().filter_map(|(k, _)| parts.iter().find(|p| p.0 == *k)).filter(|p| p.1.n > 0).map(|(k, p)| p.json(k)).collect() }
 fn prepare<'a>(w: &'a Work, l: &Looked, really: bool) -> Result<(In<'a>, Value), Value> {
     let not = |t: &str, more: String| json!({ "do": "in", "state": "failed", "name": l.name, "error": t, "details": more });
     let fault = |e: Fault| w.failed(&e, "The file could not be read.", "No data was changed.");
@@ -359,14 +465,14 @@ fn prepare<'a>(w: &'a Work, l: &Looked, really: bool) -> Result<(In<'a>, Value),
     let list = list(&mut zip).map_err(|e| not(NOT_OURS, e.0))?;
     let names = zip.entries.iter().filter(|e| list.contains_key(&e.name)).map(|e| e.name.clone()).collect();
     let d = w.door.data.clone().ok_or_else(|| not("The data store is unavailable.", String::new()))?;
-    Ok((In { w, d, root: w.door.settings.root.clone(), zip, list, names, really }, v))
+    Ok((In { w, d, root: w.door.settings.root.clone(), zip: Box::new(zip), list, names, really, own: false, made_for: Default::default() }, v))
 }
 /// Which disk gets how much, and what is missing there.
-fn short_of(i: &In, parts: &Parts) -> Option<String> {
-    let door = &i.w.door;
+pub fn short_of(i: &In, parts: &Parts) -> Option<String> {
+    let door = i.w.door();
     let mut disks: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     for (k, p) in parts {
-        let at = match *k { "gallery" => i.d.places.pictures.clone(), "code" => door.settings.code().unwrap_or_default(), "models" | "voices" => i.root.clone(), _ => i.d.places.data.clone() };
+        let at = match *k { "gallery" => i.d.places.pictures.clone(), "code" => door.settings.code().unwrap_or_default(), "models" | "voices" | "engines" | "skills" => i.root.clone(), _ => i.d.places.data.clone() };
         // A chat lies in the store and in its old file.
         let (disk, free) = room(&at);
         let d = disks.entry(disk).or_insert((0, free));
