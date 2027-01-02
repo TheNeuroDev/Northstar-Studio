@@ -15,6 +15,8 @@ const Picker = (() => {
   // Large, Medium, Small: the biggest, middle and smallest picks that run well, among the model makers' own uploads. When none
   // does, those that run slowly; when none does either, the one that asks the least. Never nothing.
   function three(picks, families) {
+    const fam = new Map((families || []).map(f => [f.id, f])), own = Rank.tagged(picks, p => p.about || (fam.get(p.family) || {}).about);
+    if (own) return own.map(r => ({ size: r.label, p: r.m, about: r.reason }));
     const like = (...states) => { const l = picks.filter(p => p.disk_ok !== false && states.includes(Rank.runs(p))), own = l.filter(p => p.official); return own.length < 3 ? l : own; };
     let ok = like('well'); if (!ok.length) ok = like('slowly', '');
     if (!ok.length && picks.length) return [{ size: 'Closest fit', p: picks.slice().sort((a, b) => (a.disk_ok === false) - (b.disk_ok === false) || (a.need_gb || a.bytes || 0) - (b.need_gb || b.bytes || 0))[0] }];
@@ -33,12 +35,11 @@ const Picker = (() => {
   const come = p => typeof p.left === 'number' ? p.left : p.bytes;
   function tags(p, picture, own) {
     const t = [];
-    if (own && p.open === true) t.push(['Uncensored', '']);
     if (p.new) t.push(['New', 'pk-new']);
     if (p.nc) t.push(['Non-commercial', 'pk-warn']);
     if (p.gated) t.push(['Needs a Hugging Face token', 'pk-warn']);
     if (!p.official) t.push(['Community', '']);
-    if (picture && Suggest.openTag(p)) t.push([Suggest.openTag(p), '']);
+    if ((picture || own) && Suggest.openTag(p)) t.push([Suggest.openTag(p), '']);
     return t.map(([s, c]) => el('span', 'pk-tag ' + c, s));
   }
   function mount(box, opts = {}) {
@@ -75,7 +76,8 @@ const Picker = (() => {
       const b = Suggest.button(p.id, Suggest.verb(state), name, () => install(p, name, lang && lang.value), !!size);
       const bits = [p.license ? 'License: ' + p.license : 'No license listed', p.uploader ? 'by ' + p.uploader : '', p.updated ? 'updated ' + when(p.updated) : ''];
       const link = el('a', 'pk-link', 'Model page'); link.href = p.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      t.append(el('b', null, (size ? size + ' · ' : '') + name), Suggest.label(state, Rank.studioWhy(p, res && res.vram_gb)).box);
+      const head = el('b', null, (size ? size + ' · ' : '') + name), takes = Suggest.icons(p); if (takes) head.append(takes);
+      t.append(head, Suggest.label(state, Rank.studioWhy(p, res && res.vram_gb)).box);
       if (about || p.about) t.append(el('small', 'fit-reason', about || p.about));
       if (come(p) && come(p) < p.bytes) bits.unshift('remaining files installed');
       t.append(Suggest.sizeLine(el('small', 'fit-size'), come(p), bits)); const tg = tags(p, picture, own); if (tg.length) { const w = el('div', 'pk-tags'); w.append(...tg); t.append(w); }

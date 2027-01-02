@@ -10,7 +10,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'rank.js'), 'utf8');
 const ctx = {}; vm.createContext(ctx); vm.runInContext(SRC + '\nthis.Rank = Rank;', ctx);
-const { RUNS, runs, llmWhy, studioWhy, llm, studio, compare, llmQuality, studioSpeed } = ctx.Rank;
+const { RUNS, runs, settle, llmWhy, studioWhy, llm, studio, compare, llmQuality, studioSpeed } = ctx.Rank;
 let fails = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
 const ago = months => new Date(Date.now() - months * 30.44 * 864e5).toISOString().slice(0, 10), GB = 1073741824;
@@ -57,6 +57,16 @@ check(llmWhy(M('a/X-8B', 8, { why: 'Uses 6.1 of the 11.2 GB that are free.' }), 
 check(['fits', 'tight', 'big', 'unknown'].map(fit => runs({ fit })).join() === 'well,slowly,no,', 'Studio with an older server: fits, tight and big are the three labels, unknown is none');
 check(Object.values(RUNS).join('|') === 'Runs well|Runs, but slowly|Not recommended', 'the three labels');
 check(!/\bFast\b|tok\/s/.test(SRC.replace(/\/\/.*$/gm, '')), 'nothing on the page says Fast or tok/s');
+
+// A laptop with 6 GB on its card and 23 GB of memory was given a 26B mixture as the best one, in a 23 GB file that left no memory free and wrote 3 to 5
+// words a second. The same file choice as the engine room's: never one that fills the memory, and it is not called quick.
+const LAP = { vram_gb: 6, ram_gb: 23 }, mix = (name, b, quant, o) => M(name, b, Object.assign({ moe: true, run: 'moe_offload', quant, quality: 70 }, o));
+const on = (sys, ...l) => settle(l, sys).map(m => `${m.quant} ${runs(m)}`).join();
+check(on(LAP, mix('google/gemma-4-26B-A4B-it', 25.8, 'Q8_0'), mix('Qwen/Qwen3.6-35B-A3B', 36, 'Q5_K_M')) === 'Q4_K_M slowly,Q4_K_M slowly', 'older server: a mixture that fills a laptop\'s memory gets a smaller file and Runs, but slowly');
+check(llm(settle([mix('google/gemma-4-26B-A4B-it', 25.8, 'Q8_0'), M('org/Good-4B', 4.7, { quality: 68 })], LAP))[0].m.name === 'org/Good-4B', 'older server: and one that fits the card is the best for that laptop');
+check(on(SYS, mix('org/Mix-35B-A3B', 35, 'Q6_K')) === 'Q4_K_M well' && on({ vram_gb: 12, ram_gb: 64 }, mix('org/Mix-35B-A3B', 35, 'Q8_0')) === 'Q8_0 well', 'older server: with enough memory it still runs well, in the biggest file that leaves room');
+check(on({ vram_gb: 6, ram_gb: 16 }, mix('org/Mix-35B-A3B', 35, 'Q4_K_M'), mix('org/Mix-80B-A3B', 80, 'IQ3_M')) === 'Q4_K_M no,IQ3_M no' && on({}, mix('org/Mix-35B-A3B', 35, 'Q6_K')) === 'Q6_K well' && on(LAP, mix('a/M-35B-A3B', 35, 'Q8_0', { runs: 'well' }), M('a/X-8B', 8)) === 'Q8_0 well,Q4_K_M well', 'older server: too big is said, and nothing changes where nothing is known or the server says it');
+check(llmQuality(settle([mix('org/Mix-35B-A3B', 35, 'Q6_K')], SYS)[0]) === llmQuality(mix('org/Mix-35B-A3B', 35, 'Q6_K')) - 4, 'older server: the smaller file costs what it loses');
 
 // Every penalty counts: two models of the same quality, one with the drawback. The other one comes first, although it is the older and
 // the smaller one, which would lose the tie.

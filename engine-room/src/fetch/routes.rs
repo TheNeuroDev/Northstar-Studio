@@ -37,8 +37,9 @@ pub async fn serve(door: &Arc<Door>, f: Arc<Fetch>, own: bool, req: Request<Body
             if low == HERE && let (Some(id), Some(find)) = (a.get("pick"), &door.finder) {
                 return match crate::models::routes::pick(find, &f, json::text(Some(id)), &Value::Object(a.clone())).await { Ok((id, _)) => say(202, &json!({ "id": id })), Err((c, e)) => files::problem(c, &e) };
             }
-            let (o, set) = match linked(&a) { Ok(o) => o, Err(e) => return files::problem(400, e) };
+            let (mut o, set) = match linked(&a) { Ok(o) => o, Err(e) => return files::problem(400, e) };
             let rel = o.parts.first().map(|p| p.rel.clone()).unwrap_or_default();
+            o.open = door.finder.as_ref().zip(o.parts.first()).and_then(|(f, p)| f.open_of(&p.url));
             match f.add(o, set).await { Ok(id) => say(202, &json!({ "id": id, "task": id, "path": rel })), Err((code, e)) => files::problem(code, &e) }
         }
         _ => files::problem(404, "not found"),
@@ -86,5 +87,5 @@ fn linked(a: &Map<String, Value>) -> Result<Linked, &'static str> {
     let shown = stem.strip_suffix("-00001").unwrap_or(stem);
     let shown = shown.split_once("-00001-of-").map_or(shown, |(s, _)| s);
     let part = Part { url: url.to_string(), kind: kind.into(), rel, ..Part::default() };
-    Ok((Order { name: shown.into(), feature: if kind == "llm" { "chat" } else { "" }.into(), parts: vec![part], then: Value::Object(then) }, set))
+    Ok((Order { name: shown.into(), feature: if kind == "llm" { "chat" } else { "" }.into(), parts: vec![part], then: Value::Object(then), open: None }, set))
 }
