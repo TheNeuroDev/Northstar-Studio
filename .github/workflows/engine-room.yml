@@ -6,7 +6,6 @@ name: Engine room
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]   # ready for review: all tests from then on
     paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', 'scripts/rust-notices.py', 'THIRD-PARTY-NOTICES.md', '.github/workflows/engine-room.yml']
   push:
     branches: [main, 'ci/**']
@@ -31,6 +30,9 @@ jobs:
   # built on it gets "Fast tests (Windows)" alone; the one on top runs everything with these changes in it.
   plan:
     name: Which tests
+    # Only a draft from this repository that does not go to main and has no "all tests" label can get fewer tests. For
+    # everything else this job is left out and the others start at once, without waiting in line for it first.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.base.ref != github.event.repository.default_branch && github.event.pull_request.head.repo.full_name == github.repository && !contains(github.event.pull_request.labels.*.name, 'all tests') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -62,7 +64,7 @@ jobs:
   build:
     name: "${{ needs.plan.outputs.all != 'false' && format('Build and test ({0})', matrix.name) || 'Build and test (left to the draft on top)' }}"
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.all != 'false' }}   # also when "Which tests" failed: then it runs
+    if: ${{ !cancelled() && needs.plan.outputs.all != 'false' }}   # also when "Which tests" failed or was left out: then it runs
     strategy:
       fail-fast: false
       matrix:

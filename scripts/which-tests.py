@@ -14,8 +14,11 @@ So a draft gets only "Fast tests (Windows)" when all of this is true, and all te
     (frame-look and frame-shell). The one on top runs all tests, with this draft's changes in it.
 Whatever can't be found out counts as "all tests". A push to main, a ci/ branch and a run started by hand always get all.
 
-All tests for a lower draft, before it is merged or whenever you want them: start both workflows by hand on its branch
-(Actions > Tests > Run workflow, and the same for Engine room), give it the label "all tests", or mark it ready for review.
+All tests for a lower draft, before a stack is merged only up to it or whenever you want them: start both workflows by
+hand on its branch (Actions > Tests > Run workflow, and the same for Engine room), or give it the label "all tests" and push.
+
+The workflows leave this job out where the event alone says "all tests" (their `if:` repeats the first four lines of the
+rule), so only a stacked draft waits for it.
 """
 import json
 import os
