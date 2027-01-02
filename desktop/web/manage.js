@@ -18,6 +18,7 @@ const ALL = [
   () => import('manage-login'),
   () => import('manage-move'),
   () => import('manage-here'),       // This Northstar, Advanced
+  () => import('manage-logs'),       // for the owner only
   () => import('manage-uninstall'),  // before Advanced, which is always the last
 ];
 

@@ -1,10 +1,10 @@
 //! Is Northstar all right (GET /api/v1/manage/health)? A few looks that take a moment, each a line for the page. Nothing is added up and no
 //! folder is walked while somebody waits, and every disk in use is looked at (review problem 214). Also which engines are here, for the
 //! end of the page (GET /api/v1/manage/health/engines).
-use super::{Ask, Said, no, own, plain, storage};
-use crate::{Door, data::{self, now}, engines::{self, Stage}, log, platform::{self, Program}};
+use super::{Ask, Said, logs, no, own, plain, storage};
+use crate::{Door, data::{self, now}, engines::{self, Stage}, platform::{self, Program}};
 use serde_json::{Value, json};
-use std::{io::{Read, Seek, SeekFrom}, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use std::{io::Read, path::{Path, PathBuf}, sync::Arc, time::Duration};
 
 /// When this program began.
 pub struct Since(i64);
@@ -14,8 +14,6 @@ const GB: u64 = 1_000_000_000;
 /// Below the first a disk is worth a look, below the second things begin to fail.
 const LITTLE: u64 = 30 * GB;
 const FULL: u64 = 5 * GB;
-/// So much of the end of a log is read.
-const TAIL: u64 = 128 * 1024;
 /// A few errors in a day are ordinary: a site that was away, a picture that was stopped.
 const MANY: usize = 20;
 
@@ -57,13 +55,9 @@ fn look(door: &Door, old: bool, mine: bool) -> Vec<Line> {
         let all = std::iter::once(root.clone()).chain(door.data.iter().flat_map(|d| [&d.places.data, &d.places.chats, &d.places.studio, &d.places.pictures]).cloned());
         l.extend(open(all.collect(), platform::others_may_write));
     }
-    let logs = root.join("logs");
-    let day = now() - 86_400_000;
-    let here = platform::local(day);
-    // The front door writes the time of the world, the old gateway that of the clock on the wall.
-    let mut wrong = errors(&tail(&logs.join("gateway.log")), &format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", here.year, here.month, here.day, here.hour, here.minute, here.second));
-    wrong.extend(errors(&tail(&logs.join("front-door.log")), &log::at((day / 1000) as u64)));
-    l.push(if wrong.len() > MANY { line("look", format!("Something went wrong {} times in the last day. If Northstar works as it should, there is nothing to do.", wrong.len()), wrong.iter().rev().take(8).rev().cloned().collect::<Vec<_>>().join("\n")) } else { line("good", "Hardly anything went wrong in the last day.", "") });
+    let wrong = logs::wrong(root, now() - 86_400_000);
+    // What it was is for the owner alone, like the logs themselves.
+    l.push(if wrong.len() > MANY { line("look", format!("Something went wrong {} times in the last day. If Northstar works as it should, there is nothing to do.", wrong.len()), if mine { "Logs, further down, says what it was.".to_string() } else { String::new() }) } else { line("good", "Hardly anything went wrong in the last day.", "") });
     let left = strays(&platform::programs(), root);
     if !left.is_empty() { l.push(line("look", format!("{} of Northstar's helper programs still {} from a job that is over. Restarting the computer ends {}.", left.len(), if left.len() == 1 { "runs" } else { "run" }, if left.len() == 1 { "it" } else { "them" }), left.join("\n"))); }
     l
@@ -88,25 +82,6 @@ fn store(c: &Value) -> Line {
     if !told.is_empty() { return line("look", "Northstar has something to tell you about your saved chats and pictures.", told.join("\n")); }
     if matches!(c.get("recovery").and_then(Value::as_str), Some("none" | "unchecked")) { return line("look", "There is no checked recovery code for your data yet. Without one it can't be opened when Windows forgets its key.", ""); }
     line("good", "Your chats, memory and the gallery's list are safe.", "")
-}
-/// The end of a log. A log that isn't there says nothing.
-fn tail(p: &Path) -> String {
-    let read = || -> std::io::Result<Vec<u8>> {
-        let mut f = std::fs::File::open(p)?;
-        let from = f.metadata()?.len().saturating_sub(TAIL);
-        f.seek(SeekFrom::Start(from))?;
-        let mut b = Vec::new();
-        f.take(TAIL).read_to_end(&mut b)?;
-        Ok(b)
-    };
-    String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
-}
-/// What went wrong since then. A job that somebody stopped, and a caller who may not come in, are not wrong.
-fn errors(log: &str, since: &str) -> Vec<String> {
-    log.lines().filter(|l| l.get(..19).is_some_and(|t| t.starts_with("20") && t >= since.get(..19).unwrap_or(since))).filter(|l| {
-        let low = l.to_lowercase();
-        ["error", "failed", "timed out", "never arrived", "did not", "could not", "broke off"].iter().any(|w| low.contains(w)) && !low.contains("cancel") && !low.contains(" refused ")
-    }).map(str::to_string).collect()
 }
 /// Helpers out of Northstar's own folder whose job is gone. The same program from anywhere else is somebody else's (review problem 226).
 fn strays(all: &[Program], root: &Path) -> Vec<String> {
@@ -174,15 +149,6 @@ mod tests {
         let p = |pid, parent, path: &str| Program { pid, parent, name: path.rsplit('\\').next().unwrap_or_default().into(), path: path.into() };
         let all = [p(1, 0, "C:\\Northstar\\Engine\\tools\\ffmpeg\\bin\\ffmpeg.exe"), p(2, 0, "C:\\Program Files\\obs\\ffmpeg.exe"), p(3, 9, "C:\\Northstar\\Engine\\clip\\.venv\\Scripts\\yt-dlp.exe"), p(4, 5, "c:\\northstar\\engine\\tools\\ffmpeg\\bin\\ffmpeg.exe"), p(5, 0, "C:\\Northstar\\Engine\\clip\\.venv\\Scripts\\python.exe"), p(6, 0, "C:\\Northstar\\Engine2\\ffmpeg.exe"), p(7, 0, "")];
         assert_eq!(strays(&all, Path::new("C:\\Northstar\\Engine")), ["ffmpeg.exe (1)", "yt-dlp.exe (3)"], "not another program's, and not one whose job still runs");
-    }
-    #[test]
-    fn what_went_wrong_in_a_day() {
-        let l = "ed line 2026-12-30 Error\n2026-12-29 08:00:00 error long ago\n2026-12-30 09:00:00 music failed: no\n2026-12-30 09:00:01 clip failed: Cancelled.\n2026-12-30 09:00:02 all is well\n2026-12-30 09:00:03Z refused GET /x: could not tell\n2026-12-30 09:00:04Z a site did not answer\n\u{e9}";
-        assert_eq!(errors(l, "2026-12-30 01:00:00").len(), 2);
-        assert_eq!(errors(l, "2026-12-30 01:00:00Z").len(), 2);
-        let h = home();
-        h.write("a.log", "x".repeat(300_000) + "\n2026-12-30 09:00:00 failed\n");
-        assert!(tail(&h.0.join("a.log")).len() == TAIL as usize && errors(&tail(&h.0.join("a.log")), "2026").len() == 1 && tail(&h.0.join("none")).is_empty());
     }
     #[test]
     fn what_the_store_has_to_say() {
