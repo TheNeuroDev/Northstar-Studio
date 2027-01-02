@@ -32,7 +32,7 @@ const PARTS = {
   },
   async back() {
     for (const [name, dev] of [['wide', WIDE], ['phone', PHONE]]) await part('back, ' + name, dev, async t => {
-      const { p, ok, until, at, old } = t; await go(p, 'manage'); await ready(t); await p.goBack(); await until('Back leads to where you were', async () => await at() === 'chat' && !(await own(p))); await p.goForward(); await until('Forward to Manage again', () => own(p)); ok('its address says so', /#manage$/.test(p.url()), p.url());
+      const { p, ok, until, at, old } = t; await go(p, 'manage'); await ready(t); await p.goBack(); await until('Back leads to where you were', async () => await at() === 'chat' && !(await own(p))); await p.goForward(); await until('Forward to Manage again', () => own(p)); ok('its address says so', /#settings$/.test(p.url()), p.url());
       await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('a reload stays in it', () => own(p)); await ready(t);
       // The place on the page is still the same after a look at another section.
       await p.locator('#mg-storage').evaluate(e => e.scrollIntoView()); await wait(300); const place = () => p.locator('#own-manage').evaluate(e => Math.round(e.scrollTop)), was = await place(); await go(p, 'chat'); await until('Chat', async () => await at() === 'chat'); await go(p, 'manage'); await wait(700); ok('the place is kept', was > 300 && Math.abs(await place() - was) <= 2, [was, await place()]);
@@ -44,8 +44,8 @@ const PARTS = {
     await part('asked for by its address', WIDE, async t => {
       const { p, G, ok, until } = t, mark = () => p.locator('meta[name="newer"]').count(), open = async () => { await p.goto(t.f.url + '/sw.js'); await p.goto(t.f.url + '/#manage'); await t.in(); };
       await until('the page is kept', () => p.evaluate(async () => !!navigator.serviceWorker.controller)); await p.reload(); await t.in(); await until('both of it', () => p.evaluate(async () => { const b = await caches.open('northstar-page'); return await b.match('/') && await b.match('/?inside=1'); }));
-      const at = []; p.on('framenavigated', f => { if (f === p.mainFrame()) at.push(new URL(f.url()).hash); }); G.mark = '<meta name="newer">'; await open(); await until('the new version, and Manage in it', async () => { const b = p.locator('.say button', { hasText: 'Open the new version' }); if (await b.count()) await b.click({ timeout: 2000 }).catch(() => {}); return await mark() && await own(p) && /#manage$/.test(p.url()); });
-      ok('and no other section on the way there', !at.some(h => h && h !== '#manage'), at);
+      const at = []; p.on('framenavigated', f => { if (f === p.mainFrame()) at.push(new URL(f.url()).hash); }); G.mark = '<meta name="newer">'; await open(); await until('the new version, and Manage in it', async () => { const b = p.locator('.say button', { hasText: 'Open the new version' }); if (await b.count()) await b.click({ timeout: 2000 }).catch(() => {}); return await mark() && await own(p) && /#settings$/.test(p.url()); });
+      ok('and no other section on the way there', !at.some(h => h && h !== '#manage' && h !== '#settings'), at);
     }, on());
   },
   // News comes while you are about to press: a download starts, a feature gets a line. What is under your finger stays there.
@@ -78,10 +78,11 @@ const PARTS = {
   },
   // Calm: things fade and nothing flies or grows. Off: they are simply there.
   async motion() {
-    // In the picture after the press: how much of it can be seen, and from which side it comes.
-    const press = (p, k, s) => p.evaluate(([k, s]) => { document.querySelector(`#sections [data-go="${k}"]`).click(); const e = document.querySelector(s), c = e && getComputedStyle(e); return e && [+c.opacity, Math.sign(new DOMMatrix(c.transform).m41), c.visibility]; }, [k, s]), stands = (p, s) => p.evaluate(s => { const c = getComputedStyle(document.querySelector(s)); return c.opacity === '1' && c.transform === 'none'; }, s);
-    for (const [motion, want] of [['full', [0, 1]], ['calm', [0, 0]], ['off', [1, 0]]]) await part('comes in, ' + motion, WIDE, async t => {
-      const { p, ok, until } = t, side = (r, w) => r && Math.round(r[0]) === w[0] && r[1] === w[1] && r[2] === 'visible'; await wait(1300);
+    // In the picture after the press: how much of it can be seen, and from which side it comes: from below or above beside the column of sections,
+    // from the right or left over a phone's row, and never askew.
+    const press = (p, k, s) => p.evaluate(([k, s]) => { document.querySelector(`#sections [data-go="${k}"]`).click(); const e = document.querySelector(s), c = e && getComputedStyle(e); const m = new DOMMatrix(c.transform); return e && [+c.opacity, Math.sign(innerWidth < 641 ? m.m41 : m.m42), Math.sign(innerWidth < 641 ? m.m42 : m.m41), c.visibility]; }, [k, s]), stands = (p, s) => p.evaluate(s => { const c = getComputedStyle(document.querySelector(s)); return c.opacity === '1' && c.transform === 'none'; }, s);
+    for (const [motion, want, dev] of [['full', [0, 1], WIDE], ['full', [0, 1], PHONE], ['calm', [0, 0], WIDE], ['off', [1, 0], WIDE]]) await part(`comes in, ${motion}, ${dev === WIDE ? 'wide' : 'phone'}`, dev, async t => {
+      const { p, ok, until } = t, side = (r, w) => r && Math.round(r[0]) === w[0] && r[1] === w[1] && !r[2] && r[3] === 'visible'; await wait(1300);
       let r = await press(p, 'manage', '#own-manage'); ok('the first time from its side', side(r, want), r); await until('and stands', () => stands(p, '#own-manage')); await ready(t); await wait(400);
       r = await press(p, 'studio', '#old'); ok('Studio comes from the other one', side(r, [want[0], -want[1] || 0]), r); await until('and stands too', () => stands(p, '#old')); r = await press(p, 'manage', '#own-manage'); ok('and Manage again as the first time', side(r, want), r); await until('with all of it', async () => await stands(p, '#own-manage') && await p.locator('.feat').first().isVisible());
       await p.locator('#mg-storage .mg-acts, #mg-storage').first().evaluate(e => { const n = document.querySelector('#mg-storage .mg-body > *'); n.hidden = true; window.hid = n; }); await wait(60); r = await p.evaluate(async () => { hid.hidden = false; await null; await null; return +getComputedStyle(hid).opacity; }); ok('what a part shows again is not suddenly there', motion === 'off' ? r === 1 : r < .3, r);
