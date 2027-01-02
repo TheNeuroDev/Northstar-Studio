@@ -131,6 +131,7 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
 .mrow.wide > .mrow-a:has(> .ib.twice.armed) { padding-right: calc(2.75rem + 4px); min-height: 2.75rem; }
 .mrow.wide > .mrow-a > .ib.twice.armed { position: absolute; right: 0; z-index: 1; width: max-content; } .mrow.wide > .mrow-a > .ib.twice.armed:not(.calms) { background: color-mix(in srgb, var(--bad) 30%, #14131b); }
 .sheet.mg-add { width: min(42rem, calc(100vw - 24px)); }
+.mg .hue::after { content: none; }   /* no ring that only a finger meets: on a phone the dots themselves are big enough (below) */
 .choice-row.wrap { flex-wrap: wrap; } .choice-row.wrap button { flex: 1 0 auto; }
 .choice-row button small { display: block; font-size: .75rem; font-weight: 500; }
 .add-box, .offers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } :is(.offers, .mg-acts) > .btn { min-width: 0; padding-block: 8px; white-space: normal; text-align: center; } .offers:empty { display: none; }
@@ -150,6 +151,7 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
 
 /* Power and cost, Remote connection (manage-power.js, manage-remote.js) */
 .mg .choice-row button { min-height: 2.75rem; text-align: center; }
+  .mg .hues { grid-template-columns: repeat(5, 1fr); } .mg .hue { max-width: 2.75rem; }
 .pw-price { display: grid; grid-template-columns: minmax(0, 1fr) 7rem minmax(0, 14rem); align-items: center; gap: 8px; }
 .pw-price label { font-weight: 600; }
 .pw-spans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }

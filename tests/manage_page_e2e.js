@@ -112,10 +112,11 @@ const PARTS = {
   },
   // Calm: things fade and nothing flies or grows. Off: they are simply there.
   async motion() {
-    // In the picture after the press: how much of it can be seen, and from which side it comes.
-    const press = (p, k, s) => p.evaluate(([k, s]) => { document.querySelector(`#sections [data-go="${k}"]`).click(); const e = document.querySelector(s), c = e && getComputedStyle(e); return e && [+c.opacity, Math.sign(new DOMMatrix(c.transform).m41), c.visibility]; }, [k, s]), stands = (p, s) => p.evaluate(s => { const c = getComputedStyle(document.querySelector(s)); return c.opacity === '1' && c.transform === 'none'; }, s);
-    for (const [motion, want] of [['full', [0, 1]], ['calm', [0, 0]], ['off', [1, 0]]]) await part('comes in, ' + motion, WIDE, async t => {
-      const { p, ok, until } = t, side = (r, w) => r && Math.round(r[0]) === w[0] && r[1] === w[1] && r[2] === 'visible'; await wait(1300);
+    // In the picture after the press: how much of it can be seen, and from which side it comes: from below or above beside the column of sections,
+    // from the right or left over a phone's row, and never askew.
+    const press = (p, k, s) => p.evaluate(([k, s]) => { document.querySelector(`#sections [data-go="${k}"]`).click(); const e = document.querySelector(s), c = e && getComputedStyle(e); const m = new DOMMatrix(c.transform); return e && [+c.opacity, Math.sign(innerWidth < 641 ? m.m41 : m.m42), Math.sign(innerWidth < 641 ? m.m42 : m.m41), c.visibility]; }, [k, s]), stands = (p, s) => p.evaluate(s => { const c = getComputedStyle(document.querySelector(s)); return c.opacity === '1' && c.transform === 'none'; }, s);
+    for (const [motion, want, dev] of [['full', [0, 1], WIDE], ['full', [0, 1], PHONE], ['calm', [0, 0], WIDE], ['off', [1, 0], WIDE]]) await part(`comes in, ${motion}, ${dev === WIDE ? 'wide' : 'phone'}`, dev, async t => {
+      const { p, ok, until } = t, side = (r, w) => r && Math.round(r[0]) === w[0] && r[1] === w[1] && !r[2] && r[3] === 'visible'; await wait(1300);
       let r = await press(p, 'manage', '#own-manage'); ok('the first time from its side', side(r, want), r); await until('and stands', () => stands(p, '#own-manage')); await ready(t); await wait(400);
       r = await press(p, 'studio', '#old'); ok('Studio comes from the other one', side(r, [want[0], -want[1] || 0]), r); await until('and stands too', () => stands(p, '#old')); r = await press(p, 'manage', '#own-manage'); ok('and Settings again as the first time', side(r, want), r); await until('with all of it', async () => await stands(p, '#own-manage') && await p.locator('.feat').first().isVisible());
       await p.locator('#mg-storage .mg-acts, #mg-storage').first().evaluate(e => { const n = document.querySelector('#mg-storage .mg-body > *'); n.hidden = true; window.hid = n; }); await wait(600); r = await p.evaluate(async () => { hid.hidden = false; await null; await null; return +getComputedStyle(hid).opacity; }); ok('what a part shows again is not suddenly there', motion === 'off' ? r === 1 : r < .3, r);
