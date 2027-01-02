@@ -47,6 +47,40 @@ const IC = {
 // side rail and the composer beside the canvas. The CSS uses the same width (base.css "responsive").
 const PHONE = '(max-width: 640px)';
 
+// Is the page open at the computer itself, or on another device over the tailnet?
+const AT_PC = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+
+/* ---------------- mouse and keyboard ---------------- */
+// Where the mouse went down and where it came up. A click counts for the nearest box around both, so marking text in a sheet
+// and letting go outside looks like a click on what is behind it: pressedOn is true only when it began and ended there.
+const press = { path: [] };   // path: all it went down in, also when that was drawn again since
+addEventListener('pointerdown', e => { press.from = press.to = e.target; press.path = e.composedPath(); }, true);
+addEventListener('pointerup', e => { press.to = e.target; }, true);
+addEventListener('keydown', () => { press.from = press.to = null; press.path = []; }, true);
+const pressedOn = (...n) => n.includes(press.from) && n.includes(press.to);
+// Tabs: which one is open. Only that one is a stop for the Tab key; the arrow keys reach the others.
+function pickTab(box, on) { for (const b of $(box).children) { const s = on(b); b.setAttribute('aria-selected', s); b.tabIndex = s ? 0 : -1; } }
+// A button's menu or pick list: shown or hidden. The focus goes back to the button when it was inside.
+function popUp(btn, box, on) { if (!on && box.contains(document.activeElement)) btn.focus(); box.hidden = !on; btn.setAttribute('aria-expanded', on); }
+const listItems = box => $$('[role="tab"], [role="menuitem"], [role="option"]', box).filter(b => !b.disabled && b.offsetParent);
+function enterList(box) { const a = listItems(box), b = a.find(x => x.getAttribute('aria-selected') === 'true') || a[0]; if (b) b.focus(); }
+// Arrows, Home and End move the focus through tabs, menus and pick lists; Enter picks. In a row with small buttons (Rename,
+// Delete) left and right reach those. The down arrow opens a button's list, Esc closes it.
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+  const t = e.target, btn = t.closest('[aria-haspopup="menu"], [aria-haspopup="listbox"]'), box = t.closest('[role="tablist"], [role="menu"], [role="listbox"]');
+  if (e.key === 'Escape') { const b = $('[aria-haspopup="menu"][aria-expanded="true"], [aria-haspopup="listbox"][aria-expanded="true"]'); if (b) { b.click(); b.focus(); } return; }
+  if (btn && e.key === 'ArrowDown') { e.preventDefault(); if (btn.getAttribute('aria-expanded') === 'true') enterList(document.getElementById(btn.getAttribute('aria-controls'))); else btn.click(); return; }
+  const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, Home: 1, End: -1 }[e.key];
+  if (!by || !box || t.matches('input, textarea')) return;
+  const all = listItems(box), side = /Left|Right/.test(e.key), lying = box.matches('[role="tablist"]') && all.length > 1 && all[1].offsetTop === all[0].offsetTop;
+  if (!all.length || (lying && /Up|Down/.test(e.key))) return;   // tabs side by side: up and down scroll the page
+  e.preventDefault();
+  let n = e.key === 'Home' ? -1 : e.key === 'End' ? 0 : all.indexOf(t.closest('button'));
+  do n = (n + by + all.length) % all.length; while (!side && all[n].matches('.icon-btn') && all.some(b => !b.matches('.icon-btn')));
+  all[n].focus();
+});
+
 /* ---------------- models & modes ---------------- */
 // Image profiles, labels, picker and step ranges come from the gateway (/gw/ui.js, built from C:\Northstar\Engine\config\models.json).
 const UI = window.NORTHSTAR_UI || {};
@@ -301,7 +335,8 @@ const Dbg = (() => {
   return { log };
 })();
 const api = {
-  status: () => req('/gw/status'),
+  // A connection that hangs (a changed network) counts as no connection after 8 seconds. Long requests have no limit.
+  status: () => req('/gw/status', { signal: AbortSignal.timeout && AbortSignal.timeout(8000) }),
   use: (engine, profile, force, again) => post('/gw/use', { engine, profile: profile || '', force: !!force, page: PAGE_ID, again: !!again }),
   unload: force => post('/gw/unload', { force: !!force }),
   gallery: () => req('/gw/gallery'),

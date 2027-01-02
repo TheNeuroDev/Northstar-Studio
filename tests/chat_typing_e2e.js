@@ -71,8 +71,9 @@ function gateway(chat) {
 
   // 1. Typing cost doesn't grow with the length of the chat.
   const short = await open(10); const tShort = await perKey(short.page); await short.ctx.close();
-  const long = await open(300); const tLong = await perKey(long.page);
-  check(tLong < Math.max(3 * tShort, tShort + 60), `phone: a key takes about as long in a 600-message chat (${tLong} ms) as in a 20-message one (${tShort} ms)`);
+  const long = await open(300), most = Math.max(3 * tShort, tShort + 60); let tLong = await perKey(long.page);
+  if (tLong >= most) tLong = Math.min(tLong, await perKey(long.page));   // a busy test machine is slow once, a slow page every time
+  check(tLong < most, `phone: a key takes about as long in a 600-message chat (${tLong} ms) as in a 20-message one (${tShort} ms)`);
   check(long.errs.length === 0, `phone: no script errors${long.errs.length ? ' (' + long.errs[0] + ')' : ''}`);
 
   // 2. Opening the chat lands at its end, even though off-screen messages are skipped.

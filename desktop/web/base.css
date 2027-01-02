@@ -10,6 +10,7 @@ body {
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid color-mix(in srgb, var(--rose) 70%, transparent); outline-offset: 2px; border-radius: 8px; }
+:is([role="tab"], [role="menuitem"], [role="option"]):focus-visible { outline-offset: -2px; }   /* their boxes cut off what sticks out */
 img { display: block; max-width: 100%; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
@@ -315,6 +316,8 @@ dialog.lb[open] { display: block; overflow-y: auto; animation: fade .3s var(--ea
 .btn:hover { background: var(--surface-2); }
 .btn:active { transform: scale(.98); }
 .btn svg { width: 16px; height: 16px; }
+/* Every button that can't be pressed right now. One that says it another way (Generate, Send) does so further down or in its own file. */
+:where(button:not(.go, .send)):disabled { opacity: .45; filter: saturate(.3); cursor: not-allowed; }
 .btn.primary { grid-column: 1 / -1; border: 0; background: var(--grad); color: #fff; box-shadow: 0 14px 30px -14px color-mix(in srgb, var(--rose) 80%, transparent); text-shadow: 0 1px 2px rgba(0,0,0,.25); }
 .btn.danger { color: #ffb4b4; }
 .btn.danger.armed { background: rgba(248,113,113,.18); border-color: rgba(248,113,113,.55); color: #fff; }
@@ -374,4 +377,28 @@ dialog.lb[open] { display: block; overflow-y: auto; animation: fade .3s var(--ea
 @media (min-width: 502px) and (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
+
+/* ---------- Windows high contrast ---------- */
+/* There Windows picks the colors and drops ours, so what shows only by a background would be gone. All of it is in this one place;
+   !important because the files after this one know nothing of it. Chosen = Highlight, a main button = a thick frame. */
+@media (forced-colors: active) {
+  .ambient { display: none; }
+  .composer, .canvas, .top, .siderail, .go-wrap, .code-ws { background: Canvas !important; }
+  .go, .send, .play, .btn.primary { background: ButtonFace !important; border: 2px solid ButtonText !important; }
+  :is(button, [role="option"], .art-row, .chat-item):is([aria-pressed="true"], [aria-selected="true"], [aria-current], .cur, .on, .sel):not(.wc-color, .tile, .notify-btn),
+  .occ-row.cur .occ-open { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; border-color: Highlight !important; box-shadow: none !important; }
+  :is(button, [role="option"], .art-row, .chat-item):is([aria-pressed="true"], [aria-selected="true"], [aria-current], .cur, .on, .sel):not(.wc-color, .tile, .notify-btn) *,
+  .occ-row.cur .occ-open * { color: HighlightText !important; }
+  .switch { border: 1px solid ButtonText; }
+  .switch::after { forced-color-adjust: none; background: ButtonText; left: 2px; top: 2px; }
+  .toggle input:checked + .switch { forced-color-adjust: none; background: Highlight !important; border-color: Highlight; }
+  .toggle input:checked + .switch::after { background: HighlightText; }
+  .toggle input:focus-visible + .switch, .prompt-wrap:focus-within { outline: 2px solid Highlight; outline-offset: 2px; }
+  .tile.sel { outline: 4px solid Highlight; outline-offset: -4px; }
+  .wc-color { forced-color-adjust: none; }
+  .wc-color[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: 3px; }
+  .dot, .lb-dot, .vdot, .bar, .sw-bar i { forced-color-adjust: none; }
+  input[type=range] { -webkit-appearance: auto; appearance: auto; accent-color: Highlight; }
+  button:disabled, .toggle input:disabled + .switch { color: GrayText !important; border-color: GrayText !important; opacity: 1 !important; filter: none !important; }
 }

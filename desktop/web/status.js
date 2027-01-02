@@ -118,7 +118,7 @@ async function tickStatus() {
 }
 async function refreshStatus() {
   try {
-    const st = await api.status();
+    const st = await api.status(); if (!st) throw new Error('The answer was cut off.');
     S.st = st; S.reachable = true; S.downN = 0;
     if (st.note && st.note !== S.note) { S.note = st.note; toast(st.note, 'info', 60000, { label: 'OK', fn: () => post('/gw/models/note', {}).catch(() => {}) }); }   // said until its OK, once per page
     if (st.saved !== S.savedCount) { S.savedCount = st.saved; S.galleryIn = loadGallery(); }
@@ -230,17 +230,30 @@ async function gpuClick() {
 }
 $('#gpuBtn').addEventListener('click', gpuClick);
 
+// No connection, in words: at the computer itself Northstar isn't running; anywhere else it is the computer or Tailscale. [title, text]
+const offlineWords = () => AT_PC ? [esc(BRAND.appName) + " isn't <em>running.</em>", 'Start it again with its shortcut on the desktop or in the Start menu. This page reconnects by itself.']
+  : ["Can't reach <em>your computer.</em>", 'Check that your computer is on and that Tailscale is connected on this device. This page keeps trying by itself.'];
+async function tryAgain(b) { b.disabled = true; await tickStatus(); b.disabled = false; }
+// Chat's or Code's model has the graphics card, and something in Studio needs it: what a switch would stop. [title, text, button]
+function chatHasGpu(st, label) {
+  const one = 'Your computer runs one model at a time.', code = st && st.engine === 'code';
+  if (Chat.streaming || (st && st.answering)) return [`${code ? 'Code' : 'Chat'} is still <em>writing an answer.</em>`, `${one} Switching stops that answer so ${label} can load.`, `Stop ${code ? 'Code' : 'Chat'} and switch`];
+  if (st && (st.clip || (st.running || []).length)) return [`${runningWord(st)} is <em>still being made.</em>`, `${one} Switching stops it so ${label} can load, and it is lost.`, 'Stop it and switch'];
+  if (code) return ["Code's model is <em>loaded.</em>", `${one} Switching makes room for ${label}. If Code's agent is at work, that stops it.`, 'Switch'];
+  return ["Chat's model is <em>loaded.</em>", `${one} Switching makes room for ${label}. Your chats are saved, and no answer is being written.`, 'Switch'];
+}
+
 function renderOverlay() {
   const sl = $('#sleep'), p = S.pending, st = S.st;
-  const title = $('#sleepTitle'), text = $('#sleepText'), bar = $('#swBar'), time = $('#swTime'), row = $('#sleepRow');
+  const title = $('#sleepTitle'), text = $('#sleepText'), bar = $('#swBar'), time = $('#swTime');
   const go = $('#wakeBtn'), cancel = $('#sleepCancel');
   let show = false;
-  bar.style.display = 'none'; time.textContent = ''; row.style.display = ''; go.style.display = ''; cancel.style.display = '';
+  bar.style.display = 'none'; time.textContent = ''; go.style.display = ''; cancel.style.display = '';
   if (!S.reachable && S.st) {
     show = true;
-    title.innerHTML = "Can't reach <em>your computer.</em>";
-    text.textContent = 'Check that your computer is on and that Tailscale is connected on this device.';
-    row.style.display = 'none';
+    [title.innerHTML, text.textContent] = offlineWords();
+    $('#wakeLabel').textContent = 'Try again'; go.disabled = false; cancel.style.display = 'none';
+    go.onclick = () => tryAgain(go);
   } else if (st && st.agent_job && ['switching', 'returning'].concat(p ? ['running'] : []).includes(st.agent_job.stage) && (p || S.dismissed !== 'agent')) {
     // The Code agent's Studio job holds the GPU (gw\agentjob.ps1). Anything asked for here waits for it, unless stopped.
     // While it renders, this stays out of the way so Studio shows the job's progress like any other (unless the user
@@ -259,9 +272,7 @@ function renderOverlay() {
     return;
   } else if (p && p.llm) {
     show = true;
-    title.innerHTML = 'The GPU is busy with <em>Chat.</em>';
-    text.textContent = `Your computer runs one model at a time. Switching stops Chat (and Code) so ${p.label} can load.${st && st.clip ? ' The clips being made are lost.' : ''}`;
-    $('#wakeLabel').textContent = 'Stop Chat and switch'; go.disabled = false;
+    [title.innerHTML, text.textContent, $('#wakeLabel').textContent] = chatHasGpu(st, p.label); go.disabled = false;
     go.onclick = () => requestSwitch(true).then(pollStatusSoon);
   } else if (p && p.inst) {
     show = true;

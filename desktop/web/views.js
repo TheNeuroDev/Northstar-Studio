@@ -61,7 +61,7 @@ if (window.visualViewport) {
 function applyView(v) {
   V.view = v; document.body.dataset.view = v;
   $('#viewName').textContent = v === 'studio' ? 'Studio' : v === 'chat' ? 'Chat' : 'Code';
-  for (const b of $$('#views button')) b.setAttribute('aria-selected', b.dataset.view === v);
+  pickTab('#views', b => b.dataset.view === v);
   const hash = v === 'studio' ? '' : v === 'code' ? VoiceControl.hash() : '#' + v;
   if (location.hash !== hash && !(v === 'studio' && location.hash === '#archive')) history.replaceState(null, '', location.pathname + location.search + hash);
   store.set('view', v);
@@ -196,6 +196,8 @@ const isFailFor = (v, sw) => v === 'chat' ? onLlm(sw) : sw.engine === 'code';
 function showOffline(on) {
   const box = $('#boot'); if (on === V.boot) return;
   V.boot = on; box.classList.toggle('on', on); if (!on) return;
+  const [h, t] = offlineWords(); $('#bootTitle').innerHTML = h; $('#bootText').textContent = t;
+  $('#bootRetry').onclick = e => tryAgain(e.target);
   $('#bootBack').textContent = V.view === 'studio' ? 'Close' : 'Back to Studio';
   $('#bootBack').onclick = () => { showOffline(false); if (V.view !== 'studio') applyView('studio'); };
 }

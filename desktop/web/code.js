@@ -62,8 +62,7 @@ const Code = (() => {
   let data = null;
   // The workspace's address: at this PC (http://127.0.0.1:1240) the sign-in gate itself, http://127.0.0.1:4097, so Code
   // needs no Tailscale there; on the tailnet https://<publicHost>:8443 (tailscale serve -> the same gate).
-  const atPc = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  const wsUrl = () => atPc() ? (location.protocol === 'http:' ? `http://${location.hostname}:${(data && data.localPort) || 4097}/` : null)
+  const wsUrl = () => AT_PC ? (location.protocol === 'http:' ? `http://${location.hostname}:${(data && data.localPort) || 4097}/` : null)
     : location.protocol === 'https:' ? `https://${location.hostname}:${(data && data.port) || 8443}/` : null;
   function b64url(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   // OpenCode 2's web app opens a chat at /server/<base64url(server address)>/session/<id>; the chat carries its folder.
@@ -237,7 +236,7 @@ const Code = (() => {
     refreshChats();
   });
   const chatMenu = $('#wsChatMenu'), chatBtn = $('#wsChats');
-  const closeChats = () => { chatMenu.hidden = true; chatBtn.setAttribute('aria-expanded', 'false'); chatEdit = chatDel = null; };
+  const closeChats = () => { popUp(chatBtn, chatMenu, false); chatEdit = chatDel = null; };
   function renderChats() {
     const proj = wsProject(), cur = chatOf(current()), c = chats && chats.find(x => x.id === cur);
     chatBtn.hidden = !proj;
@@ -245,13 +244,13 @@ const Code = (() => {
     chatBtn.title = c ? `Chat: ${chatTitle(c)} (switch, start, rename or delete chats)` : 'Chats in this project';
     if (chatMenu.hidden || !proj) return;
     const head = el('div', 'ws-menu-head'); head.innerHTML = `Chats in <b>${esc(proj)}</b> · they share its files`;
-    const nb = el('button', 'occ-new'); nb.type = 'button'; nb.innerHTML = IC.plus + '<span>New chat</span>'; nb.disabled = chatBusy;
+    const nb = el('button', 'occ-new'); nb.type = 'button'; nb.setAttribute('role', 'menuitem'); nb.innerHTML = IC.plus + '<span>New chat</span>'; nb.disabled = chatBusy;
     nb.onclick = newChat;
     const list = el('div', 'occ-list');
     // A background refresh (every 20 s, or when OpenCode moves) rebuilds the menu: keep what is being typed in a rename box.
     const was = chatMenu.querySelector('.occ-row form input[data-id]');
     const kept = was ? { id: was.dataset.id, v: was.value, a: was.selectionStart, b: was.selectionEnd, f: document.activeElement === was } : null;
-    let refocus = null;
+    let refocus = null; const at = chatMenu.contains(document.activeElement) ? listItems(chatMenu).indexOf(document.activeElement) : null;   // the keyboard's place in it
     if (!chats) list.innerHTML = '<div class="occ-empty">Loading…</div>';
     else if (!chats.length) list.innerHTML = '<div class="occ-empty">No chats yet. New chat starts one.</div>';
     for (const x of chats || []) {
@@ -261,16 +260,16 @@ const Code = (() => {
         const f = r.querySelector('form'), inp = f.querySelector('input');
         inp.dataset.id = x.id; inp.placeholder = 'Name this chat';
         if (kept && kept.id === x.id) { inp.value = kept.v; if (kept.f) refocus = () => { inp.focus(); inp.setSelectionRange(kept.a, kept.b); }; }
-        else { inp.value = t === 'New chat' ? '' : t; setTimeout(() => { inp.focus(); inp.select(); }, 20); }
+        else { inp.value = t === 'New chat' ? '' : t; refocus = () => { inp.focus(); inp.select(); }; }
         inp.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); chatEdit = null; renderChats(); } };
         f.onsubmit = e => { e.preventDefault(); renameChat(x.id, inp.value); };
       } else if (chatDel === x.id) {
         r.innerHTML = `<div class="occ-confirm" role="alert"><span>Delete “${esc(t)}” for good? The project's files stay.</span><button class="btn danger solid" type="button" data-y>Delete chat</button><button class="btn" type="button" data-n>Cancel</button></div>`;
         r.querySelector('[data-y]').onclick = () => deleteChat(x.id);
         r.querySelector('[data-n]').onclick = () => { chatDel = null; renderChats(); };
-        setTimeout(() => r.querySelector('[data-n]').focus(), 20);
+        refocus = () => r.querySelector('[data-n]').focus();
       } else {
-        r.innerHTML = `<button class="occ-open" type="button" role="menuitem"><b></b><small>${esc(x.id === cur ? 'open now · ' : '')}${esc(ago(x.updated || x.created))}</small></button><button class="icon-btn ren" type="button">${IC.edit}</button><button class="icon-btn del" type="button">${IC.trash}</button>`;
+        r.innerHTML = `<button class="occ-open" type="button" role="menuitem"><b></b><small>${esc(x.id === cur ? 'open now · ' : '')}${esc(ago(x.updated || x.created))}</small></button><button class="icon-btn ren" type="button" role="menuitem">${IC.edit}</button><button class="icon-btn del" type="button" role="menuitem">${IC.trash}</button>`;
         r.querySelector('b').textContent = t;
         const ren = r.querySelector('.ren'), del = r.querySelector('.del');
         ren.title = 'Rename'; ren.setAttribute('aria-label', 'Rename ' + t); del.title = 'Delete'; del.setAttribute('aria-label', 'Delete ' + t);
@@ -281,7 +280,7 @@ const Code = (() => {
       list.append(r);
     }
     chatMenu.replaceChildren(head, nb, list);
-    if (refocus) refocus();
+    if (refocus) refocus(); else if (at !== null) (listItems(chatMenu)[at] || nb).focus();
   }
   async function newChat() {
     const proj = wsProject(); if (!proj || chatBusy) return;
@@ -317,12 +316,11 @@ const Code = (() => {
   chatBtn.onclick = e => {
     e.stopPropagation();
     if (!chatMenu.hidden) { closeChats(); return; }
-    closeMenu(); chatMenu.hidden = false; chatBtn.setAttribute('aria-expanded', 'true'); renderChats(); refreshChats();
+    closeMenu(); popUp(chatBtn, chatMenu, true); renderChats(); refreshChats(); if (!e.detail) enterList(chatMenu);   // no detail: with the keyboard
   };
   chatMenu.addEventListener('click', e => e.stopPropagation());   // rows re-render under the click; keep the menu open
-  document.addEventListener('click', () => { if (!chatMenu.hidden) closeChats(); });
+  document.addEventListener('click', () => { if (!chatMenu.hidden && !press.path.includes(chatMenu)) closeChats(); });
   addEventListener('blur', () => { if (!chatMenu.hidden && !chatEdit && !chatDel) closeChats(); });   // a click into OpenCode's frame
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !chatMenu.hidden && !chatEdit && !chatDel) closeChats(); });
   // Titles change once the agent names a new chat; keep the bar's label fresh while the workspace is in view.
   setInterval(() => { if (state === 'workspace' && V.view === 'code' && !document.hidden && wsProject()) refreshChats(); }, 20000);
   // The gate in front of OpenCode answers these itself, never with a browser password prompt.
@@ -556,7 +554,7 @@ const Code = (() => {
     });
   }
   const menu = $('#wsUpMenu'), upBtn = $('#wsUpload');
-  const closeMenu = () => { menu.hidden = true; upBtn.setAttribute('aria-expanded', 'false'); };
+  const closeMenu = () => popUp(upBtn, menu, false);
   upBtn.onclick = e => {
     e.stopPropagation();
     if (!menu.hidden) { closeMenu(); return; }
@@ -564,7 +562,7 @@ const Code = (() => {
     const proj = wsProject();
     $('#wsUpInto').textContent = proj ? 'Into ' + proj : 'Open a project first';
     for (const b of menu.querySelectorAll('button')) b.disabled = !proj;
-    menu.hidden = false; upBtn.setAttribute('aria-expanded', 'true');
+    popUp(upBtn, menu, true); if (!e.detail) enterList(menu);
   };
   for (const b of menu.querySelectorAll('[data-pick]')) b.onclick = () => { closeMenu(); pick('ws', b.dataset.pick); };
   document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.ws-menu-wrap')) closeMenu(); });
@@ -623,7 +621,7 @@ const Code = (() => {
   let tab = 'ws', art = null, artTimer = null, seen = {}, shut = new Set(), prevPath = null;
   function setTab(t) {
     tab = t; $('#codeWs').dataset.tab = t;
-    for (const b of $$('#wsTabs button')) b.setAttribute('aria-selected', b.dataset.tab === t);
+    pickTab('#wsTabs', b => b.dataset.tab === t);
     $('#wsArt').hidden = t !== 'art'; $('#wsPrev').hidden = t !== 'prev'; $('#wsSet').hidden = t !== 'set';
     clearInterval(artTimer); artTimer = null;
     if (t === 'art' || t === 'prev') { loadArt(); artTimer = setInterval(() => { if (!document.hidden && V.view === 'code' && state === 'workspace') loadArt(true); }, 4000); }

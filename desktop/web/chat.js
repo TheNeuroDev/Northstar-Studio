@@ -428,7 +428,7 @@ const Chat = (() => {
   $('#thinkBtn').onclick = () => { pref.think = !pref.think; store.set('chatPrefs', pref); $('#thinkBtn').setAttribute('aria-pressed', pref.think); };
   /* ----- model switcher: every downloaded model, switchable mid-chat (the model reloads while you wait) ----- */
   const modelBtn = $('#modelBtn'), modelPop = $('#modelPop');
-  const modelOpen = on => { modelPop.hidden = !on; modelBtn.setAttribute('aria-expanded', on); };
+  const modelOpen = on => popUp(modelBtn, modelPop, on);
   modelBtn.onclick = async e => {
     e.stopPropagation();
     const open = modelPop.hidden; modelOpen(open);
@@ -444,6 +444,7 @@ const Chat = (() => {
       b.disabled = !m.complete; b.onclick = () => pickModel(m, d);
       list.append(b);
     }
+    if (!e.detail) enterList(list);   // opened with the keyboard
   };
   async function pickModel(m, d) {
     modelOpen(false);
@@ -462,7 +463,6 @@ const Chat = (() => {
     await refreshStatus(); pollStatusSoon();
   }
   document.addEventListener('pointerdown', e => { if (!modelPop.hidden && !e.target.closest('#modelPick')) modelOpen(false); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modelPop.hidden) modelOpen(false); });
   $('#attachBtn').onclick = () => $('#chatFile').click();
   $('#chatFile').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
   $('#newChat').onclick = () => { startNew(); closeRail(); };

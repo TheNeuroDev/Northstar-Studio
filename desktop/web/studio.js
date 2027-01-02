@@ -150,7 +150,7 @@ function heroEyebrow() {
 }
 function setMode(mode, user) {
   cfg.mode = mode; save();
-  for (const b of $('#modes').children) b.setAttribute('aria-selected', b.dataset.mode === mode);
+  pickTab('#modes', b => b.dataset.mode === mode);
   for (const p of $$('.panel')) p.classList.toggle('on', p.dataset.panel === mode);
   const [h, t] = HERO[mode];
   $('#heroTitle').innerHTML = h; $('#heroText').textContent = t;
@@ -320,7 +320,7 @@ function openPicker(which) {
   $('#picker').showModal();
 }
 for (const d of $$('dialog.sheet')) {
-  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  d.addEventListener('click', e => { if ((e.target === d && pressedOn(d)) || e.target.closest('[data-close]')) d.close(); });
 }
 
 /* ---------------- voices ---------------- */
