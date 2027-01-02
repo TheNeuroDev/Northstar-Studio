@@ -119,13 +119,15 @@ const PARTS = [
     r = (await get('/gw/code/models')).json; has(r, { models: 'array', current: 'string', chat: 'string' }, '/gw/code/models');
   }),
   part('Setup and settings', async () => {
-    let r = (await get('/gw/setup')).json; has(r, { first: 'boolean', gpu: 'string', vram_gb: 'number', ram_gb: 'number', free: 'number', checks: 'array', appName: 'string', startView: 'string', ctx: 'number', cpu_moe: 'number' }, '/gw/setup');
+    let r = (await get('/gw/setup')).json; has(r, { first: 'boolean', gpu: 'string', vram_gb: 'number', ram_gb: 'number', free: 'number', checks: 'array', appName: 'string', startView: 'string', ctx: 'number', cpu_moe: 'number', shortcuts: 'object', sac: 'boolean' }, '/gw/setup');
     ok(r.first === true && r.ram_gb > 0 && r.free > 0, 'a first start, and it knows this computer\'s memory and free disk', { first: r.first, ram: r.ram_gb, free: r.free });
     ok(['llm', 'image', 'voice', 'music', 'clip', 'cad', 'code'].every(k => r.checks.some(c => c.key === k && typeof c.ok === 'boolean' && c.label && c.get > 0)), 'every feature is listed with what it downloads');
     ok((await post('/gw/setup', { startView: 'chat', accent: '#3b9dff', ctx: 16384 })).code === 200, 'settings are saved'); r = (await get('/gw/setup')).json; ok(r.startView === 'chat' && r.accent === '#3b9dff' && r.ctx === 16384, 'and read back at once', r);
     for (const bad of [{ accent: 'red;}' }, { startView: 'x' }, { ctx: 5 }, { appName: '<b>' }]) ok((await post('/gw/setup', bad)).code === 400, `refused: ${JSON.stringify(bad)}`);
     ok((await post('/gw/setup/remove', { key: 'llm' })).code === 400 && (await post('/gw/setup/remove', { key: '../x' })).code === 400, 'the needed engine can\'t be removed');
     await post('/gw/setup', { startView: 'studio', accent: '' });
+    r = (await get('/gw/shortcuts')).json; asTested(r, mock.shortcuts(), '/gw/shortcuts'); ok(r.here && !r.asked && !r.desktop && !r.start, 'no icon was put anywhere unasked', r);
+    r = (await post('/gw/shortcuts', { desktop: true, start: true })).json; ok(r.desktop && r.start && r.asked, 'asked for, both icons are there', r); r = (await post('/gw/shortcuts', { desktop: false, start: false })).json; ok(!r.desktop && !r.start && (await post('/gw/shortcuts', { desktop: 1 })).code === 400, 'and gone again', r);
     r = (await get('/gw/energy')).json; has(r, { rate: 'object', power: 'object', today: 'object', month: 'object', all: 'object' }, '/gw/energy');
     r = (await post('/gw/energy/rate', { price_c: 17.5, count: 'all' })).json; ok(r.rate.price_c === 17.5 && r.rate.count === 'all' && (await post('/gw/energy/rate', { price_c: 'x' })).code === 400 && (await post('/gw/energy/rate', {})).code === 400, 'the electricity price is saved, a wrong one refused');
     r = (await get('/gw/energy/details?range=week')).json; has(r, { range: 'string', studio: 'array', chats: 'array', other: 'array' }, '/gw/energy/details'); asTested(r, mock.energyDetails(), 'it'); asTested((await get('/gw/energy')).json, mock.energy(), '/gw/energy');

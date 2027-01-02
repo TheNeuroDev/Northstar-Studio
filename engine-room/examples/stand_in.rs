@@ -35,7 +35,7 @@ fn main() {
         println!("----- common params -----\n-c,    --ctx-size N   size of the context\n{}", me.set("knows").as_str().unwrap_or("-ub,   --ubatch-size N   physical batch\n--moe-cache-mib N   GPU cache size in MiB"));
         return;
     }
-    let (what, port, key) = if a.iter().any(|x| x == "-m") { ("llm", after("--port"), env("LLAMA_API_KEY")) } else if a.iter().any(|x| x == "--listen-port") { ("image", after("--listen-port"), String::new()) } else if a.iter().any(|x| x == "acestep-api") { ("music", after("--port"), env("ACESTEP_API_KEY")) } else if a.iter().any(|x| x.contains("speech_server")) { ("speech", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) } else { ("voice", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) };
+    let (what, port, key) = if a.iter().any(|x| x == "-m") { ("llm", after("--port"), env("LLAMA_API_KEY")) } else if a.iter().any(|x| x == "--listen-port") { ("image", after("--listen-port"), String::new()) } else if a.iter().any(|x| x.contains("acestep.api_server")) { ("music", after("--port"), env("ACESTEP_API_KEY")) } else if a.iter().any(|x| x.contains("speech_server")) { ("speech", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) } else { ("voice", Some(env("NORTHSTAR_ENGINE_PORT")), env("NORTHSTAR_ENGINE_KEY")) };
     let me = Arc::new(Me { what, key, home, born: Instant::now(), jobs: Mutex::default(), loaded: Mutex::default(), talks: Mutex::default(), busy: Mutex::default() });
     me.note(&format!("starts {}", json!({ "args": a[1..], "cuda": env("CUDA_VISIBLE_DEVICES"), "vulkan": env("GGML_VK_VISIBLE_DEVICES"), "offline": env("HF_HUB_OFFLINE"), "door": env("NORTHSTAR_DOOR_KEY") })));
     if me.set("child") == true { std::process::Command::new(std::env::current_exe().unwrap()).arg("--sleep").spawn().unwrap(); }
@@ -128,7 +128,7 @@ fn answer(me: &Me, post: bool, path: &str, ask: &Value) -> (u16, Value) {
             let part = (j.begun.unwrap().elapsed().as_millis() as f64 / j.ms.max(1) as f64).min(1.0);
             if j.state == "generating" && part >= 1.0 { j.state = if fail.is_some() { "failed" } else { "completed" }; }
             let steps = j.ask["sample_params"]["sample_steps"].as_u64().unwrap_or(4);
-            let mut v = json!({ "id": p, "kind": j.kind, "status": j.state, "created": 1, "started": 1000, "completed": 1000 + j.ms, "progress": { "step": (part * steps as f64) as u64, "steps": steps }, "error": fail });
+            let mut v = json!({ "id": p, "kind": j.kind, "status": j.state, "created": 1, "started": 1000, "completed": 1000 + j.ms, "progress": { "stage": "sampling", "completed": (part * steps as f64) as u64, "total": steps }, "error": fail });
             if j.state == "generating" { v["preview"] = json!({ "b64_json": b64(&png(1)) }); }
             if j.state == "completed" {
                 let seed = j.ask["seed"].as_u64().unwrap_or(7);
