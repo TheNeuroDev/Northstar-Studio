@@ -8,14 +8,15 @@ Get-MpComputerStatus | Format-List AMRunningMode, RealTimeProtectionEnabled, Ant
 $e1 = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD'; $e2 = '-ANTIVIRUS-TEST-FILE!$H+H*'
 $t = "$env:LOCALAPPDATA\eicar-try.txt"; try { [IO.File]::WriteAllText($t, $e1 + $e2); Start-Sleep 2; $null = [IO.File]::ReadAllText($t); 'RESULT the antivirus is NOT on here' } catch { "RESULT the antivirus is on: $($_.Exception.GetBaseException().Message) ($('{0:X8}' -f $_.Exception.GetBaseException().HResult))" }
 $setup = "$env:LOCALAPPDATA\Northstar"
+[IO.File]::WriteAllBytes("$env:RUNNER_TEMP\pattern.bin", [byte[]]@([Text.Encoding]::ASCII.GetBytes($e1 + $e2) | ForEach-Object { $_ -bxor 90 }))   # scrambled, so that only the unpacked file is one
 # What the pasted line does, with one file of the download turned into that pattern as it arrives.
 function Line($sha, $file) {
     $g = (Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/$sha/get.ps1").Content
-    $pre = "`$e1 = '$e1'; `$e2 = '$e2'; function Tamper(`$z) { Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem; `$a = [IO.Compression.ZipFile]::Open(`$z, 'Update'); `$e = `$a.Entries | Where-Object FullName -like '*/$file'; if (`$e) { `$n = `$e.FullName; `$e.Delete(); `$s = `$a.CreateEntry(`$n).Open(); `$b = [Text.Encoding]::ASCII.GetBytes(`$e1 + `$e2); `$s.Write(`$b, 0, `$b.Length); `$s.Dispose() } else { 'not in the download: $file' }; `$a.Dispose() }`n"
+    $pre = "function Tamper(`$z) { Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem; `$a = [IO.Compression.ZipFile]::Open(`$z, 'Update'); `$e = `$a.Entries | Where-Object FullName -like '*/$file'; if (`$e) { `$n = `$e.FullName; `$e.Delete(); `$s = `$a.CreateEntry(`$n).Open(); `$b = [byte[]]@([IO.File]::ReadAllBytes('$env:RUNNER_TEMP\pattern.bin') | ForEach-Object { `$_ -bxor 90 }); `$s.Write(`$b, 0, `$b.Length); `$s.Dispose() } else { 'not in the download: $file' }; `$a.Dispose() }`n"
     if ($file) { $g = $pre + $g.Replace('Add-Type -AssemblyName System.IO.Compression.FileSystem', 'Tamper "$new\northstar.zip"; Add-Type -AssemblyName System.IO.Compression.FileSystem') }
     $g = $g.Replace("Get-Northstar `$Version `$Options", "Get-Northstar '$sha' @('-Plan')"); [IO.File]::WriteAllText("$env:RUNNER_TEMP\l.ps1", $g)
     "== $($sha.Substring(0, 7)), blocked: $file"
-    $o = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:RUNNER_TEMP\l.ps1" 2>&1 | ForEach-Object { "$_" }); $o | Where-Object { $_ -match 'Northstar|Nothing|not in|All \d' } | Select-Object -First 7 | ForEach-Object { "RESULT   $_" }
+    $o = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:RUNNER_TEMP\l.ps1" 2>&1 | ForEach-Object { "$_" }); $o | Where-Object { $_.Trim() } | Select-Object -First 9 | ForEach-Object { "RESULT   $_" }
     "RESULT   left behind: $(@(Get-ChildItem $setup -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')"
 }
 Line $old 'tests/get_line_test.ps1'
