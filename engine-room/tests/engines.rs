@@ -423,7 +423,7 @@ async fn an_engine_that_is_still_being_installed_is_waited_for() {
         assert!(c == 503 && a["error"].as_str().unwrap().ends_with("isn't added yet. Add it in Manage > Add or remove features."), "{engine} {k}: {c} {a}");
         part(k, "off");
     }
-    assert_eq!((m.get("/gw/status").await.1["wish"].clone(), m.did("start")), (Value::Null, 0), "nothing was loaded and nothing is waited for here: the page asks again");
+    assert_eq!((m.get("/gw/status").await.1["wish"].clone(), m.did("start")), (Value::Null, 0), "nothing was loaded and nothing is waited for here: the page asks again. {:?}", m.r.log());
     // What the page asks to be made waits in the line. The Code agent waits for its answer, so it hears at once.
     part("voice", "running");
     let (c, a) = m.post("/gw/voice/tts", json!({ "text": "hello" })).await;

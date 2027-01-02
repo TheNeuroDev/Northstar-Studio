@@ -34,6 +34,17 @@ async fn every_engine_starts_with_its_own_port_and_key_and_ends_whole() {
     #[cfg(target_os = "linux")]
     for d in std::fs::read_dir("/proc").unwrap().flatten() { let c = std::fs::read(d.path().join("cmdline")).unwrap_or_default(); let c = String::from_utf8_lossy(&c); assert!(!c.contains(r.0.to_str().unwrap()), "left behind: {c}"); }
 }
+/// Windows gives process numbers again, so a folder that an earlier run could not remove may have the very name a test would take.
+#[test]
+fn a_test_never_takes_over_the_folder_of_another() {
+    let left: Vec<_> = (0..300).map(|n| std::env::temp_dir().join(format!("ns-room-{}-{n}", std::process::id()))).filter(|d| std::fs::create_dir(d).is_ok()).collect();
+    for d in &left { let home = d.join("Engine/llama.cpp"); std::fs::create_dir_all(&home).unwrap(); std::fs::write(home.join("stand-in.log"), "llama-server 1 starts\nllama-server 2 starts\n").unwrap(); }
+    let r = root();
+    let (log, old) = (r.log(), left.contains(&r.0.parent().unwrap().to_path_buf()));
+    drop(r);
+    for d in left { let _ = std::fs::remove_dir_all(d); }
+    assert!(log.is_empty() && !old, "{log:?}");
+}
 /// An engine takes a moment to listen: until then its port looks free to whoever asks next.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_that_start_at_once_never_get_the_same_port() {

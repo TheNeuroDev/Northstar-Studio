@@ -15,7 +15,9 @@ fn stand_in() -> PathBuf {
 }
 pub fn root() -> Root {
     static N: AtomicUsize = AtomicUsize::new(0);
-    let r = std::env::temp_dir().join(format!("ns-room-{}-{}", std::process::id(), N.fetch_add(1, SeqCst))).join("Engine");
+    // Only a folder that wasn't there: one that an earlier run couldn't remove still has that run's log, and process numbers come back.
+    let name = || std::env::temp_dir().join(format!("ns-room-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
+    let r = std::iter::repeat_with(name).take(10_000).find(|d| std::fs::create_dir(d).is_ok()).expect("a folder for the test").join("Engine");
     let x = std::env::consts::EXE_SUFFIX;
     for f in [format!("llama.cpp/llama-server{x}"), format!("sd/sd-server{x}"), format!("audio/voice/.venv/{}", PYTHON), format!("audio/speech/.venv/{}", PYTHON), format!("audio/ace-step/.venv/{}", PYTHON)] { let p = r.join(f); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); if std::fs::hard_link(stand_in(), &p).is_err() { std::fs::copy(stand_in(), &p).unwrap(); } }
     for d in ["config", "web"] { std::fs::create_dir_all(r.join(d)).unwrap(); }
