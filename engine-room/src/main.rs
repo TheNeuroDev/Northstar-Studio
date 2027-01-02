@@ -121,6 +121,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
             return files::problem(e.code, &e.say);
         }
     };
+    if let Caller::Tailnet { .. } = who { manage::remote::came(door, req.headers()); }
     let owner = who.owns(&rules);
     if !owner && access::owners_only(method.as_str(), &path) { finish(req.into_body()).await; return files::problem(403, "Only the owner of this PC can change models, downloads and features."); }
     if !who.here() && path.eq_ignore_ascii_case("/gw/models/engine-delete") { finish(req.into_body()).await; return files::problem(403, "Engine files can only be deleted on the PC itself."); }
@@ -412,6 +413,7 @@ async fn run(a: Args) -> Result<(), String> {
     let fetching = door.fetch.clone().zip(ends).map(|(f, ends)| { tokio::spawn(arrived(door.clone(), ends)); tokio::spawn(f.run(end.clone())) });
     settings::refresh_owner(&door.settings).await; // before the first request
     tokio::spawn(told::tell(door.clone()));
+    manage::remote::start(&door, port);
     log::line(&format!("front door {VERSION} ({COMMIT}) on {port}, gateway on {behind}"));
     let app = Router::new().fallback(enter).with_state(door.clone());
     // Until the gateway answers, a page that is opened waits for it instead of showing an error.

@@ -5,8 +5,9 @@
 <script>/* How much moves on this device (frame-look.js), known before the first picture. */ try { document.documentElement.dataset.motion = (JSON.parse(localStorage.getItem('northstar.look')) || {}).motion || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'calm' : 'full'); } catch {}</script>
 <style>#splashBack { display: none; margin-left: 8px; background: rgba(255,255,255,.1); color: #d6d2de; } .failed #splashBack { display: inline-block; }</style>
 <script type="importmap">{ "imports": { "kit": "/frame-kit.js", "live": "/frame-live.js", "say": "/frame-say.js", "activity": "/frame-activity.js", "look": "/frame-look.js", "sky": "/frame-sky.js",
-  "manage": "/manage.js", "manage-kit": "/manage-kit.js", "manage-features": "/manage-features.js", "manage-models": "/manage-models.js", "manage-storage": "/manage-storage.js", "manage-updates": "/manage-updates.js", "manage-here": "/manage-here.js",
-  "manage-down": "/manage-down.js", "manage-group": "/manage-group.js", "manage-add": "/manage-add.js", "manage-find": "/manage-find.js", "rank": "/rank.js", "fit": "/fit.js", "picker": "/picker.js" } }</script>
+  "manage": "/manage.js", "manage-kit": "/manage-kit.js", "manage-features": "/manage-features.js", "manage-models": "/manage-models.js", "manage-storage": "/manage-storage.js", "manage-updates": "/manage-updates.js",
+  "manage-here": "/manage-here.js", "manage-down": "/manage-down.js", "manage-group": "/manage-group.js", "manage-add": "/manage-add.js", "manage-find": "/manage-find.js", "manage-power": "/manage-power.js",
+  "manage-remote": "/manage-remote.js", "rank": "/rank.js", "fit": "/fit.js", "picker": "/picker.js" } }</script>
 </head>
 <body>
 <!-- The space and the way in, as in index.html: here they are for both pages (space.js). data-files: this page's own files and those of the page inside. -->

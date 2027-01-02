@@ -1,6 +1,6 @@
 // Northstar's frame: Status (what is loaded, free the graphics card, today's cost) and Activity (what is being made, what waits,
 // downloads, what went wrong), each a button in the top bar on every page. Map: AGENTS.md "Code map".
-import { $, el, icon, button, get, sheet, come, leave, word, motion, IN } from 'kit';
+import { $, el, icon, button, get, sheet, cash, come, leave, word, motion, IN } from 'kit';
 import { live } from 'live';
 import { say, question } from 'say';
 import { moves } from 'look';
@@ -32,7 +32,6 @@ export function stand(st, up, downs = []) {
 // Clips and 3D models can't go back into the line: whoever takes the graphics card from them ends them for good. What would be lost, in words.
 const GONE = { update: 'the update of a component', clip: 'the current clips', mesh: 'the current 3D model', cad: 'the current 3D model' };
 const lost = () => { const st = live.status || {}, h = st.queue && (st.holds || [])[0]; return h ? GONE[h] || 'the work of another program' : ''; };
-const money = c => c >= 100 ? '$' + (c / 100).toFixed(2) : (c >= 10 ? c.toFixed(1) : c.toFixed(2)) + '¢';
 const GB = b => (b / 2 ** 30).toFixed(b >= 10 * 2 ** 30 ? 0 : 1);
 const status = sheet('status', 'Status', 'side');
 function drawStatus() {
@@ -47,7 +46,7 @@ function drawStatus() {
     if (st.switching && st.switching.stage === 'error') list.push(row(el('p', 'note', st.switching.error || ''), 'why'));
     if (st.memory && st.memory.total) { const f = fact('Graphics memory', `${GB(st.memory.used)} of ${GB(st.memory.total)} GB`), m = el('div', 'meter'), i = el('i'); i.style.width = Math.min(100, st.memory.used / st.memory.total * 100) + '%'; m.append(i); f.append(m); list.push(f); }
     if (st.engine !== 'off' || st.llm) list.push(row(button('btn wide', 'Free the graphics card', free, '<path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/>'), 'free'));
-    if (st.cost) { const c = row(button('row', 'Today\'s cost', () => { status.close(); to.act('cost'); }), 'cost'); c.append(el('b', null, money((st.cost.count === 'all' ? st.cost.all_c : st.cost.today_c) || 0)), chev()); list.push(c); }
+    if (st.cost) { const c = row(button('row', 'Today\'s cost', () => { status.close(); to.act('cost'); }), 'cost'); c.append(el('b', null, cash((st.cost.count === 'all' ? st.cost.all_c : st.cost.today_c) / 100, st.cost.currency)), chev()); list.push(c); }
   }
   keep(status.body, list);
 }
