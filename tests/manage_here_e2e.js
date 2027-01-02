@@ -16,7 +16,7 @@ const PARTS = {
       const share = await p.locator(IN + ' .disk').evaluate(b => [b.offsetWidth, ...[...b.children].map(i => i.offsetWidth)]); ok('and the two never say the same thing twice: this one is full', share.slice(1).reduce((a, x) => a + x, 0) > share[0] - 14 && Math.abs(share[1] / share[0] - .547) < .03, share); ok('in words too', /^Northstar, 203 GB: Models 111 GB, /.test(await p.locator(IN + ' .disk').getAttribute('aria-label')));
       ok('every kind has its line', await p.locator(S + '[data-k]').count() === 11 && /64 GB/.test(await kind('studio').innerText()), await kind('studio').innerText()); await shot(`storage-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
       // Counted again: the last numbers stay, the rows stay the same ones, and the end is told.
-      await kind('models').evaluate(r => { r.mine = true; }); G.m.countMs = 900; await p.click(S + '>> text=Recalculate'); await until('it says that it counts', async () => /Recalculating/.test(await text(S)) && await p.locator(S + 'button:has-text("Recalculate")').isDisabled());
+      await kind('models').evaluate(r => { r.mine = true; }); G.m.countMs = 3000; await p.click(S + '>> text=Recalculate'); await until('it says that it counts', async () => /Recalculating/.test(await text(S)) && await p.locator(S + 'button:has-text("Recalculate")').isDisabled());
       ok('with the last numbers', /58 GB/.test(await kind('models').innerText())); G.m.storage.kinds[3].bytes = 70e9; await until('then the new ones', async () => /70 GB/.test(await kind('models').innerText()) && /Calculated just now/.test(await text(S)));
       ok('in the same rows', await kind('models').evaluate(r => r.mine === true)); await wait(300);
       // For good, with a second press.
@@ -83,7 +83,7 @@ const PARTS = {
     for (const [name, dev] of SETS) await part('advanced, ' + name, dev, async ({ p, G, ok, until, shot, text, ctx }) => {
       const A = '#mg-advanced '; await until('every engine that is here', () => p.locator(A + '.eng').count().then(n => n === 3)); const t = await text(A); ok('its version, its folder, who made it', /Version b12939/.test(t) && /C:\\Northstar\\Engine\\llama\.cpp/.test(t) && /Powered by llama\.cpp/.test(t), t);
       ok('no version is made up', !/Version\s*(\n|$)/.test(await p.locator(A + '.eng').nth(1).innerText())); const a = p.locator(A + '.eng a').first(); ok('the link is a link out, and tells nobody where you came from', await a.getAttribute('href') === 'https://github.com/ggml-org/llama.cpp' && /noopener/.test(await a.getAttribute('rel')) && await a.getAttribute('target') === '_blank');
-      await p.locator(A + '.eng button').first().click(); await until('its folder can be copied', async () => /Copied|Marked/.test(await p.locator(A + '.eng button').first().innerText())); await shot(`advanced-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
+      await p.locator(A + '.eng button').first().click(); await until('its folder can be copied', async () => /Copied|Selected/.test(await p.locator(A + '.eng button').first().innerText())); await shot(`advanced-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
     }, { ...at, set: on() });
   },
 };
