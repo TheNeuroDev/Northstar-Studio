@@ -14,7 +14,7 @@ const PARTS = {
       const w = await p.locator(S + '.disk').first().evaluate(b => [b.offsetWidth, ...[...b.children].map(i => i.offsetWidth)]); ok('the bar is right', Math.abs(w[1] / w[0] - .1365) < .02 && Math.abs(w[2] / w[0] - .6515) < .02, w);
       ok('every kind has its line', await p.locator(S + '[data-k]').count() === 11 && /64 GB/.test(await kind('studio').innerText()), await kind('studio').innerText()); await shot(`storage-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
       // Counted again: the last numbers stay, the rows stay the same ones, and the end is told.
-      await kind('models').evaluate(r => { r.mine = true; }); G.m.countMs = 900; await p.click(S + '>> text=Recalculate'); await until('it says that it counts', async () => /Recalculating/.test(await text(S)) && await p.locator(S + 'button:has-text("Recalculate")').isDisabled());
+      await kind('models').evaluate(r => { r.mine = true; }); G.m.countMs = 3000; await p.click(S + '>> text=Recalculate'); await until('it says that it counts', async () => /Recalculating/.test(await text(S)) && await p.locator(S + 'button:has-text("Recalculate")').isDisabled());
       ok('with the last numbers', /58 GB/.test(await kind('models').innerText())); G.m.storage.kinds[3].bytes = 70e9; await until('then the new ones', async () => /70 GB/.test(await kind('models').innerText()) && /Counted just now/.test(await text(S)));
       ok('in the same rows', await kind('models').evaluate(r => r.mine === true)); await wait(300);
       // For good, with a second press.
