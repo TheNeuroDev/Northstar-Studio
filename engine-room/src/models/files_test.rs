@@ -1,0 +1,77 @@
+//! The list in Manage, and what can be done with a model there. Everything in here is made up.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+use super::*;
+use crate::models::config::tests::{Home, card};
+
+fn seen(h: &Home, kind: &str) -> Vec<Value> { shown(&h.0, kind, &Uses::read(&h.0, &card()), &Shelf::default()) }
+fn a(v: Value) -> Map<String, Value> { v.as_object().unwrap().clone() }
+
+#[test]
+fn what_uses_which_file() {
+    let h = Home::new();
+    for f in ["A.gguf", "A.gguf.done", "B-00001-of-00002.gguf", "B-00002-of-00002.gguf", "C.gguf", "C.gguf.part"] { h.model(f); }
+    h.eyes("Eyes.gguf");
+    h.set("chat-model.json", json!({ "gguf": h.at("a.GGUF").replace("a.GGUF", "A.gguf"), "mmproj": h.at("Eyes.gguf") }));
+    h.set("code-model.json", json!({ "gguf": h.at("B-00001-of-00002.gguf") }));
+    let l = seen(&h, "llm");
+    let row = |n: &str| l.iter().find(|v| v["path"] == n).cloned().unwrap_or_else(|| panic!("{n}: {l:?}"));
+    assert_eq!(l.len(), 4);
+    assert_eq!((&row("A.gguf")["used"], &row("Eyes.gguf")["used"], &row("Eyes.gguf")["vision"], &row("B-00001-of-00002.gguf")["used"], &row("B-00001-of-00002.gguf")["parts"], &row("C.gguf")["complete"], &row("B-00001-of-00002.gguf")["complete"]), (&json!(["Chat"]), &json!(["Chat (vision)"]), &json!(true), &json!(["Code"]), &json!(2), &json!(false), &json!(true)));
+    for f in ["d/a.safetensors", "vae/v.safetensors", "d/old.safetensors", "upscale_models/up.pth", "upscale_models/up.pth.done", "d/e.gguf", "d/readme.txt"] { h.put(&format!("image-models/{f}"), "x"); }
+    h.set("models.json", json!({ "profiles": { "turbo": { "label": "Turbo", "models": { "m": "d/a.safetensors", "vae": "vae/v.safetensors" } }, "ed": { "label": "Ed", "feature": "edit", "models": { "m": "d/e.gguf", "vae": "vae/v.safetensors" } }, "old": { "label": "Old", "models": { "m": "d/old.safetensors" } } }, "ui": { "picker": ["fast", "Fast one", ""], "alias": { "fast": "turbo" }, "upscaler": "up" } }));
+    let l = seen(&h, "image");
+    let used = |n: &str| l.iter().find(|v| v["path"] == n).unwrap()["used"].clone();
+    // A list of one row is the row itself, as Windows PowerShell writes it. What no button of the page leads to isn't in use.
+    assert_eq!((used("d/a.safetensors"), used("d/old.safetensors"), used("d/e.gguf"), used("upscale_models/up.pth")), (json!(["Image: Turbo (Fast one)"]), json!([]), json!(["Image: Ed (Edit)"]), json!(["Upscale"])));
+    assert_eq!((used("vae/v.safetensors"), l.len()), (json!(["Image: Ed (Edit)", "Image: Turbo (Fast one)"]), 5));
+}
+#[test]
+fn another_name_for_a_split_model_reaches_chat_too() {
+    let h = Home::new();
+    for f in ["B-00001-of-00002.gguf", "B-00002-of-00002.gguf", "B-00001-of-00002.gguf.done", "B-00002-of-00002.gguf.done", "Other.gguf"] { h.model(f); }
+    h.set("chat-model.json", json!({ "gguf": h.at("B-00001-of-00002.gguf"), "name": "B" }));
+    let ask = |to: &str| rename(&h.0, &a(json!({ "kind": "llm", "path": "B-00001-of-00002.gguf", "to": to })));
+    assert_eq!(ask("Other").0, 200, "another kind of name: it stays split");
+    assert_eq!(rename(&h.0, &a(json!({ "kind": "llm", "path": "Other-00001-of-00002.gguf", "to": "New one.gguf" }))), (200, json!({ "ok": true, "path": "New one-00001-of-00002.gguf" })));
+    let c = h.get("chat-model.json");
+    assert_eq!((&c["gguf"], &c["name"]), (&json!(h.at("New one-00001-of-00002.gguf")), &json!("New one")), "review problem 236");
+    assert!(h.0.join("models/New one-00002-of-00002.gguf.done").exists());
+    for (path, to, code) in [("Other.gguf", "", 400), ("Other.gguf", "..", 400), ("gone.gguf", "x", 404), ("../config/chat-model.json", "x", 404)] { assert_eq!(rename(&h.0, &a(json!({ "kind": "llm", "path": path, "to": to }))).0, code, "{path} {to}"); }
+    h.model("Third.gguf");
+    assert_eq!(rename(&h.0, &a(json!({ "kind": "llm", "path": "Third.gguf", "to": "Other" }))).0, 409);
+}
+#[test]
+fn a_picture_model_with_odd_letters_keeps_its_place() {
+    let h = Home::new();
+    h.put("image-models/d/It's & more.safetensors", "x");
+    h.put("image-models/upscale_models/up.pth", "x");
+    h.put("config/models.json", r#"{"profiles": {"p": {"label": "P", "models": {"m": "d/It\u0027s \u0026 more.safetensors"}}}, "ui": {"upscaler": "up"}, "note": "d/It's fine"}"#);
+    assert_eq!(rename(&h.0, &a(json!({ "kind": "image", "path": "d/It's & more.safetensors", "to": "It's new & fine" }))).0, 200);
+    assert_eq!(rename(&h.0, &a(json!({ "kind": "image", "path": "upscale_models/up.pth", "to": "sharper.pth" }))).0, 200);
+    let c = h.get("models.json");
+    assert_eq!((&c["profiles"]["p"]["models"]["m"], &c["ui"]["upscaler"], &c["note"]), (&json!("d/It's new & fine.safetensors"), &json!("sharper"), &json!("d/It's fine")), "review problem 269");
+}
+#[test]
+fn delete_asks_before_it_takes_what_is_in_use() {
+    let h = Home::new();
+    for f in ["A.gguf", "A.gguf.done", "B-00001-of-00002.gguf", "B-00002-of-00002.gguf"] { h.model(f); }
+    h.set("chat-model.json", json!({ "gguf": h.at("A.gguf") }));
+    assert_eq!(delete(&h.0, &card(), &a(json!({ "kind": "llm", "paths": ["A.gguf", "B-00001-of-00002.gguf"] }))), (409, json!({ "error": "in-use", "used": [{ "path": "A.gguf", "used": ["Chat"] }] })));
+    assert_eq!(delete(&h.0, &card(), &a(json!({ "kind": "llm", "paths": ["A.gguf", "B-00001-of-00002.gguf"], "force": true }))).1["deleted"].as_array().unwrap().len(), 2);
+    assert_eq!(std::fs::read_dir(h.0.join("models")).unwrap().count(), 0);
+    for v in [json!({ "kind": "llm", "paths": ["../config/chat-model.json"] }), json!({ "kind": "config", "paths": ["chat-model.json"] }), json!({ "kind": "llm" }), json!({ "kind": "llm", "paths": [""] })] { assert_eq!(delete(&h.0, &card(), &a(v)).0, 404); }
+    assert!(h.0.join("config/chat-model.json").exists());
+}
+#[test]
+fn the_voices_from_setup_are_listed_and_go_one_by_one() {
+    let h = Home::new();
+    for v in ["turbo", "many"] { h.put(&format!("audio/voice/models/{v}/m.safetensors"), "12345"); }
+    h.set("voice.json", json!({ "dir": "turbo" }));
+    let own = others(&h.0).into_iter().find(|o| o.0 == "voice").unwrap();
+    assert!(own.2.ends_with("audio/voice/models") && chosen(&h.0, "voice") == "turbo", "review problem 67");
+    let del = |v: Value, on: bool| delete_part(&h.0, &a(v), |k| on && k == "voice").0;
+    assert_eq!((del(json!({ "key": "voice", "dir": "many" }), true), del(json!({ "key": "voice", "dir": "many" }), false), h.0.join("audio/voice/models/turbo/m.safetensors").exists()), (409, 200, true));
+    for v in [json!({ "key": "voice", "dir": ".." }), json!({ "key": "voice", "dir": "turbo/.." }), json!({ "key": "voice", "dir": "" }), json!({ "key": "config", "dir": "x" })] { assert!(matches!(del(v.clone(), false), 400 | 404), "{v}"); }
+    #[cfg(unix)]
+    { std::os::unix::fs::symlink(&h.0, h.0.join("audio/voice/models/turbo/away")).unwrap(); assert_eq!(del(json!({ "key": "voice", "dir": "turbo" }), false), 409); }
+}

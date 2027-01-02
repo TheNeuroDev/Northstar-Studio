@@ -1,12 +1,13 @@
 //! The models on this computer: where they lie, and what has to happen so that one is used. What fetches them is src\fetch.
 pub mod config;
+pub mod files;
 #[allow(dead_code)] // the model finders ask it, from the next steps on
 pub mod fit;
 #[allow(dead_code)]
 pub mod gguf;
 pub mod launch;
 
-use crate::{data::downloads::{Download, Part}, files};
+use crate::{data::{downloads::{Download, Part}, json}, engines::card::Card};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -36,12 +37,23 @@ pub fn folder(root: &Path, kind: &str) -> Option<PathBuf> {
 pub fn place(root: &Path, kind: &str, rel: &str) -> Option<PathBuf> {
     let rel = rel.replace('\\', "/");
     if rel.is_empty() || rel.len() > 400 || rel.contains(['<', '>', ':', '"', '|', '?', '*']) || rel.chars().any(char::is_control) || rel.split('/').any(|p| p.is_empty() || p.ends_with('.') || p.ends_with(' ') || p.starts_with(' ')) { return None; }
-    files::inside(&folder(root, kind)?, &rel)
+    crate::files::inside(&folder(root, kind)?, &rel)
 }
 /// "<file>.done": this file arrived whole. The image engine and the page count only such files.
 pub fn done(p: &Path) -> PathBuf { beside(p, "done") }
 pub fn beside(p: &Path, end: &str) -> PathBuf { let mut n = p.file_name().unwrap_or_default().to_os_string(); n.push("."); n.push(end); p.with_file_name(n) }
-/// Does what an order said to do once all of it is here.
-pub fn carry_out(_: &Path, d: &Download) -> Result<(), String> {
-    match crate::data::json::text(d.then.get("do")) { "" => Ok(()), what => Err(format!("Northstar doesn't know how to set up \"{}\". A newer version does.", what.chars().take(40).collect::<String>())) }
+/// Does what an order said to do once all of it is here. Doing it twice changes nothing more.
+pub fn carry_out(root: &Path, card: &Card, d: &Download) -> Result<(), String> {
+    let t = |k: &str| json::text(d.then.get(k)).to_string();
+    match t("do").as_str() {
+        "" => return Ok(()),
+        "use" => {
+            let roles = d.used_by();
+            let main = Some(t("main")).filter(|m| !m.is_empty()).ok_or("The model itself was never asked for, only files that go with it. Download it again.")?;
+            config::use_model(root, card, &roles.iter().map(String::as_str).collect::<Vec<_>>(), &main, d.then.get("ctx").and_then(Value::as_u64))?;
+        }
+        what => return Err(format!("Northstar doesn't know how to set up \"{}\". A newer version does.", what.chars().take(40).collect::<String>())),
+    }
+    // Something that was skipped in setup is wanted after all.
+    config::not_skipped(root, &d.feature)
 }

@@ -127,3 +127,46 @@ async fn killed_at_any_moment_the_file_is_right_in_the_end() {
     assert!(kills > 3 && m.file("models/a.gguf").unwrap() == a && m.file("models/b.gguf").unwrap() == b, "{kills}");
     assert!(m.file("models/a.gguf.part").is_none() && m.file("models/b.gguf.done").is_some());
 }
+/// What a model file begins with: enough for a file without anything in it.
+fn head() -> Vec<u8> { [b"GGUF".as_slice(), &3u32.to_le_bytes(), &0u64.to_le_bytes(), &1u64.to_le_bytes(), &20u64.to_le_bytes(), b"general.architecture", &8u32.to_le_bytes(), &5u64.to_le_bytes(), b"llama", &[0; 5000]].concat() }
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_in_parts_becomes_chats_once_all_of_it_is_here() {
+    let m = room().await;
+    for n in ["Big-00001-of-00002", "Big-00002-of-00002", "Big-mmproj"] { m.site.put(&format!("/models.example/{n}.gguf"), Made { slow: Duration::from_millis(20), ..Made::of(&head()) }); }
+    let mut ids = std::collections::BTreeSet::new();
+    for (n, main) in [("Big-00001-of-00002", true), ("Big-00002-of-00002", false), ("Big-mmproj", false)] {
+        let (c, a) = m.post("/gw/models/download", json!({ "kind": "llm", "url": format!("https://models.example/{n}.gguf"), "use": ["chat"], "group": "g1", "count": 3, "main": main, "ctx": 65536 })).await;
+        assert_eq!(c, 202, "{a}");
+        ids.insert(a["id"].as_str().unwrap().to_string());
+    }
+    assert_eq!(ids.len(), 1);
+    let d = m.state(ids.first().unwrap(), "done").await;
+    assert_eq!((&d["name"], &d["use"], &d["files"]), (&json!("Big"), &json!(["chat"]), &json!(3)));
+    let c: Value = serde_json::from_slice(&m.file("config/chat-model.json").unwrap()).unwrap();
+    assert!(c["name"] == "Big" && c["ctx"] == 65536 && c["mmproj"].as_str().unwrap().ends_with("Big-mmproj.gguf") && c.get("extra_args").is_none(), "{c}");
+    // Manage shows it at once, in the words of before.
+    let l = m.get("/gw/models").await;
+    let row = l["llm"]["files"].as_array().unwrap().iter().find(|f| f["path"] == "Big-00001-of-00002.gguf").cloned().unwrap();
+    assert_eq!((&row["used"], &row["parts"], &row["complete"]), (&json!(["Chat"]), &json!(2), &json!(true)));
+    assert_eq!((&l["downloads"][0]["status"], &l["downloads"][0]["progress"], &l["hf_token"]), (&json!("done"), &json!(100.0), &json!(false)));
+    assert!(l["free"].as_u64() > Some(0) && l["storage"].as_array().unwrap().len() == 5 && l["storage"][3]["files"].as_u64() > Some(5), "{}", l["storage"]);
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn bring_your_own_model() {
+    let m = room().await;
+    let send = async |q: &str, b: Vec<u8>, says: Option<usize>| {
+        let own = format!("http://127.0.0.1:{}", m.port);
+        let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
+        let mut r = Request::builder().method("POST").uri(format!("{own}/gw/models/upload?{q}")).header("origin", &own);
+        if let Some(n) = says { r = r.header("content-length", n); }
+        match c.request(r.body(Body::from(b)).unwrap()).await { Ok(r) => r.status().as_u16(), Err(_) => 0 }
+    };
+    assert_eq!((send("kind=llm&name=My+own%20model.gguf", head(), None).await, m.file("models/My own model.gguf").unwrap() == head(), m.file("models/My own model.gguf.done").is_some()), (200, true, true));
+    assert_eq!(send("kind=image&folder=vae&name=v.pth", [b"PK".as_slice(), &[0; 100]].concat(), None).await, 200);
+    assert!(m.file("image-models/vae/v.pth").is_some());
+    for (q, b, code) in [("kind=llm&name=My+own%20model.gguf", head(), 409), ("kind=llm&name=x.exe", head(), 400), ("kind=llm&name=page.gguf", vec![b'<'; 500], 400), ("kind=other&name=x.gguf", head(), 400), ("kind=llm&name=", head(), 400), ("kind=llm&name=short.gguf", b"GGUF".to_vec(), 400)] { assert_eq!(send(q, b, None).await, code, "{q}"); }
+    assert_eq!(send("kind=llm&name=..%2F..%2Fconfig%2Fevil.gguf", head(), None).await, 200);
+    assert!(m.file("models/evil.gguf").is_some() && m.file("config/evil.gguf").is_none());
+    let left: Vec<String> = std::fs::read_dir(m.r.0.join("models")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("upload") || n.contains("short") || n.contains("page")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}

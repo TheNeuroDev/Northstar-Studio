@@ -157,6 +157,15 @@ function Handle-Inside($ctx, $m, $path) {
         }
         Send-Json $ctx 200 @{ ok = $true }; return $true
     }
+    if ($path -eq '/gw/inside/models') {   # the front door changed a model or its settings (engine-room\src\models): read them again, and tell the person
+        $script:ModelsCfg = Get-ModelsCfg; $script:Profiles = $ModelsCfg.profiles; $script:EditProfile = (Get-UiConfig).editProfile
+        $script:NorthstarCfg = Get-NorthstarCfg; $InstalledCache.at = [DateTime]::MinValue; $ModelCache.at = [DateTime]::MinValue
+        $name = [string]$d['name']; $what = @{ chat = 'Model'; image = 'Image model'; edit = 'Edit model'; upscale = 'Upscaler'; video = 'Video model'; voice = 'Voice model'; music = 'Music model' }[[string]$d['feature']]
+        if ($name -and $d['why']) { [void](Notify 'studio' "$name was not downloaded" ([string]$d['why']) 'studio') }
+        elseif ($name) { [void](Notify 'studio' "$(if ($what) { $what } else { 'Download' }) ready" "$name is ready.$(if ([string]$d['feature'] -in 'image', 'edit', 'video', 'upscale') { ' Reload the page to use it.' })" 'studio') }
+        if (-not $name -or [string]$d['feature'] -eq 'chat') { Update-OcModels }   # Code's own list of models
+        Send-Json $ctx 200 @{ ok = $true }; return $true
+    }
     return $false
 }
 Log "the front door runs the engines"

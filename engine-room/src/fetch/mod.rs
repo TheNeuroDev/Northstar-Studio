@@ -7,7 +7,7 @@ pub mod net;
 pub mod routes;
 #[cfg(test)]
 mod tests;
-mod work;
+pub mod work;
 
 use crate::{data::{Data, Fault, downloads::{Download, Part, State}, now}, live::Live, log, models::{self, Order}, platform};
 use net::{Fail, Net};

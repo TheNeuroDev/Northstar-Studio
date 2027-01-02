@@ -60,6 +60,8 @@ pub struct Door {
     inside: Option<engines::inside::Inside>,
     /// Fetches models, when that is done here. None: the old gateway does.
     fetch: Option<Arc<fetch::Fetch>>,
+    /// What was read of the model files on this computer.
+    shelf: models::files::Shelf,
     /// What changes by itself, for every open page.
     pub live: Arc<live::Live>,
 }
@@ -113,6 +115,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     };
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, req).await; }
+    if models::files::mine(door, &path) { return models::files::serve(door, req).await; }
     if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, &who, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
     if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers()); }
@@ -316,18 +319,19 @@ async fn news(door: Arc<Door>, mut heard: tokio::sync::mpsc::UnboundedReceiver<e
     }
 }
 type Fetcher = (Arc<fetch::Fetch>, tokio::sync::mpsc::UnboundedReceiver<fetch::News>);
-fn fetcher(s: &settings::Settings, data: Arc<data::Data>, live: Arc<live::Live>) -> Result<Fetcher, String> {
+fn fetcher(s: &settings::Settings, card: engines::card::Card, data: Arc<data::Data>, live: Arc<live::Live>) -> Result<Fetcher, String> {
     // The tests bring their own internet. A finished program never listens to this.
     let made_up = if cfg!(debug_assertions) { std::env::var("NORTHSTAR_TEST_SITE").ok() } else { None };
     let stall = s.config("northstar.json").get("downloadStallSec").and_then(serde_json::Value::as_f64).filter(|n| (1.0..=3600.0).contains(n)).unwrap_or(120.0);
     let net = Arc::new(fetch::net::Net::new(&s.root, data.clone(), made_up)?);
     net.allow_home(s.config("northstar.json").get("downloadAllowLan") == Some(&serde_json::Value::Bool(true)));
     log::line("models are fetched from here");
-    Ok(fetch::Fetch::new(s.root.clone(), data, net, live, fetch::Pace::usual(Duration::from_secs_f64(stall)), Arc::new(models::carry_out)))
+    Ok(fetch::Fetch::new(s.root.clone(), data, net, live, fetch::Pace::usual(Duration::from_secs_f64(stall)), Arc::new(move |root, d| models::carry_out(root, &card, d))))
 }
 /// A model came, or didn't: the old gateway reads its settings again and tells the phone.
 async fn arrived(door: Arc<Door>, mut heard: tokio::sync::mpsc::UnboundedReceiver<fetch::News>) {
     while let Some(n) = heard.recv().await {
+        door.shelf.changed();
         let (d, why) = match &n { fetch::News::Done(d) => (d, ""), fetch::News::Failed(d) => (d, d.why.as_str()) };
         door.tell("/gw/inside/models", &serde_json::json!({ "name": d.name, "feature": d.feature, "use": d.used_by(), "why": why })).await;
     }
@@ -367,11 +371,11 @@ async fn run(a: Args) -> Result<(), String> {
     let live = live::Live::new();
     let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("downloads").and_then(serde_json::Value::as_str) == Some("new") } else { a.downloads };
     let (fetch, ends) = match (&data, &engines) {
-        (Some(d), Some(_)) if wanted => match fetcher(&settings, d.clone(), live.clone()) { Ok((f, ends)) => (Some(f), Some(ends)), Err(e) => { log::line(&format!("models can't be fetched from here, so the old gateway does it: {e}")); (None, None) } },
+        (Some(d), Some(e)) if wanted => match fetcher(&settings, e.card.clone(), d.clone(), live.clone()) { Ok((f, ends)) => (Some(f), Some(ends)), Err(e) => { log::line(&format!("models can't be fetched from here, so the old gateway does it: {e}")); (None, None) } },
         _ => (None, None),
     };
     let door = Arc::new(Door {
-        data, engines, inside, fetch, live, settings, page: page::Page::default(),
+        data, engines, inside, fetch, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
