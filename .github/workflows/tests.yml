@@ -8,7 +8,6 @@ name: Tests
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]   # ready for review: all tests from then on
   push:
     branches: [main, 'ci/**']
   workflow_dispatch:
@@ -28,6 +27,9 @@ jobs:
   # built on it gets "Fast tests (Windows)" alone; the one on top runs everything with these changes in it.
   plan:
     name: Which tests
+    # Only a draft from this repository that does not go to main and has no "all tests" label can get fewer tests. For
+    # everything else this job is left out and the others start at once, without waiting in line for it first.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.base.ref != github.event.repository.default_branch && github.event.pull_request.head.repo.full_name == github.repository && !contains(github.event.pull_request.labels.*.name, 'all tests') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -60,7 +62,7 @@ jobs:
   fast:
     name: Fast tests (${{ matrix.on }})
     needs: plan
-    if: ${{ !cancelled() }}   # also when "Which tests" failed: then all of them
+    if: ${{ !cancelled() }}   # also when "Which tests" failed or was left out: then all of them
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
@@ -94,6 +96,10 @@ jobs:
           "NODE_PATH=$d\node_modules" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BUN=$d\node_modules\bun\bin\bun.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "NORTHSTAR_CAD_PY=$((Get-Command python).Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: The rule for which tests a draft gets (which_tests_test.py)
+        shell: powershell
+        run: python tests\which_tests_test.py
 
       - name: Pre-push check (scripts parse, JSON valid, no secrets or personal values)
         shell: powershell
