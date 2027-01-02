@@ -29,11 +29,14 @@ mod settings;
 
 use access::{Ask, Caller};
 use axum::{Router, body::Body, extract::{ConnectInfo, Request, State, connect_info::Connected}, http::{HeaderValue, Method, Response, StatusCode, header}, serve::{IncomingStream, Listener}};
+use http_body_util::BodyExt;
+use hyper::body::Body as _;
 use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::TokioExecutor};
 use std::{net::{Ipv4Addr, Ipv6Addr, SocketAddr}, path::PathBuf, process::ExitCode, sync::Arc, time::{Duration, Instant}};
 use tokio::{net::{TcpListener, TcpStream}, sync::OnceCell};
 
 const COULD_NOT_START: u8 = 75;
+const SPARE: u64 = 1024 * 1024;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: &str = env!("NORTHSTAR_COMMIT");
 
@@ -87,11 +90,13 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     let headers = req.headers();
     let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
     let ask = Ask { method: method.as_str(), path: &path, host: h("host").unwrap_or_default(), origin: headers.get("origin").map(|v| v.to_str().unwrap_or("?")), authorization: h("authorization"), forwarded_for: h("x-forwarded-for"), login: h("tailscale-user-login"), site: h("sec-fetch-site"), mode: h("sec-fetch-mode"), dest: h("sec-fetch-dest") };
-    let who = match access::decide(&ask, &trace, &rules, |ip| door.settings.is_here(ip)) {
+    let said = access::decide(&ask, &trace, &rules, |ip| door.settings.is_here(ip));
+    let who = match said {
         Ok(w) => w,
         Err(e) => {
             log::line(&format!("refused {method} {path}: {}", e.why));
             if trace == platform::Trace::Tailscale { door.owner_again(Duration::from_secs(30)); } // signed in with another account since?
+            finish(req.into_body()).await;
             return files::problem(e.code, &e.say);
         }
     };
@@ -101,6 +106,12 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     if let Some(r) = page::serve(door, &method, &path, req.uri().query(), req.headers()).await { return r; }
     if let Some(r) = page::made(door, &method, &path, req.headers()).await { return r; }
     door.pass(req, &who).await
+}
+/// Takes in what a refused caller is still sending, at most 1 MB and one second. Closing the connection on it instead makes
+/// Windows throw away the refusal too: the caller then sees a broken connection and no reason.
+async fn finish(mut body: Body) {
+    if body.size_hint().lower() > SPARE { return; }
+    let _ = tokio::time::timeout(Duration::from_secs(1), async { let mut n = 0; while let Some(Ok(f)) = body.frame().await { n += f.data_ref().map_or(0, |d| d.len() as u64); if n > SPARE { break; } } }).await;
 }
 fn json(v: &serde_json::Value) -> Response<Body> { files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], v.to_string()) }
 /// The new addresses. Those of a paired helper (1.1) are 404 for everyone until then.

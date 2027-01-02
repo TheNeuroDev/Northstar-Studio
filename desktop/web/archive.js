@@ -567,7 +567,7 @@ async function clipSave(e, dl, c) {
   } catch (err) {
     clipSaving.delete(c.file); clipDlPaintAll(c.file);
     toast('The download did not finish (' + err.message + '). Tap Save to try again.', 'error', 6000);
-    Dbg.log('clip save failed ' + err.message);
+    Dbg.log('clip save failed ' + errorKind(err.message));
   }
 }
 // One smart Download button for an item. On devices that can share files (iPhone, Android) images and

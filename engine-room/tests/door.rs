@@ -199,6 +199,31 @@ async fn pictures_and_videos_come_from_the_disk() {
     assert_eq!(r.seen.load(SeqCst), n);
 }
 
+/// A refused change whose content comes a moment after the question: the refusal arrives, and the connection is not cut (Windows
+/// would throw the answer away). What is too big, or never comes, is not waited for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_change_gets_its_answer() {
+    let r = room().await;
+    for (promised, sent, kept) in [(2, 2, true), (200_000, 200_000, true), (2, 0, false), (50_000_000, 0, false)] {
+        let mut s = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
+        let ask = format!("POST /gw/chats/save HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: {promised}\r\n\r\n", r.port);
+        for _ in 0..2 {
+            let t = Instant::now();
+            s.write_all(ask.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            s.write_all(&vec![b'x'; sent]).await.unwrap();
+            let mut b = [0u8; 12];
+            s.read_exact(&mut b).await.unwrap();
+            assert_eq!(&b, b"HTTP/1.1 403", "{promised}");
+            assert!(t.elapsed() < Duration::from_secs(4), "{promised}: after {:?}", t.elapsed());
+            if !kept { break; }
+            let mut rest = [0u8; 4096];
+            loop { let n = s.read(&mut rest).await.unwrap(); assert!(n > 0, "{promised}: closed"); if rest[..n].contains(&b'}') { break; } }
+        }
+    }
+    assert_eq!(r.seen.load(SeqCst), 0); // none of it reached the gateway
+}
+
 #[test]
 fn it_says_when_it_cannot_start_and_ends_with_its_parent() {
     let root = folder();
