@@ -1,14 +1,20 @@
 //! The engine room itself: which AI program has the graphics card, what waits for it, and what is being made.
 //! One task (keeper.rs) decides, one step at a time, so two devices that press at once are simply one after the other.
+pub mod answers;
 pub mod card;
+pub mod inside;
 pub mod keeper;
+pub mod old;
 pub mod plan;
+pub mod routes;
 pub mod run;
 pub mod save;
 pub mod spec;
 pub mod work;
 #[cfg(test)]
 mod keeper_test;
+#[cfg(test)]
+mod made_up;
 
 use crate::{data::{Data, Fault, jobs::Job, now, settings}, log, platform};
 use keeper::{FreeSay, Msg, UseSay};
@@ -60,6 +66,7 @@ pub struct Seen {
     pub speech_at: Option<run::At>,
     pub speech: (&'static str, String),
     pub models: HashMap<&'static str, String>,
+    #[allow(dead_code)] // for the power meter, the next step
     pub pids: HashMap<u32, &'static str>,
     pub same: String,
     pub working: Option<(String, Need)>,
@@ -78,20 +85,26 @@ pub enum Event { Made(Job), Failed(Job, String), /// Clip, a 3D model or the Cod
 pub struct Talks { open: Mutex<Open>, last: Mutex<Option<(Instant, Duration)>> }
 /// How many there ever were, and those that are open: how to stop each, and how long the model stays after it.
 #[derive(Default)]
-struct Open(u64, HashMap<u64, (CancellationToken, Duration)>);
+struct Open(u64, HashMap<u64, Speaker>);
+/// How to stop it, how long the model stays after it, and whose it is: chat:<id>, code, voice-control, clip, or nothing.
+#[allow(dead_code)] // for the power meter, the next step
+struct Speaker { stop: CancellationToken, pause: Duration, who: String }
 /// After an answer the person reads, and may ask on. Code's agent runs its tools between two questions.
 pub const CHAT_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 700 } else { 20_000 });
 pub const CODE_PAUSE: Duration = Duration::from_secs(60);
 /// One answer that is being written. It counts until this is dropped.
 pub struct Talking { n: u64, of: Arc<Engines>, pub stop: CancellationToken }
-impl Drop for Talking { fn drop(&mut self) { let gone = self.of.talks.open.lock().ok().and_then(|mut o| o.1.remove(&self.n)); if let Some((_, pause)) = gone { self.of.talks.used(pause); } } }
+impl Drop for Talking { fn drop(&mut self) { let gone = self.of.talks.open.lock().ok().and_then(|mut o| o.1.remove(&self.n)); if let Some(s) = gone { self.of.talks.used(s.pause); } } }
 impl Talks {
     pub fn now(&self) -> usize { self.open.lock().map_or(0, |o| o.1.len()) }
+    /// Who is being answered right now.
+    #[allow(dead_code)] // for the power meter, the next step
+    pub fn who(&self) -> Vec<String> { self.open.lock().map_or_else(|_| Vec::new(), |o| o.1.values().map(|s| s.who.clone()).collect()) }
     pub fn touch(&self) { self.used(CHAT_PAUSE); }
     fn used(&self, pause: Duration) { if let Ok(mut l) = self.last.lock() { *l = Some((Instant::now(), pause)); } }
     pub fn busy(&self) -> bool { self.now() > 0 || self.last.lock().is_ok_and(|l| l.is_some_and(|(t, p)| t.elapsed() < p)) }
     pub fn stop_all(&self) {
-        if let Ok(o) = self.open.lock() { for (c, _) in o.1.values() { c.cancel(); } }
+        if let Ok(o) = self.open.lock() { for s in o.1.values() { s.stop.cancel(); } }
         if let Ok(mut l) = self.last.lock() { *l = None; }
     }
 }
@@ -104,6 +117,9 @@ pub struct Engines {
     pub http: run::Http,
     pub card: card::Card,
     pub talks: Talks,
+    pub answers: answers::Answers,
+    /// The old gateway's last word on its part of the status.
+    pub last_status: Mutex<Map<String, Value>>,
     pub progress: work::Progress,
     /// A download runs: the computer stays awake for it.
     pub keep_awake: AtomicBool,
@@ -124,6 +140,7 @@ impl Engines {
     /// Picks up what the last run left, and starts the keeper.
     pub fn start(root: PathBuf, data: Arc<Data>, http: run::Http, card: card::Card, open_code: Option<OpenCode>) -> Result<(Arc<Engines>, mpsc::UnboundedReceiver<Event>), Fault> {
         let done = data.pick_up_jobs(None)?;
+        data.end_answers(&answers::trouble(answers::RESTARTED))?;
         let (was, last) = { let c = data.db()?; (settings::get(&c, "store", "line stopped")? == Some(Value::Bool(true)), settings::get(&c, "store", "engines in use")?.and_then(|v| v.as_i64()).unwrap_or(0)) };
         let waits = data.line()?.len();
         let old = waits > 0 && now() - last > OLD;
@@ -133,7 +150,7 @@ impl Engines {
         let (events, heard) = mpsc::unbounded_channel();
         let empty = Seen { stage: Stage::Off, loaded: None, to: None, wish: None, at: HashMap::new(), speech_at: None, speech: ("off", String::new()), models: HashMap::new(), pids: HashMap::new(), same: String::new(), working: None, holds: Vec::new(), stopped: was || old, trouble: None, line: Vec::new() };
         let (say, seen) = watch::channel(Arc::new(empty));
-        let e = Arc::new(Engines { root, data, http, card, talks: Talks::default(), progress: Mutex::new(Map::new()), keep_awake: AtomicBool::new(false), tx: tx.clone(), seen, events, open_code, code_on: Mutex::default(), vulkan: OnceCell::new() });
+        let e = Arc::new(Engines { root, data, http, card, talks: Talks::default(), answers: answers::Answers::default(), last_status: Mutex::default(), progress: Mutex::new(Map::new()), keep_awake: AtomicBool::new(false), tx: tx.clone(), seen, events, open_code, code_on: Mutex::default(), vulkan: OnceCell::new() });
         for j in done { e.tell(Event::Made(j)); }
         tokio::spawn(keeper::Keeper::new(e.clone(), tx, say, was || old).keep(rx));
         Ok((e, heard))
@@ -156,9 +173,9 @@ impl Engines {
         self.send(Msg::Look);
         Ok(j)
     }
-    pub fn talking(self: &Arc<Self>, pause: Duration) -> Talking {
-        let stop = CancellationToken::new();
-        let n = self.talks.open.lock().map_or(0, |mut o| { o.0 += 1; let n = o.0; o.1.insert(n, (stop.clone(), pause)); n });
+    pub fn talking(self: &Arc<Self>, who: &str, stop: CancellationToken) -> Talking {
+        let pause = if who == "code" { CODE_PAUSE } else { CHAT_PAUSE };
+        let n = self.talks.open.lock().map_or(0, |mut o| { o.0 += 1; let n = o.0; o.1.insert(n, Speaker { stop: stop.clone(), pause, who: who.into() }); n });
         Talking { n, of: self.clone(), stop }
     }
     pub async fn end(&self) { let _ = tokio::time::timeout(Duration::from_secs(100), self.ask(Msg::Quit)).await; }

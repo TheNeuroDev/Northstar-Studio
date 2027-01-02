@@ -26,6 +26,8 @@ impl Settings {
         files.insert(name, (now, v.clone()));
         v
     }
+    /// The biggest request that is taken into memory (northstar.json bodyMaxMb).
+    pub fn body_most(&self) -> usize { (self.config("northstar.json").get("bodyMaxMb").and_then(Value::as_f64).filter(|n| *n > 0.0).unwrap_or(64.0) * 1024.0 * 1024.0) as usize }
     pub fn rules(&self) -> Rules {
         let c = self.config("northstar.json");
         let list = |v: &Value| match v { Value::Array(a) => a.iter().filter_map(Value::as_str).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect(), Value::String(s) if !s.trim().is_empty() => vec![s.trim().to_lowercase()], _ => Vec::new() };

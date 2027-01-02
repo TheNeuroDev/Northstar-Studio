@@ -14,6 +14,7 @@ proxies to it). Started and stopped by C:\\Northstar\\Engine\\mode.ps1 voice|sto
 Talk mode's hearing and its CPU fallback voice are in speech_server.py (no GPU), so they work without this server.
 """
 import base64
+import hmac
 import io
 import json
 import os
@@ -28,7 +29,8 @@ import numpy as np
 import soundfile as sf
 import torch
 
-HOST, PORT = "127.0.0.1", 8002
+HOST, PORT = "127.0.0.1", int(os.environ.get("NORTHSTAR_ENGINE_PORT") or 8002)
+KEY = os.environ.get("NORTHSTAR_ENGINE_KEY") or ""   # given by the front door when it starts this: whoever asks has to have it
 # The Northstar folder: NORTHSTAR_ROOT (set by mode.ps1), else the folder above this file's audio folder.
 NORTHSTAR_ROOT = os.environ.get("NORTHSTAR_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VOICES_DIR = os.path.join(NORTHSTAR_ROOT, "audio", "voices")
@@ -185,9 +187,19 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def stranger(self):
+        """Another program on this computer, without the key. It gets no voices and no speech."""
+        if not KEY or hmac.compare_digest((self.headers.get("Authorization") or "").encode(), f"Bearer {KEY}".encode()):
+            return False
+        self.close_connection = True   # what it sent is not read
+        self.send_json(401, {"error": "this address needs a key"})
+        return True
+
     def do_GET(self):
         if self.path == "/health":
             return self.send_json(200, {"ok": True, "sr": SR, "device": DEVICE, "model": LABEL, "language": LANGUAGE if KIND == "multilingual" else None})
+        if self.stranger():
+            return
         if self.path == "/voices":
             out = []
             for f in sorted(os.listdir(VOICES_DIR)):
@@ -201,6 +213,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
+        if self.stranger():
+            return
         try:
             data = self.body()
         except Exception:

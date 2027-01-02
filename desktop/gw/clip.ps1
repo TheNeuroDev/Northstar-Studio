@@ -123,7 +123,7 @@ function Start-Clip($count, $style, $ratio, $file, $upload, [int]$lenMin = 0, [i
     # The Whisper model was fetched by setup-clip.ps1, so a job makes no hub calls. If it was deleted (Manage > Clip
     # speech-to-text models), this job may download it again, as Manage says; offline it could never come back.
     if (Clip-HasWhisper) { $psi.EnvironmentVariables['HF_HUB_OFFLINE'] = '1' }
-    $psi.EnvironmentVariables['AUTOCLIP_OPENAI_KEY'] = 'local'  # llama-server needs no key; skips the keyring (no logon session under the gateway task)
+    $psi.EnvironmentVariables['AUTOCLIP_OPENAI_KEY'] = $(if ($env:NORTHSTAR_MODEL_KEY) { $env:NORTHSTAR_MODEL_KEY } else { 'local' })  # started by mode.ps1, llama-server needs no key; one is given anyway, which skips the keyring (no logon session under the gateway task)
     $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
     $psi.EnvironmentVariables['PATH'] = "$ClipFf;$ClipDir\.venv\Scripts;" + $psi.EnvironmentVariables['PATH']
     $t.proc = [Diagnostics.Process]::Start($psi)
@@ -272,6 +272,7 @@ function Handle-Clip($ctx, $m, $path) {
         if (-not $file) { Send-Json $ctx 404 @{ error = 'That upload is gone (uploads are kept for 6 hours). Choose the video again.' }; return $true }
         if (Clip-Running) { Send-Json $ctx 409 @{ error = 'A clip job is already running. Wait for it to finish, or cancel it.' }; return $true }
         if (-not (Engine-Ready 'llm')) { Send-Json $ctx 409 @{ error = 'needs-llm' }; return $true }
+        if ($EngineRoom -and -not (Inside-Hold 'clip' 'llm')) { Send-Json $ctx 409 @{ error = $InsideBusy }; return $true }
         $count = [Math]::Max(1, [Math]::Min(8, [int]$(if ($data['count']) { $data['count'] } else { 3 })))
         $style = [string]$data['style']; if ($style -notin $ClipStyles) { $style = 'bold_pop' }
         $ratio = [string]$data['ratio']; if ($ratio -notin '9:16', '1:1', '16:9') { $ratio = '9:16' }

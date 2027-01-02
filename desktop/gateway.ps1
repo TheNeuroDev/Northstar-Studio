@@ -364,6 +364,7 @@ function Prune-Trash {
         if ($keep.Count -ne $all.Count) { [IO.File]::WriteAllLines("$DeletedIndex.tmp", [string[]]$keep, $Utf8); Move-Item -Force "$DeletedIndex.tmp" $DeletedIndex }
     }
 }
+if ($EngineRoom) { . "$Root\gw\engineroom.ps1" }   # the front door runs the engines: last, because it takes the place of functions above
 try { Prune-Trash } catch { Log "trash prune error: $_" }
 $nextPrune = (Get-Date).AddDays(1)
 
@@ -393,6 +394,7 @@ while ($listener.IsListening) {
         Lap-Check "request $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
     }
     $Lap.Restart(); try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }; Lap-Check 'Tick-Switch'
+    if ($EngineRoom) { try { Tick-Holds } catch { Log "engine room: $_" } }
     try { Tick-Install } catch { Log "install error: $_" }; Lap-Check 'Tick-Install'
     try { Tick-Tasks } catch { Log "task error: $_" }; Lap-Check 'Tick-Tasks'
     try { Tick-Energy } catch { Log "energy error: $_" }; Lap-Check 'Tick-Energy'

@@ -87,7 +87,8 @@ function Stop-AgentJob($why) {
     foreach ($j in @($AgentJobs)) {
         if ($j.stage -eq 'waking') { continue }
         if ($j.task -and $Tasks[$j.task]) { $t = $Tasks[$j.task]; if ($t.status -eq 'running') { Cancel-Task $t } }
-        if ($j.job) { try { [void]$Quick.PostAsync("$Sd/sdcpp/v1/jobs/$($j.job)/cancel", (JsonBody @{})) } catch {} }
+        if ($EngineRoom) { if ($j.job) { [void](Inside-Ask 'POST' "/job/$($j.job)/stop" @{}) } }
+        elseif ($j.job) { try { [void]$Quick.PostAsync("$Sd/sdcpp/v1/jobs/$($j.job)/cancel", (JsonBody @{})) } catch {} }
         $j.error = "Stopped: $why."; $j.resume = $false; AgentJob-Stage $j 'waking'
         Log "agent job $($j.id) stopped: $why"
     }
@@ -162,6 +163,7 @@ function Tick-AgentJob {
             $st = Status
             if ($script:Parked) { $j.wait = 'the GPU was freed on purpose; load any model to let it run'; return }
             if (($script:Switch -and $script:Switch.stage -notin 'done', 'error') -or $st.busy -gt 0 -or $st.answering -gt 0 -or $st.clip) { $j.wait = 'for other GPU work to finish'; return }
+            if ($EngineRoom) { AgentJob-Stage $j 'running'; return }   # it gets in line there, and its engine is loaded when its turn comes
             if ($st.engine -eq $j.engine -and $st.ready -and (-not $j.profile -or $st.profile -eq $j.profile)) { AgentJob-Stage $j 'running'; return }
             Start-Switch $j.engine $j.profile
             AgentJob-Stage $j 'switching'
@@ -174,6 +176,7 @@ function Tick-AgentJob {
         }
         'running' {
             if (((Get-Date) - $j.at).TotalMinutes -gt $AgentJobMax) { Stop-AgentJob "it ran longer than $AgentJobMax minutes"; return }
+            if ($EngineRoom) { AgentJob-Inside $j; return }
             switch ($j.mode) {
                 'voice' {
                     if (-not $j.task) { $t = Start-Voice @{ text = $j.prompt; voice = [string]$j.opts['voice'] }; $t.agent = $true; $j.task = $t.id; return }

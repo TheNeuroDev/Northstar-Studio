@@ -234,7 +234,7 @@ async fn chat_and_the_line_take_turns() {
     assert_eq!(m.job(2).state, State::Waiting, "first come, first served");
     page.await.unwrap();
     assert_eq!(m.e.want(Need::Chat, false, None).await, UseSay::Ready);
-    let t = m.e.talking(CHAT_PAUSE);
+    let t = m.e.talking("chat:x", CancellationToken::new());
     tokio::time::sleep(CHAT_PAUSE + Duration::from_millis(600)).await;
     assert_eq!((m.job(2).state, m.e.now().loaded.clone()), (State::Waiting, Some(Need::Chat)), "an answer is finished first");
     drop(t);
@@ -248,7 +248,7 @@ async fn chat_and_the_line_take_turns() {
     // And the other way round: Run now stops an answer.
     m.e.want(Need::Chat, false, None).await;
     m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
-    let t = m.e.talking(CHAT_PAUSE);
+    let t = m.e.talking("chat:x", CancellationToken::new());
     m.ask(4, "fast").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(m.job(4).state == State::Waiting && !t.stop.is_cancelled());

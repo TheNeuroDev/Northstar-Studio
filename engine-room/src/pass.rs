@@ -59,6 +59,15 @@ impl Door {
         if r.status() != StatusCode::OK { return None; }
         Some(r.into_body().collect().await.ok()?.to_bytes())
     }
+    /// Tells the gateway something (gw\engineroom.ps1). It may be starting again just now: then it is told a little later.
+    pub async fn tell(&self, path: &str, what: &serde_json::Value) {
+        for wait in [0, 3, 15, 60] {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            let Some(r) = self.address(path).and_then(|u| Request::builder().method(Method::POST).uri(u).header(header::HOST, &self.upstream).header(header::CONTENT_TYPE, "application/json").header("x-northstar-door", &self.key).header("x-northstar-caller", "owner").header("x-northstar-host", "127.0.0.1").header(header::ORIGIN, "http://127.0.0.1").body(Body::from(what.to_string())).ok()) else { return };
+            if self.client.request(r).await.is_ok_and(|r| r.status().is_success()) { return; }
+        }
+        log::line(&format!("the gateway could not be told: {path}"));
+    }
 }
 
 async fn take(r: Response<Body>, gzip: bool, head: bool) -> Response<Body> {

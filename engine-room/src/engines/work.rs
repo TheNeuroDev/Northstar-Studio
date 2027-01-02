@@ -15,7 +15,7 @@ const SILENT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 90 });
 const LONG: Duration = Duration::from_secs(3600);
 
 pub enum End {
-    Made(Vec<Made>, i64),
+    Made(Vec<Made>),
     Failed(String),
     /// The engine did not answer any more: it has to be started again.
     Hangs(String),
@@ -60,9 +60,9 @@ pub async fn make(d: &Data, job: &Job, ask: Value, at: &At, model: &str, p: &Pro
         "music" => song(&ask, at, model, p, stop).await,
         k => Err(End::Failed(format!("This Northstar doesn't know how to make \"{k}\"."))),
     };
-    r.map_or_else(|e| e, |(m, ms)| End::Made(m, ms))
+    r.map_or_else(|e| e, End::Made)
 }
-type Got = Result<(Vec<Made>, i64), End>;
+type Got = Result<Vec<Made>, End>;
 
 async fn picture(job: &Job, ask: &Value, at: &At, model: &str, p: &Progress, stop: &CancellationToken) -> Got {
     const WHAT: &str = "The image engine";
@@ -106,7 +106,7 @@ async fn picture(job: &Job, ask: &Value, at: &At, model: &str, p: &Progress, sto
         let (fps, frames) = (json::number(result.get("fps")).unwrap_or(0.0), json::number(result.get("frame_count")).unwrap_or(0.0));
         let e = json!({ "kind": "video", "mime": result.get("mime_type"), "prompt": ask.get("prompt"), "width": n(ask.get("width")), "height": n(ask.get("height")), "seed": seed(ask.get("seed")), "steps": n(sample("sample_steps")), "fps": fps, "frames": frames as i64, "duration": if fps > 0.0 { (frames / fps * 100.0).round() / 100.0 } else { 0.0 }, "model": label(None), "parent": meta("parent"), "format": format, "ms": ms });
         out.push(Made { bytes: bytes(result.get("b64_json"), WHAT)?, ext: format.into(), entry: object(e), face: face.and_then(|f| B64.decode(f).ok()) });
-        return Ok((out, ms));
+        return Ok(out);
     }
     let format = json::text(result.get("output_format"));
     let format = if format.is_empty() { "png" } else { format };
@@ -119,7 +119,7 @@ async fn picture(job: &Job, ask: &Value, at: &At, model: &str, p: &Progress, sto
         out.push(Made { face: Some(b.clone()), bytes: b, ext: if format == "jpeg" { "jpg".into() } else { format.into() }, entry: object(e) });
     }
     if out.is_empty() { return Err(End::Failed(format!("{WHAT} finished but made no picture."))); }
-    Ok((out, ms))
+    Ok(out)
 }
 /// The gallery keeps seeds as text: some are longer than a browser can count.
 fn seed(v: Option<&Value>) -> Value { match v { Some(Value::String(s)) => s.clone().into(), Some(Value::Number(n)) => n.to_string().into(), _ => "".into() } }
@@ -140,7 +140,7 @@ async fn upscale(d: &Data, ask: &Value, at: &At, stop: &CancellationToken) -> Go
     let b = bytes(v.get("images").and_then(|i| i.get(0)).and_then(|i| i.get("b64_json")), WHAT)?;
     let times = n(v.get("scale")).unwrap_or(4) * n(v.get("repeats")).unwrap_or(1);
     let e = json!({ "kind": "image", "prompt": json::text(src.get("prompt")), "width": n(v.get("width")), "height": n(v.get("height")), "seed": seed(src.get("seed")), "steps": src.get("steps"), "model": format!("{} {times}x", if with.is_empty() { "Real-ESRGAN" } else { with }), "mode": "upscale", "parent": gallery::id(&src), "format": "png", "ms": ms });
-    Ok((vec![Made { face: Some(b.clone()), bytes: b, ext: "png".into(), entry: object(e) }], ms))
+    Ok(vec![Made { face: Some(b.clone()), bytes: b, ext: "png".into(), entry: object(e) }])
 }
 async fn voice(ask: &Value, at: &At, model: &str, stop: &CancellationToken) -> Got {
     const WHAT: &str = "The voice engine";
@@ -148,7 +148,7 @@ async fn voice(ask: &Value, at: &At, model: &str, stop: &CancellationToken) -> G
     let v = read(&whole(at, "/tts", ask, WHAT, stop).await?, WHAT)?;
     let ms = n(v.get("ms")).unwrap_or(0);
     let e = json!({ "kind": "voice", "mime": "audio/wav", "prompt": json::text(ask.get("text")), "voice": if who.is_empty() { "Default" } else { who }, "duration": v.get("seconds"), "model": model, "format": "wav", "ms": ms });
-    Ok((vec![Made { bytes: bytes(v.get("wav"), WHAT)?, ext: "wav".into(), entry: object(e), face: None }], ms))
+    Ok(vec![Made { bytes: bytes(v.get("wav"), WHAT)?, ext: "wav".into(), entry: object(e), face: None }])
 }
 async fn song(ask: &Value, at: &At, model: &str, p: &Progress, stop: &CancellationToken) -> Got {
     const WHAT: &str = "The music engine";
@@ -190,5 +190,5 @@ async fn song(ask: &Value, at: &At, model: &str, p: &Progress, stop: &Cancellati
     let or = |v: Option<&Value>, other: Value| v.filter(|v| json::yes(Some(v))).cloned().unwrap_or(other);
     let ms = t.elapsed().as_millis() as i64;
     let e = json!({ "kind": "music", "mime": if ext == "mp3" { "audio/mpeg".to_string() } else { format!("audio/{ext}") }, "prompt": wants("prompt"), "caption": json::text(first.get("prompt")), "lyrics": or(first.get("lyrics"), or(body.get("lyrics"), "".into())), "duration": or(m.get("duration"), or(body.get("audio_duration"), 0.into())), "bpm": m.get("bpm"), "key": json::text(m.get("keyscale")), "seed": json::text(first.get("seed_value")), "model": model, "format": ext, "ms": ms });
-    Ok((vec![Made { bytes: b, ext, entry: object(e), face: None }], ms))
+    Ok(vec![Made { bytes: b, ext, entry: object(e), face: None }])
 }

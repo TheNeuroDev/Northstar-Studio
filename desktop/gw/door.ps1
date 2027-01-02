@@ -6,9 +6,11 @@
 #
 #   gateway.ps1 (the scheduled task) -> northstar.exe on 1240 -> gateway.ps1 again, behind it on 1241
 $BehindDoor = 0; $DoorKey = ''; $DoorWhy = ''
+$EngineRoom = ''    # where the front door runs the engines (engine-room\src\engines), for this gateway alone: gw\engineroom.ps1 uses it. '' = mode.ps1 does
 $DataNew = $false   # chats, memory and the gallery's list are the front door's (engine-room\src\data): it keeps the old files current
-if ($env:NORTHSTAR_BEHIND_DOOR -match '^\d{1,5}$' -and $env:NORTHSTAR_DOOR_KEY -match '^[0-9a-f]{64}$') { $BehindDoor = [int]$env:NORTHSTAR_BEHIND_DOOR; $DoorKey = $env:NORTHSTAR_DOOR_KEY; $DataNew = $env:NORTHSTAR_DATA -eq 'new' }
-$env:NORTHSTAR_BEHIND_DOOR = $null; $env:NORTHSTAR_DOOR_KEY = $null; $env:NORTHSTAR_DATA = $null   # not for the programs this gateway starts (Code's agent)
+if ($env:NORTHSTAR_BEHIND_DOOR -match '^\d{1,5}$' -and $env:NORTHSTAR_DOOR_KEY -match '^[0-9a-f]{64}$') { $BehindDoor = [int]$env:NORTHSTAR_BEHIND_DOOR; $DoorKey = $env:NORTHSTAR_DOOR_KEY; $DataNew = $env:NORTHSTAR_DATA -eq 'new'; if ($env:NORTHSTAR_ENGINES -match '^http://127\.0\.0\.1:\d{1,5}/[0-9a-f]{64}$') { $EngineRoom = $env:NORTHSTAR_ENGINES } }
+$env:NORTHSTAR_BEHIND_DOOR = $null; $env:NORTHSTAR_DOOR_KEY = $null; $env:NORTHSTAR_DATA = $null; $env:NORTHSTAR_ENGINES = $null   # not for the programs this gateway starts (Code's agent)
+if (-not $EngineRoom) { $env:NORTHSTAR_MODEL_URL = $null; $env:NORTHSTAR_MODEL_KEY = $null }   # these are: it is how Code, Clip and 3D models reach the model
 
 # A key that a test copy left behind (the computer was switched off meanwhile) opens nothing any more.
 if (-not $BehindDoor) { Remove-Item -LiteralPath "$Root\secrets\door-key.txt" -Force -ErrorAction SilentlyContinue }

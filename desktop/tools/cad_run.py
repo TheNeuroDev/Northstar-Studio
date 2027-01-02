@@ -11,6 +11,7 @@ Input travels in environment variables, never on the command line:
     NORTHSTAR_CAD_PARAMS   path of a JSON file of params to set before building (optional)
     NORTHSTAR_CAD_IMPORT   path of a STEP file to open instead (no Chat model): preview and STL, 3MF, GLB copies
     NORTHSTAR_CAD_LLM      the Chat model's OpenAI-style address (default http://127.0.0.1:8099/v1)
+    NORTHSTAR_CAD_KEY      the key for it, when Northstar's front door runs the engines
     NORTHSTAR_CAD_MODEL    the model alias to ask (default northstar-chat)
 
 Progress goes to the status file the gateway polls:
@@ -118,6 +119,7 @@ def ask_llm(messages: list[dict], job: Job, timeout: float, label: str = "Writin
     (chat_template_kwargs, as Chat does; models without a thinking switch ignore it): a reasoning model can
     otherwise think for several minutes before it writes the first line of the script."""
     base = os.environ.get("NORTHSTAR_CAD_LLM", "http://127.0.0.1:8099/v1").rstrip("/")
+    key = os.environ.get("NORTHSTAR_CAD_KEY", "")
     if not re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", base):
         raise RuntimeError("the Chat model address must be on this computer (127.0.0.1)")
     body = {"model": os.environ.get("NORTHSTAR_CAD_MODEL", "northstar-chat"), "messages": messages,
@@ -125,7 +127,7 @@ def ask_llm(messages: list[dict], job: Job, timeout: float, label: str = "Writin
     if not think:
         body["chat_template_kwargs"] = {"enable_thinking": False}
     req = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})})
     out, start, last, thought = [], time.time(), 0.0, False
     job.write(message=f"{label} · waiting for the Chat model")
     try:
