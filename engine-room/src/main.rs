@@ -25,6 +25,7 @@ mod gateway;
 mod live;
 mod log;
 mod models;
+mod network;
 mod page;
 mod pass;
 mod platform;
@@ -119,13 +120,17 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
             return files::problem(e.code, &e.say);
         }
     };
+    let owner = who.owns(&rules);
+    if !owner && access::owners_only(method.as_str(), &path) { hear_out(req.into_body()).await; return files::problem(403, "Only the owner of this PC can change models and downloads."); }
+    if !who.here() && path.eq_ignore_ascii_case("/gw/models/engine-delete") { hear_out(req.into_body()).await; return files::problem(403, "Engine files can only be deleted on the PC itself."); }
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
-    if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, req).await; }
+    if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, owner, req).await; }
     if let Some((f, get)) = models::routes::mine(door, &path) { return models::routes::serve(f, get, req).await; }
-    if models::files::mine(door, &path) { return models::files::serve(door, req).await; }
+    if models::files::mine(door, &path) { return models::files::serve(door, owner, req).await; }
     if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, &who, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
-    if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers()); }
+    if path == "/api/v1/network" { return network::serve(door, owner, req).await; }
+    if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers(), owner); }
     if path == "/api/v1/frame" && method == Method::POST {
         use http_body_util::{BodyExt, Limited};
         return match Limited::new(req.into_body(), 4096).collect().await { Ok(b) => page::choose(door, &b.to_bytes()), Err(_) => files::problem(400, "use: new or old") };
@@ -373,6 +378,7 @@ async fn run(a: Args) -> Result<(), String> {
         }).await;
     }
     let (engines, inside, heard) = match room { Some((e, i, l, h)) => (Some(e), Some(i), Some((l, h))), None => (None, None, None) };
+    network::settle(&settings.root);
     let live = live::Live::new();
     let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("downloads").and_then(serde_json::Value::as_str) == Some("new") } else { a.downloads };
     let (fetch, ends) = match (&data, &engines) {
@@ -385,6 +391,7 @@ async fn run(a: Args) -> Result<(), String> {
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
+    network::tell(&door);
     if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
     if let (Some((l, h)), Some(e)) = (heard, door.engines.clone()) { engines::inside::serve(l, door.clone(), e); tokio::spawn(news(door.clone(), h)); }
     let end = tokio_util::sync::CancellationToken::new();
