@@ -289,7 +289,7 @@ function Tick-Switch {
                 $msg = try { ($Json.DeserializeObject($body))['error'] } catch { $body }
                 # stable-diffusion.cpp dropped models/load (and upscale) on 2026-11-24: scripts\install.ps1 pins the last release that has them.
                 if ($code -eq 404 -and -not $msg) { $msg = "this image engine is too new for Northstar. Delete the folder $Root\sd and paste the install line from the Northstar GitHub page again: it gets the version that works" }
-                $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed ($code): $body"
+                $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed, HTTP $code, $msg"
             } catch { $cur.stage = 'error'; $cur.error = "model load failed: $($_.Exception.InnerException.Message)" }
         }
     }
