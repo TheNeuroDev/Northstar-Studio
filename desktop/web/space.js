@@ -195,27 +195,47 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
 };
 
 // The loading screen (#splash, index.html) and how the page comes in. main.js says what has arrived:
-//   Entrance.start(line)  the page's scripts all run; line = what is read next      Entrance.step(p)  how far that is
+//   Entrance.start(text)  the page's scripts all run; text = what is read next      Entrance.step(p)  that much is in
+//   Entrance.wait([[text, promise], …])  the last things to read: each counts as it comes in, and the line names the first that hasn't
 //   await Entrance.ready(plain)  everything is in: ends when the page may be used. plain = without the flash (something is wrong)
 const Entrance = (() => {
   const splash = document.getElementById('splash'), line = document.getElementById('splashText'), root = document.documentElement;
   const less = matchMedia('(prefers-reduced-motion: reduce)'), motion = () => root.dataset.motion || (less.matches ? 'calm' : 'full');
-  const installing = !!line.textContent, FILES = +document.currentScript.dataset.files, QUIET = 15000;   // QUIET: this long without a file, and the page isn't coming
-  let sky = null, started = false, failed = false, inside = false, done = null, got = 0, heard = performance.now();
+  const more = document.getElementById('splashMore'), name = document.createElement('span'), num = document.createElement('span');
+  const installing = !!line.textContent, FILES = +document.currentScript.dataset.files, STALL = 3000, QUIET = 15000;   // this long with nothing coming in: the line says so; the page isn't coming
+  let sky = null, started = false, failed = false, inside = false, done = null, p = 0, now = 'Loading the interface', turned = -1e9, quiet = 0, seen = performance.now(), stalled = false;
 
-  // Its text fades when it changes. What is being installed (the gateway puts it there) stays: that takes longest.
-  function say(text) { if (line.textContent === text) return; line.classList.add('turn'); setTimeout(() => { line.textContent = text; line.classList.remove('turn'); }, 150); }
-  function step(p) { if (sky) sky.progress(p); splash.style.setProperty('--p', p); }
+  // The line: what is waited for right now, and how much of everything is in. Both only from what really arrived, never from a clock.
+  // A name fades when it changes, a number just counts. What is being installed (the gateway puts it there) stays instead: that takes longest.
+  const put = (e, text) => { if (e.to === text) return; e.to = text; e.classList.add('turn'); setTimeout(() => { e.textContent = e.to; e.classList.remove('turn'); }, 150); };
+  if (!installing) { num.setAttribute('aria-hidden', 'true'); line.append(name, num); name.textContent = name.to = now; num.textContent = ' · 0%'; }
+  function step(to) {
+    p = Math.max(p, to); if (sky) sky.progress(p); splash.style.setProperty('--p', p); num.textContent = ` · ${Math.floor(p * 100 + 1e-6)}%`;
+    quiet = 0; if (stalled) { stalled = false; put(more, ''); if (sky) sky.retry(); }
+  }
 
   // Every file of the page counts, as it comes in; what main.js reads after them is the rest.
-  const file = e => { const t = e.target; if (started || !t || !(t.tagName === 'SCRIPT' && t.src || t.tagName === 'LINK' && t.rel === 'stylesheet')) return; heard = performance.now(); got++; if (FILES) step(.7 * Math.min(1, got / FILES)); };
-  document.addEventListener('load', file, true);   // on the document: a file's own load never reaches the window
+  const have = new Set(), isFile = t => t && (t.tagName === 'SCRIPT' && t.src || t.tagName === 'LINK' && t.rel === 'stylesheet');
+  document.addEventListener('load', e => { if (started || !isFile(e.target)) return; have.add(e.target); if (FILES) step(.7 * Math.min(1, have.size / FILES)); }, true);   // on the document: a file's own load never reaches the window
+  // The first file that isn't in yet belongs to the last data-step before it (index.html).
+  function waitsFor() { let at = ''; for (const e of document.querySelectorAll('link[rel=stylesheet], script[src]')) { at = e.dataset.step || at; if (!have.has(e)) return at; } }
+  function look() {
+    const t = performance.now(); quiet += Math.min(t - seen, 500); seen = t;   // a phone that was put away in between didn't wait
+    if (!started) { now = waitsFor() || now; if (quiet > QUIET) return fail(); }
+    if (!installing && t - turned > 400 && name.to !== now) { turned = t; put(name, now); }   // long enough to read: what went by faster is left out
+    if (quiet < STALL) return;
+    const text = `No data received for ${Math.floor(quiet / 1000)} s`;
+    if (stalled) { more.to = text; if (!more.classList.contains('turn')) more.textContent = text; } else { stalled = true; put(more, text); if (sky) sky.fail(); }   // the space stands still too, until something comes
+  }
+  const watch = setInterval(look, 100);
   // A page that isn't complete never shows: it says so, and Try again asks for it once more.
   function fail() {
-    if (started || failed) return; failed = true; if (sky) sky.fail(); splash.classList.add('failed'); say("Northstar didn't load completely");
-    document.getElementById('splashMore').textContent = 'The connection to your computer was cut off, or it is very busy.'; const b = document.getElementById('splashAgain'); b.onclick = () => location.reload(); b.hidden = false;
+    if (started || failed) return; failed = true; clearInterval(watch); if (sky) sky.fail(); const b = document.getElementById('splashAgain'); b.onclick = () => location.reload();
+    for (const e of [name, num, more]) e.classList.add('turn'); setTimeout(() => { splash.classList.add('failed'); num.textContent = ''; b.hidden = false; }, 150);   // while the line is out of sight: it needs more room now
+    put(installing ? line : name, "Northstar didn't load completely");
+    put(more, `Stopped at ${Math.floor(p * 100)}% while ${now[0].toLowerCase() + now.slice(1)}. The connection to your computer was lost, or the computer is busy.`);
   }
-  addEventListener('load', () => setTimeout(fail)); const watch = setInterval(() => { if (started || failed) clearInterval(watch); else if (performance.now() - heard > QUIET) fail(); }, 1000);
+  addEventListener('load', () => setTimeout(() => { if (!started) now = waitsFor() || now; fail(); }));
 
   // Every part starts smaller, along the line between its place and the star: that is what it looks like when it comes from
   // there. First the frame, then what is in it. Only what is on the screen moves.
@@ -249,13 +269,16 @@ const Entrance = (() => {
   function skip(e) { if (!sky || failed || e.target.closest && e.target.closest('button') || e.type === 'keydown' && (e.key === 'Tab' || e.key === 'Shift' || e.metaKey || e.ctrlKey || e.altKey)) return; sky.skip(); }
   addEventListener('pointerdown', skip, true); addEventListener('keydown', skip, true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && sky) sky.draw(); });   // a phone may have thrown the picture away
-  if (!installing) say('Opening Northstar');
 
   return {
-    start(text) { started = true; step(.7); if (!installing) say(text); }, step,
+    start(text) { started = true; now = text; step(.7); }, step,
+    wait(list) {
+      const left = [...list], from = p, next = () => { if (left.length) now = left[0][0]; }; next();
+      for (const x of list) Promise.resolve(x[1]).catch(() => {}).then(() => { left.splice(left.indexOf(x), 1); next(); if (done) return; step(from + (1 - from) * (1 - left.length / list.length)); });
+    },
     ready(plain) {
       return new Promise(r => {
-        done = r; if (!sky) return arrive(); if (plain) sky.skip(); step(1); splash.classList.add('ready'); sky.ready();
+        done = r; clearInterval(watch); if (!sky) return arrive(); if (plain) sky.skip(); step(1); splash.classList.add('ready'); sky.ready();
         setTimeout(() => { if (!document.hidden) arrive(); }, 5000);   // whatever happens to the picture, the page comes
       });
     },

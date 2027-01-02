@@ -8,7 +8,8 @@
 // doesn't arrive at first. Then the star comes near, flashes once at 125% and goes, and nothing on the page is suddenly there:
 // every part starts out of sight. With reduced motion nothing flies or flashes. After a
 // press, or with a gateway that answers 503: no flash, at once. A list that never answers doesn't keep the loading screen up. A page that isn't complete never
-// shows: it says so and Try again gets it. Without space.js the page still opens. No script errors.
+// shows: it says so and Try again gets it. The line names what is waited for and how much is in, never more than has really
+// arrived; when nothing comes for 3 seconds it says so and the stars stand still, until something does. Without space.js the page still opens. No script errors.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path'), http = require('http');
@@ -21,7 +22,7 @@ const UI = { labels: { fast: 'Test Fast' }, picker: [['fast', 'Fast', 'test mode
 const STATUS = { engine: 'image', ready: true, profile: null, image: 'ready', llm: false, code: false, ws: true, chat_model: 'Test Chat', code_model: 'Test Chat', same_model: true, busy: 0, switching: null, pending: 0, tasks: 0,
   saved: 3, cost: { today_c: 1, idle_c: 1, w: 80 }, answering: 0, clip: null, parked: true, running: [], installed: { edit: true, upscale: true, video: true, voice: true, music: true, fast: true, code: true, clip: true } };
 const ITEMS = [3, 2, 1].map(i => ({ id: `job${i}-0`, job: `job${i}`, kind: 'image', mode: 'generate', file: `x${i}.png`, thumb: `t${i}.jpg`, prompt: `picture ${i}`, width: 512, height: 512, created: 1765000000000 + i }));
-let mode = 'slow';   // slow | down (503) | stuck (the gallery never answers) | css (stylesheets take 1.5 s) | drop (code.css fails twice) | gone (code.css never comes) | nojs (no main.js) | bare (no space.js) | none (neither)
+let mode = 'slow';   // slow | down (503) | stuck (the gallery never answers) | css (stylesheets take 1.5 s) | drop (code.css fails twice) | gone (code.css never comes) | hold (chat.js takes 6 s) | nojs (no main.js) | bare (no space.js) | none (neither)
 let drops = 0; const HELD = 1500;
 const server = http.createServer((q, r) => {
   const p = q.url.split('?')[0];
@@ -33,7 +34,7 @@ const server = http.createServer((q, r) => {
   const f = path.join(WEB, p.slice(1));
   if (p === '/code.css' && (mode === 'gone' || mode === 'drop' && drops++ < 2)) return setTimeout(() => q.socket.destroy(), 60);
   if (p === '/main.js' && /^(nojs|none)$/.test(mode) || p === '/space.js' && /^(bare|none)$/.test(mode)) return send(50, 404, 'text/plain', '');
-  if (/^\/[\w-]+\.(js|css|webmanifest)$/.test(p) && fs.existsSync(f)) return send(p.endsWith('.css') ? (mode === 'css' ? HELD : 60) : 120, 200, p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : 'application/json', fs.readFileSync(f));
+  if (/^\/[\w-]+\.(js|css|webmanifest)$/.test(p) && fs.existsSync(f)) return send(p === '/chat.js' && mode === 'hold' ? 6000 : p.endsWith('.css') ? (mode === 'css' ? HELD : 60) : 120, 200, p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : 'application/json', fs.readFileSync(f));
   if (p === '/gw/ui.js') return send(400, 200, 'text/javascript', 'window.NORTHSTAR_UI = ' + JSON.stringify(UI) + ';');
   if (!p.startsWith('/gw/') && !p.startsWith('/llm/')) return send(50, 404, 'text/plain', '');
   if (mode === 'down') return json({ error: 'The gateway is not running.' }, 50, 503);
@@ -44,14 +45,16 @@ const server = http.createServer((q, r) => {
   return json({});
 });
 // In the page, from before its first paint: what each frame shows.
-const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performance.now();
+const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performance.now(); let came = 0;
+  document.addEventListener('load', e => { if (e.target.tagName === 'SCRIPT' && e.target.src || e.target.tagName === 'LINK' && e.target.rel === 'stylesheet') came++; }, true);   // counted here too, apart from the page's own count
+  const words = id => { const e = document.getElementById(id); if (!e) return {}; const n = e.firstElementChild || e; return { text: n.textContent, all: e.textContent, seen: +getComputedStyle(n).opacity, high: e.textContent ? e.getBoundingClientRect().height : 0 }; };
   // What can be seen at once in the first picture of the page: only what is on the screen and not see-through, counted up through its parents.
   const popped = () => [...document.querySelectorAll('.shell *, .welcome *')].filter(e => { if (e.closest('svg') && e.tagName !== 'svg') return false; const k = getComputedStyle(e), own = k.backgroundImage !== 'none' || !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(k.backgroundColor) || parseFloat(k.borderTopWidth) > 0 && !/, 0\)$/.test(k.borderTopColor); if (e.childElementCount && !own) return false; const r = e.getBoundingClientRect(); if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight || getComputedStyle(e).visibility !== 'visible') return false;
     let a = 1; for (let q = e; q; q = q.parentElement) a *= +getComputedStyle(q).opacity; return a > .3; }).map(e => e.id || e.className || e.tagName + ' ' + e.textContent.slice(0, 20));
   const look = () => { const b = document.body, s = document.getElementById('splash'); if (b && s) { const c = getComputedStyle(s), rest = [...document.querySelectorAll('#splash ~ *')].filter(e => !/^(SCRIPT|LINK)$/.test(e.tagName)), hid = rest.every(e => { const k = getComputedStyle(e); return k.visibility === 'hidden' && k.opacity === '0'; }), on = c.display !== 'none' && c.visibility === 'visible' && c.position === 'fixed';
       const want = [...document.querySelectorAll('link[rel=stylesheet]')], html = getComputedStyle(document.documentElement), sky = typeof Entrance === 'undefined' ? null : Entrance.sky;
       if (!(on && hid) && !window.__pop) window.__pop = popped();
-      window.__f.push({ t: Math.round(performance.now() - t0), up: on && hid, bg: html.backgroundColor, color: html.getPropertyValue('--rose').trim(), mark: getComputedStyle(s.querySelector('svg')).filter, r: sky ? sky.star.r : 0, ray: sky ? sky.star.ray : 0, phase: sky ? sky.phase : '',
+      window.__f.push({ t: Math.round(performance.now() - t0), up: on && hid, bg: html.backgroundColor, color: html.getPropertyValue('--rose').trim(), mark: getComputedStyle(s.querySelector('svg')).filter, r: sky ? sky.star.r : 0, ray: sky ? sky.star.ray : 0, phase: sky ? sky.phase : '', came, line: words('splashText'), more: words('splashMore'),
         css: want.length >= 15 && want.every(l => { try { return l.sheet && l.sheet.cssRules.length; } catch { return false; } }),
         data: { studio: +(document.querySelector('#navCount') || {}).textContent > 0, chat: /My own chat/.test(b.textContent), code: /my-project/.test((document.querySelector('#projGrid') || {}).textContent || '') } }); }
     requestAnimationFrame(look); }; requestAnimationFrame(look); };
@@ -94,6 +97,20 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
         check(pop && !pop.length, `${sz} ${view}: nothing on the page is suddenly there (${pop ? pop.slice(0, 8).join(', ') || 'every part starts out of sight' : 'not looked'})`);
         check(!errs.length, `${sz} ${view}: no script errors${errs.length ? ' (' + errs[0] + ')' : ''}`);
       }
+      {   // The line under the stars: what is waited for, and how much is in.
+        const FILES = +html.match(/data-files="(\d+)"/)[1], pct = x => +(x.line.all.match(/(\d+)%$/) || [0, -1])[1], names = f => f.map(x => x.line.text).filter((t, i, a) => t && t !== a[i - 1]);
+        const pops = f => f.filter((x, i) => i && x.up && f[i - 1].up && ['line', 'more'].some(k => f[i - 1][k].text && x[k].text.replace(/\d+/, '') !== f[i - 1][k].text.replace(/\d+/, '') && Math.min(x[k].seen, f[i - 1][k].seen) > .35)).length;
+        for (const view of ['studio', 'chat', 'code']) {   // what it waits for after the files depends on which answer comes last
+          const { f } = await visit('slow', view, 'line-' + view), up = f.filter(x => x.up && x.line.all), seen = names(up), ahead = up.filter(x => pct(x) < 70 && pct(x) > 70 * x.came / FILES + .01), behind = up.filter(x => pct(x) < Math.floor(70 * Math.min(1, x.came / FILES) + 1e-6)), back = up.filter((x, i) => i && pct(x) < pct(up[i - 1]));
+          check(seen.length >= 4 && /^Loading (the interface|styles)$/.test(seen[0]) && seen.every(t => /^(Loading|Checking|Opening) /.test(t)) && /^(Checking engine status|Opening (chats|projects|gallery))$/.test(seen[seen.length - 1]), `${sz} ${view}: the line names each step (${seen.join(' > ')})`);
+          check(!ahead.length && !behind.length && !back.length && pct(up[up.length - 1]) === 100, `${sz} ${view}: its percentage is what has arrived, in every frame: never ahead of the files (${ahead.length}) or behind them (${behind.length}), never back (${back.length}), 100% at the end`);
+          check(!pops(f) && up.every(x => x.line.high < 25) && !f.some(x => x.more.text), `${sz} ${view}: it fades from one to the next (${pops(f)} sudden), stays on one line (${Math.max(...up.map(x => x.line.high)).toFixed(0)} px), and says nothing about waiting`);
+        }
+        const hold = await visit('hold', 'chat', 'hold', [2500, 6000]), h = hold.f, w = h.filter(x => /^No data received for \d+ s$/.test(x.more.text)), secs = [...new Set(w.map(x => +x.more.text.match(/\d+/)[0]))], after = w.length ? h.slice(h.indexOf(w[w.length - 1]) + 1) : [];
+        check(w.length && secs[0] === 3 && secs.length >= 3 && w.every(x => x.line.text === 'Loading Chat') && new Set(w.filter(x => x.t < w[w.length - 1].t - 250).map(pct)).size === 1 && !pops(h), `${sz}: one file that takes 6 s: the line says what it is and that nothing comes ("${w.length ? w[w.length - 1].line.all + ' / ' + w[w.length - 1].more.text : 'nothing'}"; seconds ${secs.join(', ')})`);
+        check(after.length && after.some(x => x.up && !x.more.text) && hold.gone && !hold.errs.length, `${sz}: and when it comes, that goes away and the page opens (${hold.gone} ms)`);
+        check(w.every(x => x.line.high + x.more.high < 50), `${sz}: both stay on one line each`);
+      }
       const calm = await visit('slow', 'studio', 'calm', [1500], { motion: 'reduce' }), again = await visit('slow', 'studio', 'again', [], { reload: true }), press = await visit('slow', 'studio', 'press', [], { press: true });
       check(calm.gone && calm.top <= 28 && !calm.flash && !calm.errs.length && calm.f.every(x => !/reach|flash|away/.test(x.phase)), `${sz}: with reduced motion nothing flies and nothing flashes (star at most ${calm.top.toFixed(1)}, usable ${calm.gone - calm.ready} ms after loading)`);
       check(again.gone && again.top > 34 && again.flash > 0 && again.gone - again.ready < 3500, `${sz}: loaded again in the same tab: the same entrance (${again.gone - again.ready} ms after loading)`);
@@ -120,7 +137,7 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `start-${sz}-failed.png`) });
         const said = await page.evaluate(() => ({ text: document.querySelector('#splash').innerText.replace(/\s+/g, ' ').trim(), shown: window.__f.some(x => !x.up) })); mode = 'slow'; await page.click('#splashAgain').catch(() => {}); await page.waitForFunction(() => document.querySelector('#splash.done'), null, { timeout: 12000 }).catch(() => {});
         const back = await page.evaluate(() => getComputedStyle(document.querySelector('.shell')).visibility); await ctx.close();
-        check(/didn't load completely.*Try again/.test(said.text) && !said.shown && back === 'visible', `${sz}: with a script missing the page doesn't show half: "${said.text}", and Try again opens it (${back})`);
+        check(/didn't load completely.*Stopped at \d+% while loading models and settings\..*Try again/.test(said.text) && !said.shown && back === 'visible', `${sz}: with a script missing the page doesn't show half: "${said.text}", and Try again opens it (${back})`);
       }
       const bare = await visit('bare', 'studio', 'bare');
       check(bare.gone && bare.f.filter(x => !x.up).every(x => x.data.studio), `${sz}: without space.js the page still opens, with your things in it (${bare.gone} ms)`);
