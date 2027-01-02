@@ -1,0 +1,45 @@
+# Throwaway: the chat engine's log with the real llama.cpp and a tiny model. Never merged.
+name: Quiet
+on: { push: { branches: ['try/**'] } }
+permissions: { contents: read }
+concurrency: { group: 'quiet-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  quiet:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\logs_private_test.ps1; exit $LASTEXITCODE
+      - if: always()
+        shell: powershell
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $ErrorActionPreference = 'Stop'; $d = "$env:RUNNER_TEMP\l"; mkdir $d | Out-Null; $logs = "$d\logs"; $root = $d
+          $r = (gh api 'repos/ggml-org/llama.cpp/releases?per_page=20' | ConvertFrom-Json) | ForEach-Object { $_.assets } | Where-Object { $_.name -match '^llama-b\d+-bin-win-cpu-x64\.zip$' } | Select-Object -First 1
+          "engine: $($r.name)"; curl.exe -fsSL -o "$d\e.zip" $r.browser_download_url; Expand-Archive "$d\e.zip" "$d\e"
+          curl.exe -fsSL -o "$d\m.gguf" https://huggingface.co/ggml-org-dev/stories260K/resolve/main/stories260K.gguf; "model: $((Get-Item "$d\m.gguf").Length)"
+          $exe = (Get-ChildItem "$d\e" -Recurse -Filter llama-server.exe)[0].FullName
+          $ast = [Management.Automation.Language.Parser]::ParseFile("$PWD\desktop\mode.ps1", [ref]$null, [ref]$null)
+          $ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and 'Start-Detached', 'Quiet-Llm' -contains $args[0].Name }, $true) | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }
+          function Ask($body) { Set-Content "$d\b.json" $body -Encoding ascii -NoNewline; $a = curl.exe -s -m 20 -H 'Content-Type: application/json' --data-binary "@$d\b.json" http://127.0.0.1:8099/v1/chat/completions; "   answer: $("$a".Substring(0, [Math]::Min(160, "$a".Length)))" }
+          function Run($name, $line) {
+            "=== $name"; Start-Detached $line "$logs\$name.log"
+            for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 500; if ((curl.exe -s http://127.0.0.1:8099/health) -match 'ok') { break } }; "   ready after $i looks; lines in the log by now: $(@(Get-Content "$logs\$name.log").Count)"
+            Ask '{"messages":[{"role":"user","content":"PLANTED hello"}],"max_tokens":8}'
+            Ask '{"messages":[{"role":"user","content":"PLANTED hello'
+            Ask '{"messages":[{"role":"user","content":"PLANTED hello"}],"max_tokens":8,"grammar":"root ::= PLANTED ("}'
+            Ask '{"messages":[{"role":"user","content":"PLANTED hello"}],"max_tokens":"PLANTED"}'
+            Ask '{"messages":"PLANTED"}'
+            Ask '{"messages":[{"role":"user","content":"PLANTED hello"}],"max_tokens":30,"tools":[{"type":"function","function":{"name":"planted_PLANTED","parameters":{"type":"object","properties":{"a":{"type":"string"}}}}}],"tool_choice":"required"}'
+            Start-Sleep 1; Get-Process findstr -ErrorAction SilentlyContinue | ForEach-Object { "   findstr: $([int]($_.WorkingSet64/1KB)) KB" }
+            Get-Process llama-server | Stop-Process -Force; Start-Sleep 1; "   findstr left: $(@(Get-Process findstr -ErrorAction SilentlyContinue).Count)"
+            $t = Get-Content "$logs\$name.log"; "   lines: $($t.Count), with the planted word: $(@($t -match 'PLANTED').Count)"; $t | ForEach-Object { "   | $_" } | Select-Object -First 400
+            return
+          }
+          $a = "--log-prefix --log-timestamps -m `"$d\m.gguf`" -a northstar-chat -c 2048 --jinja --parallel 1 --host 127.0.0.1 --port 8099"
+          Run 'raw' "`"$exe`" $a"; Run 'quiet' (Quiet-Llm "`"$exe`" $a")
+          "=== it can't start"; Start-Detached (Quiet-Llm "`"$exe`" --log-prefix --log-timestamps -m `"$d\none.gguf`" --port 8099") "$logs\none.log"; Start-Sleep 6; Get-Content "$logs\none.log" | ForEach-Object { "   | $_" }
+          "=== a switch it doesn't know"; Start-Detached (Quiet-Llm "`"$exe`" --log-prefix --nonsense") "$logs\arg.log"; Start-Sleep 4; Get-Content "$logs\arg.log" | ForEach-Object { "   | $_" }
+          if ((Get-Content "$logs\quiet.log" -Raw) -match 'PLANTED') { 'LEAK'; exit 1 }
