@@ -1,0 +1,59 @@
+# Throwaway: installs Clip for real and lets it hear a made-up video. Runs only on its own branch, which is never merged.
+name: Clip for real (throwaway)
+on:
+  push:
+    branches: [clip-for-real]
+permissions:
+  contents: read
+concurrency:
+  group: clip-for-real
+  cancel-in-progress: true
+jobs:
+  clip:
+    name: Clip on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Clip and use it
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'; $r = 'C:\ns\Engine'; New-Item -ItemType Directory -Force C:\ns | Out-Null; Copy-Item desktop $r -Recurse; New-Item -ItemType Directory -Force "$r\logs" | Out-Null
+          $env:NORTHSTAR_PART = 'clip'; . "$r\tools\install-state.ps1"
+          & "$r\tools\install-ffmpeg.ps1"; & "$r\tools\setup-uv.ps1"
+          $t = Get-Date; try { & "$r\tools\setup-clip.ps1" } catch { "SETUP FAILED: $_" }; "setup: $([int]((Get-Date) - $t).TotalSeconds) s"
+          Get-Content "$r\logs\clip-setup.log" | Select-Object -Last 60
+          $py = "$r\clip\.venv\Scripts\python.exe"; $sp = "$r\clip\.venv\Lib\site-packages"
+          "PyAV there: $(Test-Path "$sp\av"), yt-dlp there: $(Test-Path "$sp\yt_dlp")"
+          & "$r\tools\uv\uv.exe" pip list --python $py
+          "what autoclip does with sound:"; Get-ChildItem "$r\clip\src" -Recurse -Filter *.py | Select-String -Pattern '\bimport av\b|from av\b|faster_whisper|decode_audio|\.transcribe\(' | ForEach-Object { "  $($_.Path.Substring(18)):$($_.LineNumber) $($_.Line.Trim())" }
+          Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('C:\ns\said.wav')
+          $s.Speak(('The lighthouse keeper counted seven ships before the storm. Nobody believed the story until the morning, when the harbor was empty. ' * 5)); $s.Dispose()
+          $env:PATH = "$r\tools\ffmpeg\bin;$env:PATH"; cmd /c "ffmpeg -v error -y -f lavfi -i testsrc=s=1280x720:r=25 -i C:\ns\said.wav -shortest -c:v libx264 -c:a aac C:\ns\made-up.mp4 2>&1"
+          $env:AUTOCLIP_HOME = "$r\clip\home"; $env:HF_HOME = "$r\clip\hf"; $env:AUTOCLIP_OPENAI_KEY = 'local'; $env:NORTHSTAR_CLIP_SOURCE = 'C:\ns\made-up.mp4'; $env:HF_HUB_OFFLINE = '1'; $env:PYTHONIOENCODING = 'utf-8'
+          # No chat model here: the job hears the words, then stops where it would ask one.
+          cmd /c "`"$py`" -I -u -X utf8 `"$r\tools\clip_run.py`" --status C:\ns\status.json --count 1 2>&1" | Select-Object -Last 25
+          "STATUS: $(Get-Content C:\ns\status.json -Raw)"
+          @'
+          import sys; sys.path.insert(0, r'C:\ns\Engine\tools')
+          import clip_sound; clip_sound.without_pyav()
+          from faster_whisper import WhisperModel
+          import os, faster_whisper.transcribe as t
+          m = WhisperModel('large-v3-turbo', device='cpu', compute_type='int8')
+          said = ' '.join(s.text for s in m.transcribe(r'C:\ns\made-up2.mp4')[0]); print('HEARD:', said[:400]); print('PyAV opened:', hasattr(sys.modules['av'], 'open'))
+          '@ | Set-Content C:\ns\hear.py -Encoding ascii
+          cmd /c "ffmpeg -v error -y -f lavfi -i testsrc=s=320x240:r=25 -t 14 -i C:\ns\said.wav -shortest -c:v libx264 -c:a aac C:\ns\made-up2.mp4 2>&1"
+          cmd /c "`"$py`" -I -u -X utf8 C:\ns\hear.py 2>&1" | Select-Object -Last 12
+          # The way it was: the newest PyAV with the one file missing that Windows blocked.
+          & "$r\tools\uv\uv.exe" pip install --python $py --target C:\ns\old av==19.2.0
+          Remove-Item C:\ns\old\av.libs\libvmaf-*.dll
+          cmd /c "`"$py`" -I -c `"import sys; sys.path.insert(0, r'C:\ns\old'); import faster_whisper`" 2>&1" | Select-Object -Last 3
+          cmd /c "`"$py`" -I -c `"import sys; sys.path[:0] = [r'C:\ns\Engine\tools', r'C:\ns\old']; import clip_sound; clip_sound.without_pyav(); import faster_whisper; print('loads with a broken PyAV beside it')`" 2>&1" | Select-Object -Last 3
+          "the other packages with the month rule:"
+          & "$r\tools\uv\uv.exe" venv --python 3.11 C:\ns\sp
+          foreach ($l in 'sherpa-onnx numpy soundfile', 'cadquery==2.8.0') { $a = "pip install --dry-run --python C:\ns\sp\Scripts\python.exe $(Get-OldEnough) $l"; cmd /c "`"$r\tools\uv\uv.exe`" $a 2>&1" | Select-Object -Last 4 }
+          & "$r\tools\uv\uv.exe" pip install --python C:\ns\sp\Scripts\python.exe torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+          $a = "pip install --python C:\ns\sp\Scripts\python.exe $(Get-OldEnough) chatterbox-tts soundfile `"setuptools<81`""; cmd /c "`"$r\tools\uv\uv.exe`" $a 2>&1" | Select-Object -Last 130
+          exit 0
