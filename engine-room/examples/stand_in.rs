@@ -2,6 +2,7 @@
 //! the voice server and ACE-Step, without a model. Which one it is it tells by what it is told. What goes wrong is written in a file
 //! `stand-in.json` beside the program, read again at each request:
 //!   {"load_ms": 300, "refuse": "CUDA error: out of memory", "job_ms": 500, "die": "job", "hang": true, "child": true}
+//! `--version` says "version", and ends with the code "no_start".
 //! "refuse_if": "--an-option" refuses only when it is told that. `--help` lists the options of "knows", or two new ones.
 //! It writes one line per start, job and end into `stand-in.log` there. (Not part of Northstar: `cargo build` leaves it out.)
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::possible_missing_else, clippy::zombie_processes)]
@@ -27,6 +28,7 @@ fn main() {
     let home = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
     let after = |n: &str| a.iter().position(|x| x == n).and_then(|i| a.get(i + 1)).cloned();
     if a.iter().any(|x| x == "--sleep") { std::thread::sleep(Duration::from_secs(600)); return; } // a child of an engine
+    if a.iter().any(|x| x == "--version") { let v = std::fs::read(home.join("stand-in.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default(); println!("version: {} (abc)", v["version"].as_str().unwrap_or("100")); std::process::exit(v["no_start"].as_i64().unwrap_or(0) as i32); }
     if a.iter().any(|x| x == "--list-devices") { println!("Available devices:\n  Vulkan0: Built in (512 MiB)\n  Vulkan1: Red (12288 MiB, 12000 MiB free)"); return; }
     let env = |n: &str| std::env::var(n).unwrap_or_default();
     if a.iter().any(|x| x == "--help") {

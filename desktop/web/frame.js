@@ -48,6 +48,11 @@ function enter(where, o = {}) {
 }
 function leave(draws = true) { if (!mine) return; made[mine].now?.hide?.(); made[mine].box.hidden = true; mine = ''; page.classList.remove('has-own'); if (draws) draw(); }
 
+// Manage has something for you (a tested update): a quiet dot on it, never a message. It is known without going online (manage-updates.js).
+function dot(n) {
+  const b = nav.find(b => b.dataset.go === 'manage'); let d = b && $('.news', b); if (!b || !d === !n) return;
+  if (n) { b.append(d = el('i', 'news')); b.setAttribute('aria-label', 'Manage, updates are there'); requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('on'))); } else { d.classList.remove('on'); d.classList.remove('news'); b.removeAttribute('aria-label'); setTimeout(() => d.remove(), 300); }
+}
 for (const b of nav) b.onclick = () => go(b.dataset.go);
 arrows($('#sections'), () => nav);
 
@@ -208,6 +213,7 @@ function ready(anyway) {
   const inIs = () => { setTimeout(() => { usable = true; draw(); }, 1200); heard.dispatchEvent(new Event('open')); if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const o = performance.mark('northstar-open'); api?.log(`opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight} usable=${Math.round(o.startTime)}`); })); };
   if (Way) Way.ready(anyway || live.up !== true).then(inIs); else { $('#splash').classList.add('done'); inIs(); }   // plain, without the flash, when something is wrong
 }
+if (OWN.manage) live.on(kind => { if (kind === 'manage' && live.manage?.updates) dot(live.manage.updates.news > 0); });
 look.start(() => api);
 activity.start({ go, act: k => { leave(); api?.act(k); }, inside: () => api });
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });

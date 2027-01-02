@@ -10,6 +10,7 @@
 //!   northstar data old-files --root ...                  before the way back: a full copy, then both sides get what the other has.
 //!                                                        1: not all of it could be written now. 3: the store can't be used
 //!   northstar data import [--trial] --root ...           moves them into the store, or only tries it, with a report
+//!   northstar update --root ...                          puts a new version of itself in place (manage\renew.rs). Started by itself
 //!   northstar data locks --root ...                      what opens the store on this computer by itself, also while Northstar runs
 //!   northstar data recovery-code --root ...              makes the code for paper that opens the store, or a copy of it, when this computer can't any more
 //!   northstar data recover --root ...                    opens it with that code: on another computer, or after Windows was reset
@@ -236,6 +237,7 @@ fn recover(p: &data::Places) -> data::Res<(String, bool)> {
 
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("data") { return data_command(); }
+    if std::env::args().nth(1).as_deref() == Some("update") { return manage::renew::command(); }
     let a = match args() { Ok(a) => a, Err(m) => { println!("{m}"); return if m.starts_with("northstar ") { ExitCode::SUCCESS } else { ExitCode::from(2) }; } };
     log::start(&a.root);
     let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(32).enable_all().build() else { return ExitCode::from(COULD_NOT_START) };
@@ -373,6 +375,8 @@ async fn run(a: Args) -> Result<(), String> {
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
     let settings = settings::Settings::new(a.root.clone());
+    // Before any engine or anything else is used: what an update left half done. A test copy leaves that to the live Northstar.
+    let mended = if a.beside.is_none() || cfg!(debug_assertions) { manage::renew::at_start(&a.root, port); let r = a.root.clone(); tokio::task::spawn_blocking(move || manage::updates::mend(&r)).await.ok().flatten() } else { None };
     let data = store(&a, &settings)?;
     let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("engines").and_then(serde_json::Value::as_str) == Some("new") } else { a.engines };
     let room = match &data { Some(d) if wanted => match room(&a, &settings, d.clone(), &key).await { Ok(r) => Some(r), Err(e) => { log::line(&format!("the engines can't be run from here, so the old gateway runs them: {e}")); d.notice(format!("Northstar runs the AI engines the old way for now: {e}")); None } }, _ => None };
@@ -398,6 +402,8 @@ async fn run(a: Args) -> Result<(), String> {
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
+    let _ = door.manage.port.set(port);
+    manage::updates::begin(&door, mended);
     network::tell(&door);
     if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
     manage::begin(&door);

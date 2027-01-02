@@ -129,6 +129,7 @@ impl Models {
     fn part(&self, name: &str) -> Option<&Map<String, Value>> { self.0.get(name)?.as_object() }
     pub fn profile(&self, name: &str) -> Option<&Map<String, Value>> { self.part("profiles")?.get(name)?.as_object() }
     pub fn label(&self, name: &str) -> String { self.profile(name).map(|p| json::text(p.get("label")).to_string()).filter(|l| !l.is_empty()).unwrap_or_else(|| name.into()) }
+    pub fn names(&self) -> Vec<String> { self.part("profiles").map(|p| p.keys().cloned().collect()).unwrap_or_default() }
     pub fn upscaler(&self) -> String { json::text(self.part("ui").and_then(|u| u.get("upscaler"))).to_string() }
     fn preload(&self) -> Vec<(&'static str, String)> { [("diffusion_model", "--diffusion-model"), ("vae", "--vae"), ("llm", "--llm")].into_iter().filter_map(|(k, flag)| Some((flag, json::text(self.part("preload")?.get(k)).to_string())).filter(|(_, v)| !v.is_empty())).collect() }
     /// What the page calls the one that the engine gets at its start.

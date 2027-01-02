@@ -52,6 +52,20 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
 .tick-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 2.75rem; padding: 8px 16px; border: 0; border-radius: 0; background: transparent; text-align: left; }
 .tick-row > span { flex: 1; min-width: 0; display: grid; } .tick-row small { color: var(--muted); font-size: .8125rem; }
 
+/* updates */
+.mrow.upd { align-items: start; padding: 12px 10px 12px 16px; }
+.upd-more { display: grid; gap: 8px; min-width: 0; padding-top: 4px; }
+.upd-more > *, .upd-past > * { min-width: 0; }
+.upd-now { font-size: .875rem; overflow-wrap: anywhere; } .upd-now.bad { color: color-mix(in srgb, var(--bad), #fff 40%); }
+.upd-more .meter { margin: 0; }
+.upd-offer { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
+.upd-offer-t { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.upd-offer .tag { height: auto; min-height: 1.375rem; padding: 2px 8px; white-space: normal; }   /* on a small phone it takes two lines */
+.upd-link { display: inline-flex; align-items: center; min-height: 2rem; font-size: .8125rem; color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+.upd-more .mg-acts { align-items: center; }
+@media (max-width: 640px) { .upd-link { min-height: 2.75rem; } }
+.upd-past > h3 { padding-bottom: 8px; }
+
 .copy { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .copy code { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; background: rgba(0,0,0,.28); font: .8125rem/1.4 var(--mono); overflow-wrap: anywhere; user-select: all; }
 /* a disk: three parts, told apart by their pattern and named under the bar */
