@@ -43,9 +43,9 @@ if ($Start -or $Open) {
     $a = [ordered]@{ ok = $false; why = '' }
     if ($Open) { $a.why = Start-AtDesk "$env:SystemRoot\explorer.exe" "`"$Open`"" }
     else {
-        if ($Dir -notmatch '^[A-Za-z]:\\.*\\northstar-uninstall-run-\w+$') { throw "not a folder for this: $Dir" }   # uninstall.ps1 knows its helpers by that name
+        if ($Dir -notmatch '^[A-Za-z]:\\.*\\northstar-uninstall-run-\w+$') { throw "not a folder for this: $Dir" }   # uninstall.ps1 knows by that name what it must not end
         $run = $Dir; [void][IO.Directory]::CreateDirectory($run)
-        foreach ($f in 'uninstall.ps1', 'uninstall-window.ps1', 'agent-lsa.ps1', 'person.ps1') { if (Test-Path -LiteralPath "$PSScriptRoot\$f") { Copy-Item -LiteralPath "$PSScriptRoot\$f" "$run\$f" } }
+        foreach ($f in 'uninstall.ps1', 'uninstall-window.ps1') { Copy-Item -LiteralPath "$PSScriptRoot\$f" "$run\$f" }
         [IO.File]::WriteAllText("$run\start.json", (@{ engine = $Engine; models = [bool]$Models; admin = [bool]$Admin } | ConvertTo-Json), $Utf8)
         foreach ($f in 'state.jsonl', 'window.txt') { [IO.File]::WriteAllText("$run\$f", '') }
         # conhost --headless: no black window beside it.
@@ -203,6 +203,6 @@ Show-Screen 'ask'
 Put-Word 'closed'
 # Its own folder goes with it, once nothing needs it any more. The uninstaller has read its files whole.
 if ($S.at -in 'no', 'good', 'part') {
-    foreach ($f in 'uninstall.ps1', 'uninstall-window.ps1', 'agent-lsa.ps1', 'person.ps1', 'start.json', 'state.jsonl', 'window.txt', 'late') { try { [IO.File]::Delete("$Dir\$f") } catch {} }
+    foreach ($f in 'uninstall.ps1', 'uninstall-window.ps1', 'start.json', 'state.jsonl', 'window.txt', 'late') { try { [IO.File]::Delete("$Dir\$f") } catch {} }
     try { [IO.Directory]::Delete($Dir, $false) } catch {}
 }

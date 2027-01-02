@@ -211,6 +211,86 @@ function Get-AgentPlaces($sb, [string[]]$more) {
     return @($l | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { [string]$_ } | Select-Object -Unique)
 }
 
+# ---- What Northstar's files say, and the helpers ----
+# This runs with an administrator's rights, and in a plain folder on a drive every account of the PC may change what lies there. So
+# Northstar's folder is only read, as data, and nothing in it is run. The helpers stand in here; their other copies are in llm-config.ps1,
+# person.ps1 and agent-lsa.ps1, and tests\uninstall_test.ps1 holds the last two together with these.
+Add-Type -AssemblyName System.Web.Extensions
+$Ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $Ser.MaxJsonLength = [int]::MaxValue
+$AgentUser = 'NorthstarAgent'
+# A JSON object as a table. $null: no such file, or it can't be read as one.
+function Read-Table([string]$f) { try { $d = $Ser.DeserializeObject([IO.File]::ReadAllText($f)); if ($d -is [Collections.IDictionary]) { return $d } } catch {}; return $null }
+# Where yours are: config\paths.json, else the usual places beside the engine folder (in Northstar, when that one is at the top of a
+# drive). engine-room\src\settings.rs has the same rule.
+function Get-Places([string]$root) {
+    $up = Split-Path $root; if (-not $up -or (Test-DriveRoot $up)) { $up = "$([IO.Path]::GetPathRoot($root))Northstar" }
+    $p = [ordered]@{ code = "$up\Code"; studio = "$up\Studio"; chats = "$up\Chats" }
+    $d = Read-Table "$root\config\paths.json"
+    if ($d) { foreach ($k in 'code', 'studio', 'chats', 'data') { if ($d.ContainsKey($k) -and ([string]$d[$k]).Trim()) { $p[$k] = ([string]$d[$k]).Trim() } } }
+    if (-not $p.Contains('data')) { $up = [IO.Path]::GetDirectoryName($p.chats.TrimEnd('\', '/')); $p.data = if ($up) { Join-Path $up $(if (Test-DriveRoot $up) { 'Northstar Data' } else { 'Data' }) } else { '' } }
+    return $p
+}
+# Northstar's own programs of that name: out of its folder, or the llama-server that its settings name or that it started. One with the same
+# name from anywhere else is somebody else's.
+function Get-OwnProcess([string]$name) {
+    $exes = @(); $started = 0
+    if ($eng -and $name -eq 'llama-server') {
+        foreach ($r in 'chat', 'code', 'freefall') { $d = Read-Table "$eng\config\$r-model.json"; if ($d -and $d.ContainsKey('server')) { $x = Get-Full ([string]$d['server']); if ($x) { $exes += $x } } }
+        $d = Read-Table "$eng\logs\llm-state.json"; if ($d -and $d.ContainsKey('pid')) { [void][int]::TryParse([string]$d['pid'], [ref]$started) }
+    }
+    return @(Get-Process $name -ErrorAction SilentlyContinue | Where-Object { $p = $_.Path; -not $p -or $_.Id -eq $started -or $exes -contains $p -or @($under | Where-Object { Test-In $p $_.TrimEnd('\') }).Count })
+}
+# From person.ps1, which says what it is for.
+function Get-Person([string]$who) {
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    if (-not $who) {
+        $here = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe' AND SessionId=$((Get-Process -Id $PID).SessionId)" -ErrorAction SilentlyContinue |
+            ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid } | Where-Object { $_ } | Select-Object -Unique)
+        $who = if ($here.Count -eq 1) { $here[0] } else { $me }
+    }
+    $sid = if ($who -match '^S-1-[\d-]+$') { $who } else { (New-Object Security.Principal.NTAccount($who)).Translate([Security.Principal.SecurityIdentifier]).Value }
+    if ($sid -eq $me) {
+        return @{ sid = $sid; name = "$env:USERDOMAIN\$env:USERNAME"; me = $true; profile = $env:USERPROFILE; local = $env:LOCALAPPDATA; roaming = $env:APPDATA; desktop = [Environment]::GetFolderPath('Desktop') }
+    }
+    $p = [string](Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction Stop).ProfileImagePath
+    # Their Desktop can be somewhere else (OneDrive). Read as it is stored: Windows would fill in this account's folder.
+    $k = [Microsoft.Win32.Registry]::Users.OpenSubKey("$sid\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders")
+    $d = if ($k) { [string]$k.GetValue('Desktop', '', 'DoNotExpandEnvironmentNames') -replace '^%USERPROFILE%', $p.Replace('$', '$$') }
+    if (-not $d -or $d -match '%') { $d = "$p\Desktop" }
+    return @{ sid = $sid; name = (New-Object Security.Principal.SecurityIdentifier($sid)).Translate([Security.Principal.NTAccount]).Value; me = $false
+        profile = $p; local = "$p\AppData\Local"; roaming = "$p\AppData\Roaming"; desktop = $d }
+}
+# From agent-lsa.ps1: takes a Windows user right away again.
+function Add-Lsa {
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+public static class NsLsa {
+    [StructLayout(LayoutKind.Sequential)] struct LSA_UNICODE_STRING { public ushort Length, MaximumLength; public IntPtr Buffer; }
+    [StructLayout(LayoutKind.Sequential)] struct LSA_OBJECT_ATTRIBUTES { public int Length; public IntPtr RootDirectory, ObjectName; public uint Attributes; public IntPtr SecurityDescriptor, SecurityQualityOfService; }
+    [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr system, ref LSA_OBJECT_ATTRIBUTES attr, uint access, out IntPtr handle);
+    [DllImport("advapi32.dll")] static extern uint LsaAddAccountRights(IntPtr h, byte[] sid, LSA_UNICODE_STRING[] rights, uint count);
+    [DllImport("advapi32.dll")] static extern uint LsaRemoveAccountRights(IntPtr h, byte[] sid, bool all, LSA_UNICODE_STRING[] rights, uint count);
+    [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr h);
+    [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint status);
+    static LSA_UNICODE_STRING Str(string s) { var u = new LSA_UNICODE_STRING(); u.Buffer = Marshal.StringToHGlobalUni(s); u.Length = (ushort)(s.Length * 2); u.MaximumLength = (ushort)(u.Length + 2); return u; }
+    public static int Set(string sid, string right, bool add) {
+        var a = new LSA_OBJECT_ATTRIBUTES(); IntPtr h;
+        uint st = LsaOpenPolicy(IntPtr.Zero, ref a, 0x00000800 | 0x00000010 /* LOOKUP_NAMES | CREATE_ACCOUNT */, out h);
+        if (st != 0) return LsaNtStatusToWinError(st);
+        try {
+            var s = new SecurityIdentifier(sid); byte[] b = new byte[s.BinaryLength]; s.GetBinaryForm(b, 0);
+            var r = new[] { Str(right) };
+            st = add ? LsaAddAccountRights(h, b, r, 1) : LsaRemoveAccountRights(h, b, false, r, 1);
+            Marshal.FreeHGlobal(r[0].Buffer);
+            return st == 0 ? 0 : LsaNtStatusToWinError(st);
+        } finally { LsaClose(h); }
+    }
+}
+'@
+}
+
 # Runs a program that can take minutes. A line says what it does, and while it runs the seconds count up under it.
 $live = $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsOutputRedirected
 function Run-Long([string]$text, [string]$exe, [string]$arguments) {
@@ -238,16 +318,12 @@ function Find-Engine {
 $told = [bool]$Root   # then that one and no other, also when it is half gone already
 if (-not $Root) {
     $Root = Split-Path -Parent $PSScriptRoot
-    # Run from the repo (Uninstall.cmd): the repo's desktop folder is not the installed engine, so find that instead.
-    if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Root) 'Install.cmd')) { $Root = Find-Engine }
+    # Run from the repo (Uninstall.cmd), or a copy of it alone: the folder above this script is not the installed engine, so find that instead.
+    if ((Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Root) 'Install.cmd')) -or -not @('gateway.ps1', 'uninstalling.txt' | Where-Object { Test-Path -LiteralPath "$Root\$_" }).Count) { $Root = Find-Engine }
 }
-if (Test-Path -LiteralPath "$Root\llm-config.ps1") { . "$Root\llm-config.ps1"; $paths = Get-NorthstarPaths; $sb = Get-AgentSandbox }
-else {
-    $NorthstarRoot = if ($told) { $Root.TrimEnd('\') } else { Find-Engine }
-    $AgentUser = 'NorthstarAgent'; $sb = $null
-    $up = Split-Path $NorthstarRoot; $up = if ((Split-Path $NorthstarRoot -Leaf) -eq 'Engine' -and -not (Test-DriveRoot $up)) { $up } else { 'C:\Northstar' }   # the engine folder is gone: its usual neighbours
-    $paths = [ordered]@{ code = "$up\Code"; studio = "$up\Studio"; chats = "$up\Chats"; data = "$up\Data" }
-}
+$NorthstarRoot = $Root.TrimEnd('\')
+$paths = Get-Places $NorthstarRoot
+$sb = Read-Table "$NorthstarRoot\config\agent-sandbox.json"; if ($sb -and -not ($sb.ContainsKey('sid') -and $sb['sid'])) { $sb = $null }   # the agent's account, and where it has rules
 $engItem = Get-Item -LiteralPath $NorthstarRoot -ErrorAction SilentlyContinue
 $eng = $null; $link = $null
 if ($engItem) { $t = $engItem.Target; if ($t) { $eng = @($t)[0]; $link = $engItem.FullName } else { $eng = $engItem.FullName } }
@@ -270,7 +346,7 @@ $fw = @(Get-NetFirewallRule -DisplayName 'Northstar*' -ErrorAction SilentlyConti
 # typed in after Uninstall.cmd asked): then that account's folders count, not the administrator's.
 $who = @{ me = $true; profile = $env:USERPROFILE; local = $env:LOCALAPPDATA; roaming = $env:APPDATA; desktop = [Environment]::GetFolderPath('Desktop') }
 $own = [string]($tasks | Where-Object { $_.TaskName -eq 'Northstar Gateway' } | Select-Object -First 1).Principal.UserId; if (-not $own) { $own = $For }
-if ($own -and (Test-Path -LiteralPath "$PSScriptRoot\person.ps1")) { . "$PSScriptRoot\person.ps1"; try { $who = Get-Person $own } catch { Write-Output "note: no folders found for $own, so this account's are used" } }
+if ($own) { try { $who = Get-Person $own } catch { Write-Output "note: no folders found for $own, so this account's are used" } }
 $ocCfg = Join-Path $who.profile '.config\opencode'
 # OpenCode 2's system settings. OpenCode only reads them from %ProgramData%\opencode (that is why they can't live in
 # the Northstar folder) and Northstar locks the folder to administrators so no project can override them.
@@ -378,8 +454,6 @@ Tell ([ordered]@{ plan = @($steps | ForEach-Object { [ordered]@{ key = $_[0]; te
 Begin 'stop'
 foreach ($x in $tasks) { Stop-ScheduledTask -TaskName $x.TaskName -ErrorAction SilentlyContinue }
 $under = @($eng, $NorthstarRoot) | Where-Object { $_ }
-# Another app's (or your own) opencode, llama-server or sd-server is left alone. Without llm-config.ps1: what runs from these folders is ours.
-if (-not (Get-Command Get-OwnProcess -ErrorAction SilentlyContinue)) { function Get-OwnProcess($name) { Get-Process $name -ErrorAction SilentlyContinue | Where-Object { $p = $_.Path; -not $p -or @($under | Where-Object { $p.StartsWith("$($_.TrimEnd('\'))\", 'OrdinalIgnoreCase') }).Count } } }
 foreach ($n in 'opencode', 'llama-server', 'sd-server') { Get-OwnProcess $n | Stop-Process -Force -ErrorAction SilentlyContinue }
 Get-Process northstar-gate -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='uv.exe' OR Name='powershell.exe' OR Name='ffmpeg.exe' OR Name='curl.exe' OR Name='bun.exe' OR Name='northstar.exe' OR Name='northstar-try.exe'" |
@@ -446,13 +520,15 @@ if ($eng) {
 if ($hasAgent) {
     Begin 'agent'
     $u = Get-LocalUser $AgentUser -ErrorAction SilentlyContinue
+    # Without the account its number comes from a file, which somebody may have changed: a number that belongs to an account is not the agent's.
     $sid = if ($u) { $u.SID.Value } else { [string]$sb['sid'] }
+    if (-not $u -and $sid) { try { [void](New-Object Security.Principal.SecurityIdentifier($sid)).Translate([Security.Principal.NTAccount]); Write-Output "note: $sid belongs to another account, so its rules are left alone"; $sid = '' } catch {} }
     if ($sid -match '^S-1-5-21-[\d-]+$') { foreach ($d in (Get-AgentPlaces $sb (@($eng, $home2) + $mine))) { Clear-Agent $d $sid } }
     # What is left gets normal Windows permissions again (setup-agent-user.ps1 had locked it). What somebody else keeps in the folder takes its rules again by itself.
     if ($home2 -and (Test-Path -LiteralPath $home2)) { & icacls.exe $home2 /reset /C /Q 2>$null | Out-Null; & icacls.exe $home2 /inheritance:e /Q 2>$null | Out-Null }
     foreach ($d in @($mine) + @($moveModels | ForEach-Object { "$keep\$($_[1])" }) + @($KeptNames.Keys | ForEach-Object { "$keep\$_" })) { if (-not (Test-DriveRoot $d) -and (Test-Path -LiteralPath $d)) { Run-Long "giving $d normal rights again" 'icacls.exe' "$(Quote $d) /reset /T /C /Q" } }
     if ($u) {
-        if (Test-Path -LiteralPath "$PSScriptRoot\agent-lsa.ps1") { . "$PSScriptRoot\agent-lsa.ps1"; [void][NsLsa]::Set($sid, 'SeBatchLogonRight', $false) }
+        Add-Lsa; [void][NsLsa]::Set($sid, 'SeBatchLogonRight', $false)
         Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | Remove-CimInstance -ErrorAction SilentlyContinue   # its profile folder
         Remove-LocalUser -SID $sid
         Write-Output "removed user $AgentUser"

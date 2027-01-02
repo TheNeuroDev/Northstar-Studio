@@ -1,4 +1,4 @@
-# Grant or remove a Windows user right (e.g. SeBatchLogonRight) for one account, via the LSA API (setup-agent-user.ps1, uninstall.ps1).
+# Grant or remove a Windows user right (e.g. SeBatchLogonRight) for one account, via the LSA API (setup-agent-user.ps1; uninstall.ps1 has a copy of this in itself).
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
