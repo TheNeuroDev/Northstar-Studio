@@ -34,7 +34,7 @@ function share() {
   } };
 }
 function make(body, m) {
-  const disks = el('div', 'mg-body'), card = el('div', 'card'), foot = el('div', 'mg-acts'), when = note(''), again = button('btn', 'Recalculate', () => go({ do: 'count' })); const none = gap(body, 'Storage usage'), inside = share(); let now = null, asked = 0;
+  const disks = el('div', 'mg-body'), card = el('div', 'card'), foot = el('div', 'mg-acts'), when = note(''), again = button('btn', 'Recalculate', () => go({ do: 'count' }).catch(e => wrong(e, 'The calculation failed to start. Try again.'))); const none = gap(body, 'Storage usage'), inside = share(); let now = null, asked = 0;
   when.setAttribute('role', 'status'); foot.append(again); disks.hidden = inside.row.hidden = card.hidden = true; body.append(disks, inside.row, card, when, foot);
   const dl = list(disks, x => x.d.name, x => disk(x.d));
   const kl = list(card, k => k.key, k => {
@@ -50,7 +50,6 @@ function make(body, m) {
     words(when, o.counting ? o.counted ? `Recalculating. Current figures are from ${ago(o.counted)}.` : 'Calculating. This can take a few minutes on a full drive and runs in the background.' : o.counted ? `Calculated ${ago(o.counted)}.` : 'Not calculated yet.');
   }
   async function go(what) { try { draw(await post('storage', what)); } catch (e) { load(); throw e; } }
-  again.onclick = () => go({ do: 'count' }).catch(e => wrong(e, 'The calculation failed to start. Try again.'));
   async function load() { const me = ++asked; try { const o = await ask('storage'); if (me === asked) draw(o); } catch (e) { if (me === asked && !now) { foot.hidden = when.hidden = true; none.fail(e, load); } } }
   return {
     show: load,
