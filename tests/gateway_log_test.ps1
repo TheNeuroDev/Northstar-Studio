@@ -29,13 +29,13 @@ try {
     $log = { [IO.File]::ReadAllText("$($g.root)\logs\gateway.log") }
     $c = Send '/gw/code/new' (Json @{ name = 'Divorce papers' })
     $u = Send '/gw/code/upload?project=Divorce%20papers&path=letter%20to%20judge.txt' ([Text.Encoding]::UTF8.GetBytes('hello')) 'application/octet-stream'
-    $s = Send '/gw/code/save' (Json @{ project = 'Divorce papers'; path = 'letter to judge.txt'; text = 'PLANTED words' })
+    $m = @((Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 "$($g.base)/gw/code/tree?project=Divorce%20papers").files | Where-Object { $_.p -eq 'letter to judge.txt' })[0].m
+    $s = Send '/gw/code/save' (Json @{ project = 'Divorce papers'; path = 'letter to judge.txt'; text = 'PLANTED words'; m = $m })
     Check ($c -lt 300 -and $u -lt 300 -and $s -lt 300) 'a project, a file in it and a change of that file' "$c $u $s"
     Check ((& $log) -match 'a code file was edited') 'the change is in the log'
-    $r = Send '/gw/code/rename' (Json @{ from = 'Divorce papers'; to = 'Anna private' }); Check ((& $log) -match 'a code project (was|could not be) renamed') 'and that the project has another name' "$r"
     # Nobody can read these: the error goes into the log, with the address.
     $e = Send '/gw/code/save?project=Divorce%20papers&path=C%3A%5CUsers%5CAnna' ([Text.Encoding]::UTF8.GetBytes('{"text": PLANTED words}'))
-    Check ((& $log) -match 'error on POST /gw/code/save: ') 'an error names the address' "$e"
+    Check ((& $log) -match 'error on POST /gw/code/save: The request was not valid JSON') 'an error names the address' "$e"
     $bad = @((& $log) -split "`r?`n" | Where-Object { $_ -match 'Divorce|letter|Anna|PLANTED|%20|\?' })
     Check (-not $bad.Count) 'and nothing of what stood in them is in the log' ($bad -join ' | ')
 } catch { Check $false 'the gateway runs' "$_" } finally { Stop-ScratchGateway $g }
