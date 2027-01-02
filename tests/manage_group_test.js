@@ -41,7 +41,7 @@ const f = (path, bytes = 1, used = [], o) => ({ path, bytes, used, complete: tru
   ok(groups({}).length === 0 && groups(list()).length === 0, 'no models is an empty list');
 
   ok(same(uses(['Image (preloaded)']), ['Image']) && same(uses(['Image: V (Video)', 'Chat (vision)']), ['Chat', 'Video']), 'uses in words, in the order of the page');
-  ok(held([{ used: ['Chat', 'Code'] }]) === 'Chat and Code use it. Press again' && held([{ used: ['Image: X (Edit)'] }]) === 'Edit uses it. Press again', 'who uses it, on the button');
+  ok(held([{ used: ['Chat', 'Code'] }]) === 'Chat and Code use it. Press again to delete' && held([{ used: ['Image: X (Edit)'] }]) === 'Edit uses it. Press again to delete', 'who uses it, on the button');
   for (const [t, w] of [['https://huggingface.co/maker/Thing-GGUF/tree/main', { repo: 'maker/Thing-GGUF' }], [' maker/Thing ', { repo: 'maker/Thing' }], ['https://huggingface.co/m/t/resolve/main/a.gguf?download=true', { file: 'https://huggingface.co/m/t/resolve/main/a.gguf?download=true' }], ['https://example.test/x', { page: 'https://example.test/x' }], ['http://example.test/a.gguf', null], ['nothing', null], ['', null]]) ok(same(pasted(t), w), `pasted: ${t || '(nothing)'}`, pasted(t));
   if (fails) { console.log(`${fails} failed`); process.exit(1); }
 })();
