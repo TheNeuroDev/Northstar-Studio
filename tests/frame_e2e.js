@@ -80,6 +80,7 @@ const PARTS = {
       await go(p, 'manage'); await p.frameLocator('#old').locator('text=Text size, motion and hints').click(); G.frame = 'old'; await p.click('button:visible:has-text("Back to the old look on this device")'); ok('the way back works there too', await old(p));
     });
     await part('first start', WIDE, async ({ p, ok }) => {
+      await p.waitForTimeout(500); ok('behind setup stands only space, not the page', !(await p.frameLocator('#old').locator('.shell').isVisible()) && await p.frameLocator('#old').locator('.shell').evaluate(e => getComputedStyle(e).opacity) === '0');
       ok('the welcome has the whole window', await p.frameLocator('#old').locator('#welcome').isVisible() && !(await p.locator('#bar').isVisible()));
     }, { at: '', set: G => { G.ui = { setup: true }; } });
   },
@@ -90,9 +91,13 @@ const PARTS = {
       await until('it takes the page over at the first visit', () => p.evaluate(() => !!navigator.serviceWorker.controller)); await p.reload(); await done(); await until('and keeps it with its scripts', async () => { const l = await kept(); return l.includes('/') && l.includes('/?inside=1') && l.some(k => /^\/frame\.js\?v=/.test(k)); });
       ok('nothing of yours is kept', !(await kept()).some(k => /gw|api|sdcpp/.test(k)), await kept());
       G.slow = 5000; let t = Date.now(); await p.reload({ waitUntil: 'commit' }); await p.waitForSelector('#splash', { state: 'attached' }); const star = Date.now() - t; await done(); G.slow = 0; ok(`the star is there in ${star} ms although the computer takes 5000`, star < 3500, star);
+      // A late answer can say "there is a new one" to a page that is open already. That is a message, no second try: the next opening still takes the new version.
+      await wait(Math.max(0, 6000 - (Date.now() - t))); await p.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { page: 'new' } }))); await until('open already: it says that there is a new version', () => p.locator('.say', { hasText: 'Northstar was updated' }).isVisible());
       G.mark = '<meta name="second">'; await p.reload(); await done();
       // (Where the answer comes after the page had to open, a message offers the new version instead: a press, and it is there.)
       await until('after an update the new version is what opens', async () => { const b = p.locator('.say button', { hasText: 'Open the new version' }); if (await b.count()) await b.click({ timeout: 2000 }).catch(() => {}); return mark('second'); }); await until('and in the page inside too', async () => await p.frameLocator('#old').locator('meta[name="second"]').count() === 1);
+      // And another one within 20 seconds: it doesn't open by itself a second time, but says so, and the button opens it.
+      G.mark = '<meta name="soon">'; await p.evaluate(() => localStorage.setItem('northstar.renewed', Date.now())); await p.reload(); await done(); await until('two updates in a row: the second is said, not kept quiet', () => p.locator('.say', { hasText: 'Northstar was updated' }).isVisible()); await p.locator('.say button', { hasText: 'Open the new version' }).click(); await until('and its button opens it', () => mark('soon')); await done();
       // On a slow device the page inside comes after the time that a slow connection gets: the question is still waited for.
       await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.route('**/gw/ui.js', async r => { await wait(3200); await r.continue(); }); G.slow = 1500; G.mark = '<meta name="third">'; await p.reload(); await done(); await wait(300); G.slow = 0; ok('also when opening takes longer than that', await mark('third') === 1 && await p.frameLocator('#old').locator('meta[name="third"]').count() === 1 && !(await p.locator('.say').count())); await p.unroute('**/gw/ui.js');
       // The update comes between the two questions: the frame is still the right one, the page inside is not. The next opening has both.
@@ -314,8 +319,10 @@ const PARTS = {
         const a = await press(p, b, w); ok(`${n} comes from its button`, a.open && a.shown && a.a < .3 && a.k < .95, a); await until('and arrives', async () => { const x = await at(p, w); return x.a === 1 && x.k === 1; });
         const o = await press(p, `${w} .sheet-head .ib`, w); ok('closed, it is out of the way at once and its picture goes back', !o.open && o.inert && o.shown && o.a > .7, o); await until('until it is gone', async () => !(await at(p, w)).shown);
       }
-      await press(p, '#statusBtn', '#status'); await until('open', async () => (await at(p, '#status')).a === 1); await press(p, '#status .sheet-head .ib', '#status'); await wait(60); const [half, b] = await p.evaluate(`(() => { const now = ${now}, half = now('#status'); document.querySelector('#statusBtn').click(); return [half, now('#status')]; })()`);
-      ok('pressed again halfway it turns around where it is', b.open && !b.inert && b.shown && (!half.shown || Math.abs(b.a - half.a) < .6), [half, b]); await until('and stays', async () => { const x = await at(p, '#status'); return x.open && x.a === 1; });
+      await press(p, '#statusBtn', '#status'); await until('open', async () => (await at(p, '#status')).a === 1); 
+      // In one go in the page, with the picture put halfway: on a slow computer it is gone before the second press could come from here.
+      const [half, b] = await p.evaluate(`(() => { const now = ${now}, d = document.querySelector('#status'); d.querySelector('.sheet-head .ib').click(); const a = d.getAnimations()[0]; a.currentTime = a.effect.getTiming().duration * .3; const h = now('#status'); document.querySelector('#statusBtn').click(); return [h, now('#status')]; })()`);
+      ok('pressed again halfway it turns around where it is', half.shown && half.a > .1 && half.a < .97 && b.open && !b.inert && b.shown && Math.abs(b.a - half.a) < .05, [half, b]); await until('and stays', async () => { const x = await at(p, '#status'); return x.open && x.a === 1; });
       await p.keyboard.press('Escape'); const e = await at(p, '#status'); ok('Esc is no different', !e.open && (e.shown || true)); await until('gone', async () => !(await at(p, '#status')).shown);
       const m = await p.evaluate(`(async () => { const now = ${now}; const { say } = await import('say'); window.__end = say('One thing'); say('Another thing'); return now('.say'); })()`); ok('a message comes from behind', m.a < .3 && m.k < .9, m);
       await until('and arrives', async () => (await at(p, '.say')).a === 1); const g = await p.evaluate(`(() => { const now = ${now}; window.__end(); return now('.say'); })()`); ok('it goes the same way', g.inert && g.a > .7, g); await until('the other one is left', async () => await p.locator('.say').count() === 1 && /Another/.test(await p.innerText('.say')));

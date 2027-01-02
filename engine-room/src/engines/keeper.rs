@@ -527,8 +527,8 @@ async fn finish(e: &Arc<Engines>, job: Job, made: work::End, stop: &Cancellation
     let fail = |why: String| { let (d, id, w) = (e.data.clone(), job.id.clone(), why.clone()); async move { let j = tokio::task::spawn_blocking(move || d.fail_job(&id, &w)).await.ok().and_then(Result::ok).flatten(); Done::Failed(j, why) } };
     match made {
         work::End::Made(l) => {
-            let (d, j) = (e.data.clone(), job.clone());
-            match tokio::task::spawn_blocking(move || save::keep(&d, &j, l)).await {
+            let (d, j, root) = (e.data.clone(), job.clone(), e.root.clone());
+            match tokio::task::spawn_blocking(move || { let r = save::keep(&d, &j, l); if j.kind == "music" && matches!(r, Ok(Ok(_))) { spec::music_leaves(&root, false); } r }).await {
                 Ok(Ok(Ok(Some(j)))) => Done::Made(j),
                 Ok(Ok(Ok(None))) => Done::Stopped { clean: true },
                 Ok(Err(f)) => Done::NotNow(f.0), // the store: what was made is there, and `left_over` ends it
