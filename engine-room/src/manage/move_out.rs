@@ -12,12 +12,12 @@ use std::{collections::{BTreeMap, HashSet}, io::{BufWriter, Write}, path::{Path,
 
 /// What never goes along. The page says it before anything is made, and the file says it too.
 pub const LEFT: [&str; 6] = [
-    "Sign-ins and keys: your Hugging Face token, Code's sign-in, the Voice Control key and the keys of Code's add-ons. You enter them again on the other PC.",
-    "What belongs to this PC: its address in your network, who may open it, its folders, the settings for its graphics card, and which models are picked.",
-    "What lets the Code agent do more: shell without asking, more folders, add-ons. You decide that again on the other PC.",
-    "The chats inside Code. Your projects can go along, their chats stay with Code on this PC.",
-    "What is in Recently deleted, the history of power and cost, and the log of connections.",
-    "The models that belong to Voice, Music and Clip. They come when you set these up on the other PC.",
+    "Sign-ins and keys: the Hugging Face token, the Code sign-in, the Voice Control key and the keys of Code add-ons. Enter them again on the other PC.",
+    "Settings of this PC: network address, allowed users, folders, GPU settings and selected models.",
+    "Code agent permissions: shell commands without approval, additional folders and add-ons. Set them again on the other PC.",
+    "Chats in Code. Projects can be included; their chats stay on this PC.",
+    "Recently deleted items, the power and cost history, and the connection log.",
+    "Models of Voice, Music and Clip. They are installed with these features on the other PC.",
 ];
 /// Folders in a project that its tools make again. They can be bigger than everything else, and don't work in another place.
 fn made_again(p: &Path) -> bool {
@@ -32,14 +32,16 @@ impl Pick {
 }
 /// The fewest characters of a password on an export.
 const LEAST: usize = 12;
-pub struct Wanted { models: Pick, code: Pick, password: Option<String> }
+/// The password is never left out: the file holds everything, and whoever finds it could read it. The page asks for it, and here it is refused.
+pub struct Wanted { models: Pick, code: Pick, password: String }
 impl Wanted {
     pub fn read(o: &Map<String, Value>) -> Result<Wanted, No> {
         let password = text::text(o.get("password")).to_string();
-        if password.len() > 1000 { return Err(no(400, "That password is too long.")); }
+        if password.is_empty() { return Err(no(400, "Enter a file password.")); }
+        if password.len() > 1000 { return Err(no(400, "The file password is too long.")); }
         // Whoever has the file can try for years, on many computers.
-        if (1..LEAST).contains(&password.chars().count()) { return Err(no(400, "A password for this file needs at least 12 characters.")); }
-        Ok(Wanted { models: Pick::read(o.get("models")), code: Pick::read(o.get("code")), password: Some(password).filter(|p| !p.is_empty()) })
+        if password.chars().count() < LEAST { return Err(no(400, "The file password needs at least 12 characters.")); }
+        Ok(Wanted { models: Pick::read(o.get("models")), code: Pick::read(o.get("code")), password })
     }
 }
 
@@ -111,10 +113,10 @@ pub fn folders(door: &Door) -> Vec<PathBuf> {
     usual.into_iter().chain(door.settings.studio().and_then(|s| Some(s.parent()?.join("Exports")))).collect()
 }
 pub fn start(door: &Arc<Door>, want: Wanted) -> Result<(), No> {
-    let w = Work::begin(door, "out", "Looking what there is")?;
+    let w = Work::begin(door, "out", "Reading contents")?;
     tokio::task::spawn_blocking(move || {
         let root = w.door.settings.root.clone();
-        let end = match make(&w, &want) { Ok(v) => v, Err(e) if e.0.starts_with("ROOM ") => json!({ "do": "out", "state": "failed", "error": e.0.trim_start_matches("ROOM ") }), Err(e) => w.failed(&e, "The file could not be made.", "Nothing of yours was changed.") };
+        let end = match make(&w, &want) { Ok(v) => v, Err(e) if e.0.starts_with("ROOM ") => json!({ "do": "out", "state": "failed", "error": e.0.trim_start_matches("ROOM ") }), Err(e) => w.failed(&e, "The export failed.", "No data was changed.") };
         let _ = note(&root, "going", Value::Null);
         w.end(end);
     });
@@ -133,7 +135,7 @@ fn make(w: &Work, want: &Wanted) -> Res<Value> {
     let all = folders(door);
     let Some(dir) = all.iter().find(|p| room(p).1 >= need) else {
         let best = all.iter().map(|p| (room(p).1, p)).max();
-        return Err(Fault(format!("ROOM There is not enough room for this file. It needs about {}, and {}. Make room, or leave out the models.", size(need), best.map_or("there is no folder for it".into(), |(free, p)| format!("{} are free in {}", size(free), p.display())))));
+        return Err(Fault(format!("ROOM Insufficient disk space: about {} required, {}. Free up space or exclude the models.", size(need), best.map_or("no folder available".into(), |(free, p)| format!("{} available in {}", size(free), p.display())))));
     };
     at(dir, std::fs::create_dir_all(dir))?;
     // Never over one that is there.
@@ -144,23 +146,21 @@ fn make(w: &Work, want: &Wanted) -> Res<Value> {
     w.total(total);
     let r = (|| -> Res<Value> {
         let f = BufWriter::with_capacity(1 << 20, Disk(at(&part, std::fs::File::create_new(&part))?));
-        let (f, left) = match &want.password {
-            Some(p) => { let (z, left) = fill(w, &d, &a, Writer::new(Lock::new(f, p)?))?; (z.end()?.end()?, left) }
-            None => { let (z, left) = fill(w, &d, &a, Writer::new(f))?; (z.end()?, left) }
-        };
+        let (z, left) = fill(w, &d, &a, Writer::new(Lock::new(f, &want.password)?))?;
+        let f = z.end()?.end()?;
         let Disk(f) = f.into_inner().map_err(|e| Fault(e.error().to_string()))?;
         f.sync_all()?;
         let bytes = f.metadata()?.len();
         drop(f);
         // Opened once as the other computer will open it, before it gets its name.
-        w.says("Checking the file");
-        let about = move_in::check(&part, want.password.as_deref())?;
+        w.says("Verifying the file");
+        let about = move_in::check(&part, &want.password)?;
         w.step(0)?;
         at(&to, moving::rename(&part, &to))?;
-        Ok(json!({ "do": "out", "state": "done", "path": to.display().to_string(), "name": to.file_name().unwrap_or_default().to_string_lossy(), "bytes": bytes, "at": crate::data::now(), "locked": want.password.is_some(), "in": about.get("in"), "left": left }))
+        Ok(json!({ "do": "out", "state": "done", "path": to.display().to_string(), "name": to.file_name().unwrap_or_default().to_string_lossy(), "bytes": bytes, "at": crate::data::now(), "in": about.get("in"), "left": left }))
     })();
     match r {
-        Ok(v) => { crate::log::line(&format!("everything was exported to {} ({})", to.display(), size(v.get("bytes").and_then(Value::as_u64).unwrap_or(0)))); note(root, "last", json!({ "path": v.get("path"), "name": v.get("name"), "bytes": v.get("bytes"), "at": v.get("at"), "locked": v.get("locked") }))
+        Ok(v) => { crate::log::line(&format!("everything was exported to {} ({})", to.display(), size(v.get("bytes").and_then(Value::as_u64).unwrap_or(0)))); note(root, "last", json!({ "path": v.get("path"), "name": v.get("name"), "bytes": v.get("bytes"), "at": v.get("at") }))
             .unwrap_or_else(|e| crate::log::line(&format!("export: {e}"))); Ok(v) }
         Err(e) => { let _ = std::fs::remove_file(&part); Err(e) }
     }
@@ -190,7 +190,7 @@ fn fill<W: Write>(w: &Work, d: &Data, a: &All, z: Writer<W>) -> Res<(Writer<W>, 
     let mut left = Vec::new();
     // Never the plural for one.
     let many = |n: usize, one: &str, more: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {more}") };
-    w.says("Adding your chats");
+    w.says("Exporting chats");
     let (mut have, mut chats, mut bad, mut gone) = (HashSet::new(), 0, 0, 0);
     let each = a.chat_bytes / (a.chats.len() as u64).max(1);
     for id in &a.chats {
@@ -204,13 +204,13 @@ fn fill<W: Write>(w: &Work, d: &Data, a: &All, z: Writer<W>) -> Res<(Writer<W>, 
         chats += 1;
     }
     if bad > 0 { left.push(format!("{} could not be read.", many(bad, "chat", "chats"))); }
-    if gone > 0 { left.push(format!("{} in your chats had no file any more.", many(gone, "picture", "pictures"))); }
+    if gone > 0 { left.push(format!("{} in chats had no file.", many(gone, "picture", "pictures"))); }
     o.text("memory.json", text::write(&json!({ "items": a.notes })).as_bytes())?;
     o.text("settings.json", text::write(&Value::Object(a.settings.clone())).as_bytes())?;
-    w.says("Adding your voices");
+    w.says("Exporting voices");
     let mut voices = 0;
     for f in &a.voices { voices += usize::from(o.file(&format!("voices/{}", f.rel), &f.path, f.bytes, f.ms, true)?); }
-    w.says("Adding your gallery");
+    w.says("Exporting the gallery");
     let mut lines = String::new();
     let (mut had, mut items) = (HashSet::new(), 0);
     for i in &a.items {
@@ -224,14 +224,14 @@ fn fill<W: Write>(w: &Work, d: &Data, a: &All, z: Writer<W>) -> Res<(Writer<W>, 
         if whole { lines.push_str(&text::write(&i.entry)); lines.push('\n'); items += 1; }
     }
     o.text("gallery/gallery.jsonl", lines.as_bytes())?;
-    if a.lost > 0 { left.push(format!("{} of the gallery had no file any more.", many(a.lost, "entry", "entries"))); }
+    if a.lost > 0 { left.push(format!("{} of the gallery had no file.", many(a.lost, "entry", "entries"))); }
     for g in &a.code {
-        w.says("Adding your Code projects");
+        w.says("Exporting Code projects");
         for f in &g.files { o.file(&format!("code/{}/{}", g.id, f.rel), &f.path, f.bytes, f.ms, packs(&f.rel, f.bytes))?; }
         for e in g.empty.iter().map(|e| format!("{}/{e}", g.id)).chain(g.files.is_empty().then(|| g.id.clone())) { o.z.folder(&format!("code/{e}"), crate::data::now())?; }
     }
     for g in &a.models {
-        w.says("Adding your models");
+        w.says("Exporting models");
         for f in &g.files { o.file(&format!("models/{}/{}", g.kind, f.rel), &f.path, f.bytes, f.ms, false)?; }
     }
     // How Studio uses the picture models. Only the names inside their own folder: a whole path means nothing elsewhere.
@@ -239,11 +239,11 @@ fn fill<W: Write>(w: &Work, d: &Data, a: &All, z: Writer<W>) -> Res<(Writer<W>, 
         let m: Map<String, Value> = m.into_iter().filter(|(k, v)| matches!(k.as_str(), "profiles" | "preload" | "ui") && in_place(v)).collect();
         if !m.is_empty() { o.text("models/image-settings.json", text::write(&Value::Object(m)).as_bytes())?; }
     }
-    if o.shut + a.shut > 0 { left.push(format!("{} could not be read. The log (front-door.log) names them.", many(o.shut + a.shut, "file", "files"))); }
-    w.says("Finishing the file");
+    if o.shut + a.shut > 0 { left.push(format!("{} could not be read. They are listed in the log (front-door.log).", many(o.shut + a.shut, "file", "files"))); }
+    w.says("Completing the file");
     for (i, n) in [(0, chats), (3, voices), (4, items)] { if let Some(k) = kinds.get_mut(i) { k.0 = n; } }
     let about = json!({ "northstar": { "format": FORMAT, "version": crate::VERSION, "made": crate::data::now() },
-        "what": "Everything that was in Northstar, for another computer: Settings, Move to another PC, Import. It is a plain ZIP file: with the ending .zip instead of .northstar any computer opens it.",
+        "what": "A Northstar export. To import it on another PC: Settings, Transfer to another PC, Import.",
         "in": table(&kinds), "left out": LEFT.iter().map(|t| Value::from(*t)).chain(left.iter().map(|t| Value::from(t.as_str()))).collect::<Vec<_>>() });
     o.z.text("about.json", crate::data::now(), serde_json::to_string_pretty(&about).unwrap_or_default().as_bytes())?;
     let list = format!("{{\"files\":[\n{}\n]}}", o.list.iter().map(Value::to_string).collect::<Vec<_>>().join(",\n"));

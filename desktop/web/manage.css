@@ -186,7 +186,7 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
 }
 @media (forced-colors: active) { .pw-bars i { forced-color-adjust: none; background: CanvasText; } .pw-bars .at { background: Highlight; } .pw-spans button[aria-pressed="true"] { border: 2px solid Highlight; } .rm-n { border-color: CanvasText; } }
 
-/* Move to another PC (manage-move.js) */
+/* Transfer to another PC (manage-move.js) */
 .mv-stage { display: grid; gap: 12px; min-width: 0; transition: opacity .2s; }
 .mv-stage.waits { opacity: .5; } .mv-stage > :focus { outline: none; }
 .mv-side { flex: none !important; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }

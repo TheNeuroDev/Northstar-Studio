@@ -1,4 +1,4 @@
-//! "Import from another PC": first a look (what is in the file, what of it is new here), then it comes in. It only ever adds: what is here
+//! "Import from another PC" (Settings, Transfer to another PC): first a look (what is in the file, what of it is new here), then it comes in. It only ever adds: what is here
 //! stays as it is, byte for byte, and the same file taken in twice changes nothing the second time. Every single thing is whole or not
 //! there at all, so a stop, a full disk or a power cut at any moment costs nothing: the next try goes on from there.
 //!
@@ -13,9 +13,11 @@ use sha2::{Digest, Sha256};
 use std::{collections::{BTreeMap, HashMap, HashSet}, io::{Read, Seek, SeekFrom}, path::{Path, PathBuf}, sync::Arc};
 use tokio::io::AsyncWriteExt;
 
-const NEWER: &str = "This file comes from a newer Northstar. Update Northstar on this PC first, then import it.";
-const NOT_OURS: &str = "This is no file that Northstar made, or it is damaged or not all here. Copy it from the other PC once more.";
-const WRONG: &str = "That password doesn't open this file.";
+const NEWER: &str = "This file was made by a newer version of Northstar. Update Northstar on this PC, then import it again.";
+const NOT_OURS: &str = "Not a Northstar export, or the file is damaged or incomplete. Copy it from the other PC again.";
+const WRONG: &str = "Incorrect password.";
+/// Every export has a password. A file without one was never made by a version that was released, and anybody could have read or changed it.
+const PLAIN: &str = "This file is not encrypted with a password, so Northstar does not import it. Export it again on the other PC.";
 /// What is read into the memory whole: a list of everything or of the gallery, one chat without its pictures, and the small ones. A file can
 /// pack a thousand times as much as it is big, so more than that is not even unpacked.
 const LIST: u64 = 256 << 20;
@@ -27,16 +29,17 @@ const WHOLE: u64 = if cfg!(debug_assertions) { 64 << 20 } else { 512 << 20 };
 pub trait Both: Read + Seek + Send {}
 impl<T: Read + Seek + Send> Both for T {}
 type Zip = Reader<Box<dyn Both>>;
-enum Open { It(Zip, Option<Key>), Password, Not(&'static str, String) }
+enum Open { It(Zip, Key), Password, Not(&'static str, String) }
 enum Pass<'a> { None, Word(&'a str), Key(Key) }
 fn open(p: &Path, pass: Pass) -> Res<Open> {
     let mut f = at(p, std::fs::File::open(p))?;
     let shut = locked(&mut f)?;
     f.seek(SeekFrom::Start(0))?;
-    let (r, key): (Box<dyn Both>, _) = if !shut { (Box::new(f), None) } else {
-        let u = match pass { Pass::None => return Ok(Open::Password), Pass::Word(w) => Unlock::with_password(f, w), Pass::Key(k) => Unlock::with_key(f, k) };
-        match u { Ok(u) => { let k = u.key(); (Box::new(u), Some(k)) } Err(Shut::Wrong) => return Ok(Open::Not(WRONG, String::new())), Err(Shut::Newer) => return Ok(Open::Not(NEWER, String::new())), Err(Shut::Damaged) => return Ok(Open::Not(NOT_OURS, "the encrypted file is cut off or damaged".into())) }
-    };
+    if !shut { return Ok(Open::Not(PLAIN, String::new())); }
+    let u = match pass { Pass::None => return Ok(Open::Password), Pass::Word(w) => Unlock::with_password(f, w), Pass::Key(k) => Unlock::with_key(f, k) };
+    let u = match u { Ok(u) => u, Err(Shut::Wrong) => return Ok(Open::Not(WRONG, String::new())), Err(Shut::Newer) => return Ok(Open::Not(NEWER, String::new())), Err(Shut::Damaged) => return Ok(Open::Not(NOT_OURS, "the encrypted file is cut off or damaged".into())) };
+    let key = u.key();
+    let r: Box<dyn Both> = Box::new(u);
     Ok(match Reader::open(r) { Ok(z) => Open::It(z, key), Err(e) => Open::Not(NOT_OURS, e.to_string()) })
 }
 /// What the file says of itself, once it is known to be one of ours.
@@ -48,8 +51,8 @@ fn about(z: &mut Zip) -> Result<Value, (&'static str, String)> {
     Ok(v)
 }
 /// Right after it was made: does it open, and is everything in it that should be?
-pub fn check(p: &Path, password: Option<&str>) -> Res<Value> {
-    let mut z = match open(p, password.map_or(Pass::None, Pass::Word))? { Open::It(z, _) => z, Open::Not(_, e) => return Err(Fault(format!("the file that was made can't be opened again: {e}"))), Open::Password => return Err(Fault("the file that was made has a password that nobody gave".into())) };
+pub fn check(p: &Path, password: &str) -> Res<Value> {
+    let mut z = match open(p, Pass::Word(password))? { Open::It(z, _) => z, Open::Not(_, e) => return Err(Fault(format!("the file that was made can't be opened again: {e}"))), Open::Password => return Err(Fault("the file that was made has a password that nobody gave".into())) };
     let v = about(&mut z).map_err(|e| Fault(format!("the file that was made can't be read again: {}", e.1)))?;
     let list = list(&mut z)?;
     if list.iter().any(|(_, f)| z.entries.get(f.at).is_none_or(|e| e.bytes != f.bytes)) { return Err(Fault("the file that was made isn't whole".into())); }
@@ -124,10 +127,10 @@ impl In<'_> {
 
     fn settings(&mut self, p: &mut Part) -> Res<()> {
         if !self.list.contains_key("settings.json") { return Ok(()); }
-        let Some(all) = self.json("settings.json", SMALL) else { p.not(format!("The list of settings {DAMAGED}.")); return Ok(()) };
+        let Some(all) = self.json("settings.json", SMALL) else { p.not(format!("The settings list {DAMAGED}.")); return Ok(()) };
         for c in portable() {
             let Some(v) = all.get(c.file).and_then(|f| f.get(c.name)) else { continue };
-            if !c.fits(v) { p.not(format!("{}: not a value that Northstar knows.", c.label)); continue; }
+            if !c.fits(v) { p.not(format!("{}: unknown value.", c.label)); continue; }
             if self.really { self.w.step(0)?; }
             c.bring(&self.root, &self.d, v, self.really, p)?;
         }
@@ -136,10 +139,10 @@ impl In<'_> {
     }
     fn memory(&mut self, p: &mut Part) -> Res<()> {
         if !self.list.contains_key("memory.json") { return Ok(()); }
-        let Some(l) = self.json("memory.json", SMALL).and_then(|mut v| v.get_mut("items").map(Value::take)).and_then(|v| match v { Value::Array(l) => Some(l), _ => None }) else { p.not(format!("The list of memory notes {DAMAGED}.")); return Ok(()) };
+        let Some(l) = self.json("memory.json", SMALL).and_then(|mut v| v.get_mut("items").map(Value::take)).and_then(|v| match v { Value::Array(l) => Some(l), _ => None }) else { p.not(format!("The memory list {DAMAGED}.")); return Ok(()) };
         let (came, full) = self.d.bring_notes(&l, self.really)?;
         for (c, v) in came.iter().zip(&l) { p.one(*c, text::write(v).len() as u64); }
-        if full > 0 { p.not(format!("{full} had no room: Memory holds 200 notes. Delete some and import the file again.")); p.n += full as u64 - 1; }
+        if full > 0 { p.not(format!("{full} not added: Memory holds up to 200 notes. Delete some, then import the file again.")); p.n += full as u64 - 1; }
         Ok(())
     }
     fn chats(&mut self, p: &mut Part) -> Res<()> {
@@ -153,13 +156,13 @@ impl In<'_> {
             let Some(mut c) = c else { p.not(format!("A chat {DAMAGED}.")); continue };
             let mut left = WHOLE.saturating_sub(bytes);
             let mut get = |n: &str| {
-                left = self.list.get(n).map_or(Some(left), |t| left.checked_sub(t.bytes / 3 * 4)).ok_or_else(|| Fault("makes it bigger than a chat can be".into()))?;
+                left = self.list.get(n).map_or(Some(left), |t| left.checked_sub(t.bytes / 3 * 4)).ok_or_else(|| Fault("exceeds the size limit of a chat".into()))?;
                 let b = self.text(n, WHOLE).ok_or_else(|| Fault(DAMAGED.into()))?;
                 self.w.step(if self.really { b.len() as u64 } else { 0 })?;
                 Ok(b)
             };
             let r = put_back(&mut c.chat, &mut get).and_then(|()| c.branches.iter_mut().flat_map(|b| &mut b.1).try_for_each(|m| put_back(m, &mut get)));
-            if let Err(e) = r { if e.0 == STOPPED { return Err(e); } p.not(format!("A picture in the chat \"{}\" {e}, so the chat stays out.", short(text::text(c.chat.get("title"))))); continue; }
+            if let Err(e) = r { if e.0 == STOPPED { return Err(e); } p.not(format!("A picture in the chat \"{}\" {e}, so the chat was skipped.", short(text::text(c.chat.get("title"))))); continue; }
             moving::wrote(if self.really { bytes as usize } else { 0 })?;
             p.one(self.d.bring_chat(&c, self.really)?, bytes);
         }
@@ -169,7 +172,7 @@ impl In<'_> {
     fn voices(&mut self, p: &mut Part) -> Res<()> {
         let dir = self.d.places.voices.clone();
         for name in self.under("voices/") {
-            let Some(v) = name.strip_prefix("voices/").and_then(|n| n.strip_suffix(".wav")).filter(|v| (1..=40).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_alphanumeric() || b" _-".contains(&b))) else { p.not("A voice with a name that can't be used.".into()); continue };
+            let Some(v) = name.strip_prefix("voices/").and_then(|n| n.strip_suffix(".wav")).filter(|v| (1..=40).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_alphanumeric() || b" _-".contains(&b))) else { p.not("A voice with an invalid name.".into()); continue };
             let Some(t) = self.list.get(&name) else { continue };
             // The same recording under any name.
             if crate::data::list(&dir)?.iter().any(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) && same(f, t)) { p.one(Came::Here, 0); continue; }
@@ -190,7 +193,7 @@ impl In<'_> {
     }
     fn entries(&mut self, p: &mut Part, ready: &mut Vec<Value>) -> Res<()> {
         if !self.list.contains_key("gallery/gallery.jsonl") { return Ok(()); }
-        let Some(b) = self.text("gallery/gallery.jsonl", LIST) else { p.not(format!("The list of the gallery {DAMAGED}.")); return Ok(()) };
+        let Some(b) = self.text("gallery/gallery.jsonl", LIST) else { p.not(format!("The gallery list {DAMAGED}.")); return Ok(()) };
         let (known, mut used) = self.d.gallery_known()?;
         // An entry got another number here when its own was taken: what was made from it follows.
         let mut other: HashMap<String, String> = HashMap::new();
@@ -217,7 +220,7 @@ impl In<'_> {
             let what = short(["title", "prompt", "text", "file"].iter().map(|k| text::text(v.get(k))).find(|t| !t.is_empty()).unwrap_or_default());
             let files = gallery::files(&v);
             let names: Vec<(String, String)> = files.iter().map(|f| (f.clone(), f.replace('\\', "/"))).collect();
-            if names.is_empty() || names.iter().any(|(_, n)| !fine(n) || !self.list.contains_key(&format!("gallery/files/{n}"))) { p.not(format!("\"{what}\": a file of it is missing or isn't one that Northstar makes.")); continue; }
+            if names.is_empty() || names.iter().any(|(_, n)| !fine(n) || !self.list.contains_key(&format!("gallery/files/{n}"))) { p.not(format!("\"{what}\": a file is missing or of an unsupported type.")); continue; }
             let bytes = names.iter().filter_map(|(_, n)| self.list.get(&format!("gallery/files/{n}"))).map(|t| t.bytes).sum();
             if self.really {
                 let (mut to, mut whole) = (HashMap::new(), true);
@@ -256,7 +259,7 @@ impl In<'_> {
         for n in self.under("code/") { if let Some((name, _)) = n.strip_prefix("code/").and_then(|r| r.split_once('/')) { all.entry(name.into()).or_default().0.push(n); } }
         for e in &self.zip.entries { if let Some(r) = e.name.strip_suffix('/').and_then(|n| n.strip_prefix("code/")) { let (name, d) = r.split_once('/').unwrap_or((r, "")); all.entry(name.into()).or_default().1.push(d.into()); } }
         for (name, (l, empty)) in all {
-            if name.starts_with('.') { p.not(format!("The project {name}: that name can't be used.")); continue; }
+            if name.starts_with('.') { p.not(format!("Project {name}: invalid name.")); continue; }
             let bytes = l.iter().filter_map(|n| self.list.get(n)).map(|t| t.bytes).sum();
             let rel = |n: &str| n.get("code/".len() + name.len() + 1..).unwrap_or_default().to_string();
             let mut to = None;
@@ -271,7 +274,7 @@ impl In<'_> {
                 if !at.exists() { to = Some((at, if k == 0 { Came::New } else { Came::Beside })); break; }
                 if whole(self, &at)? { to = Some((at, Came::Here)); }
             }
-            let Some((to, came)) = to else { p.not(format!("The project {name}: too many of that name are here.")); continue };
+            let Some((to, came)) = to else { p.not(format!("Project {name}: too many projects with this name exist.")); continue };
             if came == Came::Here || !self.really { p.one(came, bytes); continue; }
             // It gets its name once all of it is here. Code clears folders with this beginning away at its start.
             let part = dir.join(format!("{}{name}", moving::PROJECT));
@@ -283,7 +286,7 @@ impl In<'_> {
                 at(&to, rename(&part, &to)).map(|()| true)
             })();
             if !matches!(r, Ok(true)) { let _ = std::fs::remove_dir_all(&part); }
-            if r? { p.one(came, bytes); } else { p.not(format!("The project {name} {DAMAGED}, so it stays out.")); }
+            if r? { p.one(came, bytes); } else { p.not(format!("Project {name} {DAMAGED}, so it was skipped.")); }
         }
         Ok(())
     }
@@ -292,8 +295,8 @@ impl In<'_> {
             let Some((kind, rel)) = name.strip_prefix("models/").and_then(|r| r.split_once('/')).map(|(k, r)| (k.to_string(), r.to_string())) else { continue };
             let (Some(to), true) = (place(&self.root, &kind, &rel).filter(|_| matches!(kind.as_str(), "llm" | "image")), ENDS.iter().any(|e| rel.to_ascii_lowercase().ends_with(&format!(".{e}")))) else { p.not(format!("{rel}: not a model file.")); continue };
             let bytes = self.list.get(&name).map_or(0, |t| t.bytes);
-            if beside(&to, "part").exists() { p.not(format!("{rel}: it is being downloaded on this PC.")); continue; }
-            if let Ok(m) = std::fs::metadata(&to) { if m.len() == bytes { p.one(Came::Here, 0); } else { p.not(format!("{rel}: another model of that name is on this PC, and that stays.")); } continue; }
+            if beside(&to, "part").exists() { p.not(format!("{rel}: currently downloading on this PC.")); continue; }
+            if let Ok(m) = std::fs::metadata(&to) { if m.len() == bytes { p.one(Came::Here, 0); } else { p.not(format!("{rel}: a different model with this name exists on this PC and was kept.")); } continue; }
             if self.really {
                 if !self.file(&name, &beside(&to, "upload"), &to)? { p.not(format!("{rel} {DAMAGED}.")); continue; }
                 at(&to, std::fs::File::create(done(&to)))?;
@@ -338,7 +341,7 @@ fn all(i: &mut In, skip: &HashSet<String>, parts: &mut Parts) -> Res<()> {
     fn each<'a>() -> [One<'a>; 7] { [("settings", "settings", In::settings), ("memory", "memory notes", In::memory), ("chats", "chats", In::chats), ("voices", "voices", In::voices), ("gallery", "gallery", In::gallery), ("code", "projects", In::code), ("models", "models", In::models)] }
     for (k, name, f) in each() {
         if skip.contains(k) { continue; }
-        i.w.says(&if i.really { format!("Taking in your {name}") } else { format!("Looking at your {name}") });
+        i.w.says(&if i.really { format!("Importing {name}") } else { format!("Reading {name}") });
         let mut p = Part::default();
         let r = f(i, &mut p);
         parts.push((k, p));
@@ -349,13 +352,13 @@ fn all(i: &mut In, skip: &HashSet<String>, parts: &mut Parts) -> Res<()> {
 fn told(parts: &Parts) -> Vec<Value> { KINDS.iter().filter_map(|(k, _)| parts.iter().find(|p| p.0 == *k)).filter(|p| p.1.n > 0).map(|(k, p)| p.json(k)).collect() }
 fn prepare<'a>(w: &'a Work, l: &Looked, really: bool) -> Result<(In<'a>, Value), Value> {
     let not = |t: &str, more: String| json!({ "do": "in", "state": "failed", "name": l.name, "error": t, "details": more });
-    let fault = |e: Fault| w.failed(&e, "The file can't be read.", "Nothing was changed.");
+    let fault = |e: Fault| w.failed(&e, "The file could not be read.", "No data was changed.");
     let pass = l.key.clone().map_or(Pass::None, Pass::Key);
     let mut zip = match open(&l.file, pass).map_err(fault)? { Open::It(z, _) => z, Open::Not(t, more) => return Err(not(t, more)), Open::Password => return Err(json!({ "do": "in", "state": "password", "name": l.name })) };
     let v = about(&mut zip).map_err(|(t, more)| not(t, more))?;
     let list = list(&mut zip).map_err(|e| not(NOT_OURS, e.0))?;
     let names = zip.entries.iter().filter(|e| list.contains_key(&e.name)).map(|e| e.name.clone()).collect();
-    let d = w.door.data.clone().ok_or_else(|| not("Your data can't be reached right now.", String::new()))?;
+    let d = w.door.data.clone().ok_or_else(|| not("The data store is unavailable.", String::new()))?;
     Ok((In { w, d, root: w.door.settings.root.clone(), zip, list, names, really }, v))
 }
 /// Which disk gets how much, and what is missing there.
@@ -369,22 +372,22 @@ fn short_of(i: &In, parts: &Parts) -> Option<String> {
         let d = disks.entry(disk).or_insert((0, free));
         d.0 += p.bytes * if *k == "chats" { 3 } else { 1 };
     }
-    disks.into_iter().find(|(_, (need, free))| *need > 0 && need > free).map(|(_, (need, free))| format!("There is not enough room on this PC. What is new needs about {}, and {} are free. Make room, or leave out the models or projects.", size(need), size(free)))
+    disks.into_iter().find(|(_, (need, free))| *need > 0 && need > free).map(|(_, (need, free))| format!("Insufficient disk space on this PC: about {} required, {} available. Free up space, or exclude the models or projects.", size(need), size(free)))
 }
 fn looking(w: &Work, l: &Looked) -> Value {
     let (mut i, about) = match prepare(w, l, false) { Ok(x) => x, Err(v) => return v };
     let mut parts = Vec::new();
-    if let Err(e) = i.d.take_new().and_then(|_| all(&mut i, &HashSet::new(), &mut parts)) { return w.failed(&e, "The file can't be looked at.", "Nothing was changed."); }
+    if let Err(e) = i.d.take_new().and_then(|_| all(&mut i, &HashSet::new(), &mut parts)) { return w.failed(&e, "The file could not be read.", "No data was changed."); }
     let n = about.get("northstar").cloned().unwrap_or_default();
-    json!({ "do": "in", "state": "looked", "name": l.name, "bytes": std::fs::metadata(&l.file).map_or(0, |m| m.len()), "locked": l.key.is_some(), "made": n.get("made"), "version": n.get("version"), "parts": told(&parts), "short": short_of(&i, &parts), "left": about.get("left out") })
+    json!({ "do": "in", "state": "looked", "name": l.name, "bytes": std::fs::metadata(&l.file).map_or(0, |m| m.len()), "made": n.get("made"), "version": n.get("version"), "parts": told(&parts), "short": short_of(&i, &parts), "left": about.get("left out") })
 }
 /// Looks at a file that is on this computer, or tries a password on the one that was brought here.
 pub async fn look(door: &Arc<Door>, ask: &Ask<'_>, here: bool) -> Said {
     let (path, word) = (ask.text("path").trim().trim_matches('"').to_string(), ask.text("password").to_string());
-    let l = if path.is_empty() { door.manage.moving.looked.lock().ok().and_then(|l| l.clone()).ok_or_else(|| no(404, "Choose the file once more."))? } else {
-        if !here { return Err(no(403, "A path only works at the computer itself. From here, choose the file.")); }
+    let l = if path.is_empty() { door.manage.moving.looked.lock().ok().and_then(|l| l.clone()).ok_or_else(|| no(404, "Select the file again."))? } else {
+        if !here { return Err(no(403, "A file path can be entered only on the PC that runs Northstar. Select the file instead.")); }
         let p = PathBuf::from(&path);
-        if !p.is_absolute() || !tokio::fs::metadata(&p).await.is_ok_and(|m| m.is_file()) { return Err(no(404, "There is no such file. Check the path: it starts with the drive, for example D:\\.")); }
+        if !p.is_absolute() || !tokio::fs::metadata(&p).await.is_ok_and(|m| m.is_file()) { return Err(no(404, "File not found. Enter the full path, including the drive, for example D:\\.")); }
         Looked { name: p.file_name().unwrap_or_default().to_string_lossy().into_owned(), file: p, ours: false, key: None }
     };
     let w = Work::begin(door, "in", "Opening the file")?;
@@ -395,7 +398,9 @@ pub async fn look(door: &Arc<Door>, ask: &Ask<'_>, here: bool) -> Said {
         if !word.is_empty() {
             match open(&l.file, Pass::Word(&word)) {
                 Ok(Open::Not(WRONG, _)) => { w.end(json!({ "do": "in", "state": "password", "name": l.name })); let _ = tx.send(Err(no(403, WRONG))); return; }
-                Ok(Open::It(_, k)) => l.key = k,
+                Ok(Open::It(_, k)) => l.key = Some(k),
+                // The password is right, and what it opened is damaged or something else: asked for a password again, nobody would find that out.
+                Ok(Open::Not(t, more)) => { let _ = tx.send(Ok(json!({ "ok": true }))); w.end(json!({ "do": "in", "state": "failed", "name": l.name, "error": t, "details": more })); return; }
                 _ => {} // told by the look itself
             }
         }
@@ -403,10 +408,10 @@ pub async fn look(door: &Arc<Door>, ask: &Ask<'_>, here: bool) -> Said {
         let _ = tx.send(Ok(json!({ "ok": true })));
         w.end(looking(&w, &l));
     });
-    rx.await.unwrap_or_else(|_| Err(no(500, "Northstar could not open that file.")))
+    rx.await.unwrap_or_else(|_| Err(no(500, "The file could not be opened.")))
 }
 pub fn start(door: &Arc<Door>, ask: &Ask) -> Result<(), No> {
-    let l = door.manage.moving.looked.lock().ok().and_then(|l| l.clone()).ok_or_else(|| no(404, "Choose the file once more."))?;
+    let l = door.manage.moving.looked.lock().ok().and_then(|l| l.clone()).ok_or_else(|| no(404, "Select the file again."))?;
     let skip: HashSet<String> = ask.body.get("skip").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let w = Work::begin(door, "in", "Opening the file")?;
     let rt = tokio::runtime::Handle::current();
@@ -421,7 +426,7 @@ pub fn start(door: &Arc<Door>, ask: &Ask) -> Result<(), No> {
     Ok(())
 }
 fn take(w: &Work, l: &Looked, skip: &HashSet<String>) -> Value {
-    const KEPT: &str = "What has come in so far is whole, and what was here before is as it was.";
+    const KEPT: &str = "Items imported so far are complete. Existing data is unchanged.";
     let (mut i, _) = match prepare(w, l, false) { Ok(x) => x, Err(v) => return v };
     let (mut plan, mut parts) = (Vec::new(), Vec::new());
     let r = (|| -> Res<Option<String>> {
@@ -432,7 +437,7 @@ fn take(w: &Work, l: &Looked, skip: &HashSet<String>) -> Value {
         w.total(plan.iter().map(|p| p.1.bytes).sum());
         if new > 0 {
             let _ = note(&i.root, "going", json!({ "do": "in", "file": l.file.display().to_string(), "name": l.name, "ours": l.ours }));
-            w.says("Making a copy of what is here first");
+            w.says("Backing up the current data");
             i.d.back_up_now()?;
         }
         i.really = true;
@@ -444,7 +449,7 @@ fn take(w: &Work, l: &Looked, skip: &HashSet<String>) -> Value {
     let mut v = match r {
         Ok(None) => json!({ "do": "in", "state": "done" }),
         Ok(Some(t)) => json!({ "do": "in", "state": "failed", "error": t }),
-        Err(e) => w.failed(&e, "The import stopped.", KEPT),
+        Err(e) => w.failed(&e, "The import failed.", KEPT),
     };
     if let Some(o) = v.as_object_mut() { o.insert("name".into(), l.name.as_str().into()); o.insert("parts".into(), told(&parts).into()); }
     v
@@ -453,19 +458,19 @@ fn take(w: &Work, l: &Looked, skip: &HashSet<String>) -> Value {
 /* ---------------- a file from a page ---------------- */
 /// The file as it comes, straight to the disk: it can be many gigabytes. Then the look at it begins by itself.
 pub async fn upload(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Response<Body> {
-    if !super::own(door, who) { return files::problem(403, "Only the owner of this computer can do that."); }
+    if !super::own(door, who) { return files::problem(403, "Only the owner of this PC can do that."); }
     let (head, mut body) = req.into_parts();
     let q = head.uri.query().unwrap_or_default();
     let name = q.split('&').find_map(|p| p.strip_prefix("name=")).and_then(|v| files::decode(&v.replace('+', " "))).map(|n| crate::fetch::routes::safe_name(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| "your file".into());
     let says: u64 = head.headers.get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
-    let r = match Work::begin(door, "in", "Bringing the file over") {
+    let r = match Work::begin(door, "in", "Transferring the file") {
         Err(e) => Err((e, None)),
         Ok(w) => { w.total(says); bring(&w, &mut body, &name, says).await.map_err(|e| (e, Some(w))) }
     };
     match r {
         Ok(()) => say(200, &json!({ "ok": true })),
         Err(((c, t), w)) => {
-            if let Some(w) = w { w.end(if t == STOPPED { json!({ "do": "in", "state": "stopped", "text": "Stopped. Nothing was changed." }) } else { json!({ "do": "in", "state": "failed", "name": name, "error": t }) }); }
+            if let Some(w) = w { w.end(if t == STOPPED { json!({ "do": "in", "state": "stopped", "text": "Stopped. No data was changed." }) } else { json!({ "do": "in", "state": "failed", "name": name, "error": t }) }); }
             // The rest is still on its way. Unread, it would break the connection before the page has the reason.
             tokio::spawn(async move { while let Some(Ok(_)) = body.frame().await {} });
             files::problem(c, &t)
@@ -473,11 +478,11 @@ pub async fn upload(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respo
     }
 }
 async fn bring(w: &Arc<Work>, body: &mut Body, name: &str, says: u64) -> Result<(), No> {
-    let e = |e: std::io::Error| { let f = Fault(e.to_string()); if crate::data::disk_is_full(&f) { no(507, "There is not enough room on this PC for this file.") } else if f.0 == STOPPED { no(409, STOPPED) } else { log::line(&format!("import: {e}")); no(500, "The file could not be saved on this PC.") } };
+    let e = |e: std::io::Error| { let f = Fault(e.to_string()); if crate::data::disk_is_full(&f) { no(507, "Insufficient disk space on this PC for this file.") } else if f.0 == STOPPED { no(409, STOPPED) } else { log::line(&format!("import: {e}")); no(500, "The file could not be saved on this PC.") } };
     let root = w.door.settings.root.clone();
     let dir = incoming(&root);
     let (_, free) = room(&dir);
-    if says > free { return Err(no(507, format!("There is not enough room on this PC for this file: it is {}, and {} are free. Put it on a drive that this PC can read, and give its path instead.", size(says), size(free)))); }
+    if says > free { return Err(no(507, format!("Insufficient disk space on this PC: the file is {}, {} available. Connect a drive that holds the file, and enter its path instead.", size(says), size(free)))); }
     tokio::fs::create_dir_all(&dir).await.map_err(e)?;
     let to = dir.join(format!("{}.northstar", crate::data::now()));
     let part = half(&to);
@@ -485,14 +490,14 @@ async fn bring(w: &Arc<Work>, body: &mut Body, name: &str, says: u64) -> Result<
         let mut f = tokio::io::BufWriter::with_capacity(4 << 20, tokio::fs::File::create(&part).await.map_err(e)?);
         let mut n = 0u64;
         while let Some(b) = body.frame().await {
-            let Ok(b) = b.map_err(|_| no(400, "The connection broke while the file was coming over. Choose it again."))?.into_data() else { continue };
+            let Ok(b) = b.map_err(|_| no(400, "Connection lost during the transfer. Select the file again."))?.into_data() else { continue };
             n += b.len() as u64;
-            if n > free { return Err(no(507, "There is not enough room on this PC for this file.")); }
+            if n > free { return Err(no(507, "Insufficient disk space on this PC for this file.")); }
             moving::wrote(b.len()).map_err(e)?;
             f.write_all(&b).await.map_err(e)?;
             w.step(b.len() as u64).map_err(e)?;
         }
-        if n == 0 || (says > 0 && n != says) { return Err(no(400, "The connection broke while the file was coming over. Choose it again.")); }
+        if n == 0 || (says > 0 && n != says) { return Err(no(400, "Connection lost during the transfer. Select the file again.")); }
         f.flush().await.map_err(e)?;
         f.get_ref().sync_all().await.map_err(e)?;
         drop(f);

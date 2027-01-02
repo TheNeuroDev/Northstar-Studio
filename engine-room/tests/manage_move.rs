@@ -1,4 +1,4 @@
-//! "Move to another PC" with the real program, twice, each with a home of its own: everything of PC A goes into a file, and PC B takes it in.
+//! "Transfer to another PC" with the real program, twice, each with a home of its own: everything of PC A goes into a file, and PC B takes it in.
 //! What B had stays byte for byte, the second time changes nothing, no key of A is in the file, and a stop at any moment costs nothing.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 use axum::body::{Body, Bytes};
@@ -61,9 +61,14 @@ impl Pc {
     }
     async fn get(&self, path: &str) -> Value { self.ask("GET", path, Value::Null).await.1 }
     async fn post(&self, path: &str, v: Value) -> (u16, Value) { self.ask("POST", path, v).await }
+    /// Every file has a password: where a test says none, it is PW, for the file that is made and for the one that is looked at.
     async fn go(&self, what: &str, v: Value) -> Value {
-        let (c, a) = self.post(&format!("/api/v1/manage/move/{what}"), v).await;
+        let plain = v.get("password").is_none();
+        let (c, a) = self.post(&format!("/api/v1/manage/move/{what}"), if what == "out" { secret(v) } else { v }).await;
         assert_eq!(c, 200, "{what}: {a}");
+        let j = self.over().await;
+        if what != "look" || !plain || j["state"] != "password" { return j; }
+        assert_eq!(self.post("/api/v1/manage/move/look", json!({ "password": PW })).await.0, 200);
         self.over().await
     }
     async fn job(&self) -> Value { self.get("/api/v1/manage/move").await["job"].clone() }
@@ -72,9 +77,8 @@ impl Pc {
         loop { let j = self.job().await; if j["state"] != "running" { return j; } assert!(Instant::now() < end, "it never ends: {j}"); tokio::time::sleep(Duration::from_millis(25)).await; }
     }
     async fn export(&self, v: Value) -> PathBuf { let j = self.go("out", v).await; assert_eq!(j["state"], "done", "{j}\n{}", self.log()); PathBuf::from(j["path"].as_str().unwrap()) }
-    async fn import(&self, p: &Path, password: Option<&str>) -> Value {
+    async fn import(&self, p: &Path) -> Value {
         let l = self.go("look", json!({ "path": p })).await;
-        let l = if let Some(w) = password { assert_eq!(l["state"], "password", "{l}"); self.go("look", json!({ "password": w })).await } else { l };
         assert_eq!(l["state"], "looked", "{l}\n{}", self.log());
         let j = self.go("in", json!({})).await;
         assert_eq!(j["state"], "done", "{j}\n{}", self.log());
@@ -111,6 +115,30 @@ fn files(d: &Path) -> Vec<(String, Vec<u8>)> {
 fn part<'a>(j: &'a Value, key: &str) -> &'a Value { static NONE: Value = Value::Null; j["parts"].as_array().unwrap().iter().find(|p| p["key"] == key).unwrap_or(&NONE) }
 fn numbers(j: &Value, key: &str) -> [u64; 5] { let p = part(j, key); ["n", "new", "here", "gone", "beside"].map(|k| p[k].as_u64().unwrap_or(0)) }
 
+const PW: &str = "a long enough one";
+fn secret(mut v: Value) -> Value { if v.get("password").is_none() { v["password"] = PW.into(); } v }
+/// The key of a file, worked out by something that isn't Northstar's own code: Argon2id (or what the head says), then AES-256-GCM piece by piece.
+fn pieces(head: &[u8], password: &str) -> ring::aead::LessSafeKey {
+    let n = |at: usize| u32::from_be_bytes(head[at..at + 4].try_into().unwrap());
+    let mut k = [0u8; 32];
+    openssl::kdf::argon2id(None, password.as_bytes(), &head[18..34], None, None, n(14), 1, n(10), &mut k).unwrap();
+    ring::aead::LessSafeKey::new(ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, &k).unwrap())
+}
+fn nonce(n: usize, last: bool) -> ring::aead::Nonce { let mut b = [0u8; 12]; b[3] = last.into(); b[4..].copy_from_slice(&(n as u64).to_be_bytes()); ring::aead::Nonce::assume_unique_for_key(b) }
+fn opened(f: &[u8]) -> Vec<u8> {
+    assert!(f.starts_with(b"NSLOCK\r\n\x02\x14"), "every file is encrypted");
+    let (head, rest) = f.split_at(34);
+    let (k, l) = (pieces(head, PW), rest.chunks((1 << 20) + 16).collect::<Vec<_>>());
+    l.iter().enumerate().flat_map(|(n, p)| { let mut b = p.to_vec(); k.open_in_place(nonce(n, n + 1 == l.len()), ring::aead::Aad::from(head), &mut b).unwrap().to_vec() }).collect()
+}
+/// And the other way: what somebody else could make with the same password. One round and little memory, so that the tests don't wait.
+fn closed(z: &[u8]) -> Vec<u8> {
+    let head = [b"NSLOCK\r\n\x02\x14".as_slice(), &8u32.to_be_bytes(), &1u32.to_be_bytes(), b"the tests' salt."].concat();
+    let (k, l) = (pieces(&head, PW), if z.is_empty() { vec![z] } else { z.chunks(1 << 20).collect::<Vec<_>>() });
+    let mut f = head.clone();
+    for (n, p) in l.iter().enumerate() { let mut b = p.to_vec(); k.seal_in_place_append_tag(nonce(n, n + 1 == l.len()), ring::aead::Aad::from(&head[..]), &mut b).unwrap(); f.extend_from_slice(&b); }
+    f
+}
 /// The file, read by something that isn't Northstar's own reader.
 fn unpack(z: &[u8]) -> BTreeMap<String, Vec<u8>> {
     let n = |at: usize, len: usize| z[at..at + len].iter().rev().fold(0usize, |v, b| v << 8 | usize::from(*b));
@@ -251,7 +279,7 @@ async fn everything_of_a_comes_to_b_and_nothing_of_b_changes() {
     let p = a.export(json!({ "models": true, "code": true })).await;
     assert_eq!(a.state().await, was, "an export changes nothing");
     a.tidy();
-    let z = unpack(&std::fs::read(&p).unwrap());
+    let z = unpack(&opened(&std::fs::read(&p).unwrap()));
     // No key, no name, no folder of A.
     let here = a.home.to_string_lossy().into_owned();
     for (n, b) in &z { for bad in [PLANTED, here.as_str(), "example.test"] { assert!(!b.windows(bad.len()).any(|w| w == bad.as_bytes()) && !n.contains(bad), "{bad} is in {n}"); } }
@@ -262,9 +290,9 @@ async fn everything_of_a_comes_to_b_and_nothing_of_b_changes() {
 
     let b = b_pc().await;
     let before = b.state().await;
-    let j = b.import(&p, None).await;
+    let j = b.import(&p).await;
     assert_eq!((numbers(&j, "chats"), numbers(&j, "memory"), numbers(&j, "voices"), numbers(&j, "gallery"), numbers(&j, "code"), numbers(&j, "models")), ([12, 9, 1, 1, 1], [2, 1, 1, 0, 0], [2, 1, 0, 0, 1], [3, 2, 0, 0, 1], [2, 1, 0, 0, 1], [9, 3, 6, 0, 0]), "{j}");
-    assert_eq!((part(&j, "settings")["new"].clone(), part(&j, "settings")["left"].clone()), (json!(10), json!(["What opens first: you have chosen something else on this PC, and that stays.", "Code: loop breaker, repeated reads: you have chosen something else on this PC, and that stays."])));
+    assert_eq!((part(&j, "settings")["new"].clone(), part(&j, "settings")["left"].clone()), (json!(10), json!(["Start page: set differently on this PC, kept.", "Code: loop guard, repeated reads: set differently on this PC, kept."])));
     let after = b.state().await;
     for (k, v) in &before { let new = &after[k]; if k == "setting code-settings.json websearch" || k == "setting code-settings.json habits" { assert_eq!(new, "false"); } else { assert_eq!(new, v, "{k} of B was changed"); } }
     // All of A is there: under its own name, or beside B's.
@@ -287,7 +315,7 @@ async fn everything_of_a_comes_to_b_and_nothing_of_b_changes() {
     // The same again, twice, also after a restart: nothing changes, not even the copies.
     let mut b = b;
     for i in 0..2 {
-        let j = b.import(&p, None).await;
+        let j = b.import(&p).await;
         for k in ["chats", "memory", "settings", "voices", "gallery", "code", "models"] { let n = numbers(&j, k); assert_eq!((n[1], n[4]), (0, 0), "{k}, once more: {j}"); }
         assert_eq!(b.state().await, after);
         assert_eq!(files(&b.home.join("Copy/backups")).iter().filter(|f| f.0.ends_with(".db")).count(), 2);
@@ -295,15 +323,26 @@ async fn everything_of_a_comes_to_b_and_nothing_of_b_changes() {
     }
     // And back to A: only what B had of its own is new there.
     let back = b.export(json!({ "code": true })).await;
-    let j = a.import(&back, None).await;
+    let j = a.import(&back).await;
     assert_eq!((numbers(&j, "chats"), numbers(&j, "gallery"), numbers(&j, "voices"), numbers(&j, "code")), ([13, 1, 10, 0, 2], [5, 1, 3, 0, 1], [3, 0, 2, 0, 1], [3, 0, 2, 0, 1]), "{j}");
     assert_eq!(a.get("/gw/chats/c_onlyonb1").await, chat("c_onlyonb1", 70));
+}
+/// The program itself refuses, whatever page or script asks: nothing is begun, and no file is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_file_without_a_password() {
+    let a = pc(|r, _| put(r.0.join("audio/voices/One.wav"), noise(1, 900)));
+    for (v, why) in [(json!({}), "Enter a file password."), (json!({ "password": "" }), "Enter a file password."), (json!({ "password": null }), "Enter a file password."), (json!({ "password": false }), "Enter a file password."), (json!({ "password": ["a long enough one"] }), "Enter a file password."), (json!({ "password": "eleven char" }), "The file password needs at least 12 characters."), (json!({ "password": "x".repeat(1001) }), "The file password is too long.")] {
+        assert_eq!(a.post("/api/v1/manage/move/out", v.clone()).await, (400, json!({ "error": why })), "{v}");
+        assert!(a.job().await.is_null() && files(&a.home.join("Downloads")).is_empty(), "{v}");
+    }
+    let p = a.export(json!({ "password": "twelve chars" })).await;
+    assert!(std::fs::read(p).unwrap().starts_with(b"NSLOCK"));
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn with_a_password_and_from_another_device() {
     let mut a = a_pc();
     talk(&mut a).await;
-    assert_eq!(a.post("/api/v1/manage/move/out", json!({ "password": "\u{e9}leven char" })).await, (400, json!({ "error": "A password for this file needs at least 12 characters." })));
+    assert_eq!(a.post("/api/v1/manage/move/out", json!({ "password": "\u{e9}leven char" })).await, (400, json!({ "error": "The file password needs at least 12 characters." })));
     let p = a.export(json!({ "password": "corr\u{e9}ct horse", "code": ["second"], "models": ["llm/deep/extra.gguf"] })).await;
     let raw = std::fs::read(&p).unwrap();
     let n = |at: usize| u32::from_be_bytes(raw[at..at + 4].try_into().unwrap());
@@ -327,7 +366,7 @@ async fn with_a_password_and_from_another_device() {
     assert!(news.contains(r#"{"move":{"do":"in","state":"password"}}"#) && !news.contains("My old PC"), "{news}");
     drop(live);
     let (code, v) = b.post("/api/v1/manage/move/look", json!({ "password": "correct horse" })).await;
-    assert_eq!((code, v["error"].clone(), b.job().await["state"].clone()), (403, json!("That password doesn't open this file."), json!("password")));
+    assert_eq!((code, v["error"].clone(), b.job().await["state"].clone()), (403, json!("Incorrect password."), json!("password")));
     assert_eq!(b.go("look", json!({ "password": "corr\u{e9}ct horse" })).await["state"], "looked");
     assert_eq!(b.state().await, before, "a look changes nothing");
     let j = b.go("in", json!({})).await;
@@ -360,14 +399,14 @@ async fn deep_folders_and_files_that_are_open_or_locked() {
     let p = a.export(json!({ "code": true })).await;
     let b = pc(|r, home| { put(home.join("Code/far/x.txt"), "of B"); put(r.0.join("audio/voices/My voice.wav"), noise(2, 900)); });
     let open: Vec<_> = ["Code/far/x.txt", "Engine/audio/voices/My voice.wav"].iter().map(|f| std::fs::File::open(b.home.join(f)).unwrap()).collect();
-    let j = b.import(&p, None).await;
+    let j = b.import(&p).await;
     assert_eq!((numbers(&j, "code"), numbers(&j, "voices"), part(&j, "code")["left"].clone()), ([1, 0, 0, 0, 1], [1, 0, 0, 0, 1], json!([])), "{j}");
     drop(open);
     let has = |f: String| std::fs::read(b.home.join(f)).unwrap();
     assert!(has(format!("Code/far-from-another-PC/{deep}")) == b"deep" && has("Code/far-from-another-PC/.git/objects/ab/cdef".into()) == noise(3, 900));
     assert!(has("Code/far/x.txt".into()) == b"of B" && files(&b.home.join("Code/far")).len() == 1 && has("Engine/audio/voices/My voice.wav".into()) == noise(2, 900));
     b.tidy();
-    let j = b.import(&p, None).await;
+    let j = b.import(&p).await;
     assert_eq!((numbers(&j, "code"), numbers(&j, "voices")), ([1, 0, 1, 0, 0], [1, 0, 1, 0, 0]), "{j}");
 }
 /// A home with much in it, so that a stop can hit every kind.
@@ -384,11 +423,11 @@ async fn big_chats(a: &Pc) { for n in 0..60 { a.post("/gw/chats/save", chat(&for
 async fn killed_in_the_middle_of_both() {
     let mut a = big();
     big_chats(&a).await;
-    let all = json!({ "models": true, "code": true });
+    let all = secret(json!({ "models": true, "code": true }));
     let begun = Instant::now();
     let whole = a.export(all.clone()).await;
     let took = begun.elapsed().as_millis() as u64;
-    let want = unpack(&std::fs::read(&whole).unwrap());
+    let want = unpack(&opened(&std::fs::read(&whole).unwrap()));
     let mut cut = 0;
     for i in 1..8u64 {
         assert_eq!(a.post("/api/v1/manage/move/out", all.clone()).await.0, 200);
@@ -397,28 +436,28 @@ async fn killed_in_the_middle_of_both() {
         a.again(&[]);
         a.tidy();
         let j = a.job().await;
-        if j["state"] == "failed" { cut += 1; assert!(j["error"].as_str().unwrap().contains("closed while it made the file"), "{j}"); }
+        if j["state"] == "failed" { cut += 1; assert!(j["error"].as_str().unwrap().contains("closed during the export"), "{j}"); }
         // Whatever has the name of a whole one is a whole one.
-        for (n, b) in files(&a.home.join("Downloads")) { assert_eq!(unpack(&b).len(), want.len(), "{n}"); }
+        for (n, b) in files(&a.home.join("Downloads")) { assert_eq!(unpack(&opened(&b)).len(), want.len(), "{n}"); }
     }
     println!("an export took {took} ms and was cut off {cut} times of 7");
     assert!(cut >= 4);
     let mut never = pc(|_, _| {});
     let begun = Instant::now();
-    never.import(&whole, None).await;
+    never.import(&whole).await;
     let took = begun.elapsed().as_millis() as u64;
     let want = never.state().await;
     never.kill();
     let mut b = pc(|_, _| {});
     let (mut cut, mut some) = (0, 0);
     // At every kind once or more, a few moments after it has begun.
-    for (i, at) in ["copy of what", "chats", "chats", "voices", "gallery", "gallery", "gallery", "gallery", "project", "project", "model", "model", "model"].iter().enumerate() {
+    for (i, at) in ["current data", "chats", "chats", "voices", "gallery", "gallery", "gallery", "gallery", "project", "project", "model", "model", "model"].iter().enumerate() {
         // The look takes a part of it; from the second time on it goes on with what a restart offers.
         let l = if i == 0 || b.job().await["state"] != "cut" { b.go("look", json!({ "path": whole })).await } else { b.go("look", json!({})).await };
         assert_eq!(l["state"], "looked", "{l}\n{}", b.log());
         let short = part(&l, "gallery")["new"].as_u64().unwrap();
         assert_eq!(b.post("/api/v1/manage/move/in", json!({})).await.0, 200);
-        loop { let j = b.job().await; if j["state"] != "running" || j["text"].as_str().unwrap().contains(at) && j["text"].as_str().unwrap().contains(if i == 0 { "Making" } else { "Taking" }) { break; } }
+        loop { let j = b.job().await; if j["state"] != "running" || j["text"].as_str().unwrap().contains(at) && j["text"].as_str().unwrap().contains(if i == 0 { "Backing" } else { "Importing" }) { break; } }
         if i == 5 || i == 6 { let had = 120 - short; while b.get("/gw/gallery").await["count"].as_u64().unwrap() == had && b.job().await["state"] == "running" {} } // some of them are in the list now
         tokio::time::sleep(Duration::from_millis(i as u64 * 7 % 23)).await;
         b.again(&[]);
@@ -432,7 +471,7 @@ async fn killed_in_the_middle_of_both() {
     }
     println!("an import took {took} ms and was cut off {cut} times, {some} times with a part of the gallery in");
     assert!(cut >= 7 && some >= 1);
-    b.import(&whole, None).await;
+    b.import(&whole).await;
     let strip = |m: BTreeMap<String, String>| m.into_iter().filter(|(k, _)| !k.starts_with("setting chat-model") && !k.starts_with("setting code-model")).collect::<BTreeMap<_, _>>(); // whole paths of that home
     assert_eq!(strip(b.state().await), strip(want));
 }
@@ -440,20 +479,20 @@ async fn killed_in_the_middle_of_both() {
 async fn a_full_disk_and_a_stop() {
     let mut a = big();
     big_chats(&a).await;
-    let all = json!({ "models": true, "code": true });
+    let all = secret(json!({ "models": true, "code": true }));
     let whole = a.export(all.clone()).await;
     a.again(&[("NORTHSTAR_TEST_FULL", "9000000")]);
     let j = a.go("out", all.clone()).await;
-    assert_eq!((j["state"].clone(), j["error"].clone()), (json!("failed"), json!("The disk is full. Nothing of yours was changed. Make room and start it again.")), "{j}");
+    assert_eq!((j["state"].clone(), j["error"].clone()), (json!("failed"), json!("The disk is full. No data was changed. Free up space, then try again.")), "{j}");
     a.tidy();
     assert_eq!(files(&a.home.join("Downloads")).len(), 1);
     a.again(&[("NORTHSTAR_TEST_FREE", "530000000")]); // 500 MB always stay free
     let j = a.go("out", all.clone()).await;
-    assert!(j["state"] == "failed" && j["error"].as_str().unwrap().starts_with("There is not enough room for this file. It needs about "), "{j}");
+    assert!(j["state"] == "failed" && j["error"].as_str().unwrap().starts_with("Insufficient disk space: about "), "{j}");
     assert_eq!(a.go("out", json!({ "code": true })).await["state"], "failed", "the gallery alone is too much too");
     a.again(&[]);
     a.post("/api/v1/manage/move/out", all.clone()).await;
-    assert_eq!(a.post("/api/v1/manage/move/out", json!({})).await.0, 409, "one at a time");
+    assert_eq!(a.post("/api/v1/manage/move/out", secret(json!({}))).await.0, 409, "one at a time");
     a.post("/api/v1/manage/move/stop", json!({})).await;
     let j = a.over().await;
     assert!(j["state"] == "stopped" || j["state"] == "done", "{j}");
@@ -462,17 +501,17 @@ async fn a_full_disk_and_a_stop() {
     let mut b = pc(|_, _| {});
     b.again(&[("NORTHSTAR_TEST_FREE", "530000000")]);
     let l = b.go("look", json!({ "path": whole })).await;
-    assert!(l["short"].as_str().unwrap().starts_with("There is not enough room on this PC."), "{l}");
+    assert!(l["short"].as_str().unwrap().starts_with("Insufficient disk space on this PC: about "), "{l}");
     let j = b.go("in", json!({})).await;
     assert!(j["state"] == "failed" && j["error"] == l["short"], "{j}");
     assert_eq!(b.get("/gw/chats").await["chats"], json!([]));
     let (code, _, t) = b.raw("POST", "/api/v1/manage/move/upload?name=x.northstar", &[], std::fs::read(&whole).unwrap()).await;
-    assert!(code == 507 && String::from_utf8_lossy(&t).contains("give its path instead"), "{code}");
+    assert!(code == 507 && String::from_utf8_lossy(&t).contains("enter its path instead"), "{code}");
     for full in ["400000", "3000000", "20000000", "25000000"] {
         b.again(&[("NORTHSTAR_TEST_FULL", full)]);
         b.go("look", json!({ "path": whole })).await;
         let j = b.go("in", json!({})).await;
-        assert!(j["state"] == "failed" && j["error"].as_str().unwrap().starts_with("The disk is full. What has come in so far is whole"), "{full}: {j}");
+        assert!(j["state"] == "failed" && j["error"].as_str().unwrap().starts_with("The disk is full. Items imported so far are complete."), "{full}: {j}");
         b.tidy();
         b.state().await; // every entry has its files
     }
@@ -483,7 +522,7 @@ async fn a_full_disk_and_a_stop() {
     b.post("/api/v1/manage/move/stop", json!({})).await;
     b.over().await;
     b.tidy();
-    b.import(&whole, None).await;
+    b.import(&whole).await;
     let (was, is) = (a.state().await, b.state().await);
     for (k, v) in was.iter().filter(|(k, _)| !k.starts_with("setting ") && !k.starts_with("note ")) { assert_eq!(is.get(k), Some(v), "{k}"); }
 }
@@ -492,7 +531,7 @@ async fn a_file_from_another_version_or_from_somebody_else() {
     let a = pc(|r, home| { put(r.0.join("audio/voices/One.wav"), noise(1, 900)); put(home.join("Code/one/a.txt"), "a"); studio(home, &[(item("j_1-0", "2026-12", "cat", 1000), 1)], 900); });
     a.post("/gw/chats/save", chat("c_chat0001", 1)).await;
     a.post("/gw/memory/add", json!({ "text": "Likes tea" })).await;
-    let z = unpack(&std::fs::read(a.export(json!({ "code": true })).await).unwrap());
+    let z = unpack(&opened(&std::fs::read(a.export(json!({ "code": true })).await).unwrap()));
     let b = pc(|_, _| {});
     let before = b.state().await;
     let f = b.home.join("in.northstar");
@@ -501,14 +540,18 @@ async fn a_file_from_another_version_or_from_somebody_else() {
         let mut z = z.clone();
         for (n, b) in l { match b { Some(b) => { z.insert(n.to_string(), b.clone()); } None => { z.remove(*n); } } }
         if !l.iter().any(|x| x.0 == "manifest.json") { let list: Vec<Value> = z.iter().filter(|(n, _)| *n != "manifest.json" && !n.ends_with('/')).map(|(n, b)| json!({ "path": n, "bytes": b.len(), "sha256": sha(b) })).collect(); z.insert("manifest.json".into(), json!({ "files": list }).to_string().into_bytes()); }
-        std::fs::write(&f, pack(&z)).unwrap();
+        std::fs::write(&f, closed(&pack(&z))).unwrap();
     };
     let look = async || b.go("look", json!({ "path": f })).await;
     // A newer kind, and something that is none.
     with(&[("about.json", Some(br#"{"northstar":{"format":2,"version":"9.0"}}"#.to_vec()))]);
     let j = look().await;
-    assert_eq!((j["state"].clone(), j["error"].clone()), (json!("failed"), json!("This file comes from a newer Northstar. Update Northstar on this PC first, then import it.")));
-    for bad in [vec![], b"no zip".to_vec(), pack(&BTreeMap::new()), pack(&[("a.txt".to_string(), b"x".to_vec())].into()), { let mut z = pack(&z); z.truncate(z.len() - 30); z }] { std::fs::write(&f, bad).unwrap(); let j = look().await; assert!(j["state"] == "failed" && j["error"].as_str().unwrap().starts_with("This is no file that Northstar made"), "{j}"); }
+    assert_eq!((j["state"].clone(), j["error"].clone()), (json!("failed"), json!("This file was made by a newer version of Northstar. Update Northstar on this PC, then import it again.")));
+    for bad in [vec![], b"no zip".to_vec(), pack(&BTreeMap::new()), pack(&[("a.txt".to_string(), b"x".to_vec())].into()), { let mut z = pack(&z); z.truncate(z.len() - 30); z }] { std::fs::write(&f, closed(&bad)).unwrap(); let j = look().await; assert!(j["state"] == "failed" && j["error"] == "Not a Northstar export, or the file is damaged or incomplete. Copy it from the other PC again.", "{j}"); }
+    std::fs::write(&f, { let mut c = closed(&pack(&[("later/x.bin".to_string(), noise(1, 2 << 20))].into())); c.truncate(c.len() - 30); c }).unwrap();
+    assert!(look().await["error"].as_str().unwrap().starts_with("Not a Northstar export, or the file is damaged"));
+    // One without a password, whole as it is: what an early version could make, and what anybody can make or read.
+    for plain in [pack(&z), b"no zip".to_vec(), vec![]] { std::fs::write(&f, plain).unwrap(); let j = look().await; assert_eq!((j["state"].clone(), j["error"].clone()), (json!("failed"), json!("This file is not encrypted with a password, so Northstar does not import it. Export it again on the other PC.")), "{j}"); }
     with(&[("../../evil.txt", Some(b"x".to_vec()))]);
     assert_eq!(look().await["state"], "failed");
     // An older one, without what it didn't know, and with things that nobody knows any more.
@@ -538,11 +581,11 @@ async fn a_file_from_another_version_or_from_somebody_else() {
     let many = |n: usize| { let mut c = chat("c_many00001", 2); c["messages"][0]["images"] = (0..n).map(|_| json!(format!("northstar-picture:{name}|data:image/png;base64,"))).collect::<Vec<_>>().into(); json!({ "chat": c, "branches": [] }).to_string().into_bytes() };
     with(&[("settings.json", Some([b"{\"search.json\":{\"perMinute\":3}}".to_vec(), vec![b' '; 17 << 20]].concat()))]);
     let j = d.go("look", json!({ "path": f })).await;
-    assert_eq!((j["state"].clone(), part(&j, "settings")["left"].clone(), numbers(&j, "settings")[1]), (json!("looked"), json!(["The list of settings is damaged in this file."]), 0));
+    assert_eq!((j["state"].clone(), part(&j, "settings")["left"].clone(), numbers(&j, "settings")[1]), (json!("looked"), json!(["The settings list is damaged in this file."]), 0));
     with(&[("chats/c_many00001.json", Some(many(25))), (&name, Some(pic.clone()))]);
     assert_eq!(d.go("look", json!({ "path": f })).await["state"], "looked");
     let j = d.go("in", json!({})).await;
-    assert_eq!((numbers(&j, "chats")[1], part(&j, "chats")["left"].clone()), (1, json!(["A picture in the chat \"About 2 \u{1f469}\u{200d}\u{1f467}\" makes it bigger than a chat can be, so the chat stays out."])), "{j}");
+    assert_eq!((numbers(&j, "chats")[1], part(&j, "chats")["left"].clone()), (1, json!(["A picture in the chat \"About 2 \u{1f469}\u{200d}\u{1f467}\" exceeds the size limit of a chat, so the chat was skipped."])), "{j}");
     with(&[("chats/c_many00001.json", Some(many(2))), (&name, Some(pic))]);
     assert_eq!(d.go("look", json!({ "path": f })).await["state"], "looked");
     assert_eq!(numbers(&d.go("in", json!({})).await, "chats")[1], 1, "twice is fine");
@@ -570,7 +613,7 @@ async fn northstar_goes_on_meanwhile() {
         (n, slow)
     }) }).collect();
     for _ in 0..3 {
-        let z = unpack(&std::fs::read(a.export(json!({ "models": true })).await).unwrap());
+        let z = unpack(&opened(&std::fs::read(a.export(json!({ "models": true })).await).unwrap()));
         for c in 0..12 {
             let v: Value = serde_json::from_slice(&z[&format!("chats/c_busy{c:04}.json")]).unwrap();
             let n = v["chat"]["updated"].as_u64().unwrap() as usize;

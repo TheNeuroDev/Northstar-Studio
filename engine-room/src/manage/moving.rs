@@ -1,4 +1,4 @@
-//! "Move to another PC": what its two halves share (move_out.rs makes the file, move_in.rs takes one in), and their addresses:
+//! "Transfer to another PC": what its two halves share (move_out.rs makes the file, move_in.rs takes one in), and their addresses:
 //!
 //!   GET  move           { kinds, models, code, counting, to, left, job, last, found, show }     POST move/out   { models, code, password }
 //!   POST move/look      { path } or { password }: what is in a file, and what of it is new       POST move/in    { skip }
@@ -16,7 +16,7 @@ use std::{collections::HashSet, io::{self, Write}, path::{Path, PathBuf}, sync::
 
 /// The kind of file that is written here. A file of a higher kind comes from a newer Northstar and isn't guessed at.
 pub const FORMAT: u64 = 1;
-pub const KINDS: [(&str, &str); 7] = [("chats", "Chats"), ("memory", "Memory notes"), ("settings", "Settings"), ("voices", "Your voices"), ("gallery", "Gallery"), ("code", "Code projects"), ("models", "Models")];
+pub const KINDS: [(&str, &str); 7] = [("chats", "Chats"), ("memory", "Memory notes"), ("settings", "Settings"), ("voices", "Voices"), ("gallery", "Gallery"), ("code", "Code projects"), ("models", "Models")];
 pub const STOPPED: &str = "stopped";
 const FULL: &str = "The disk is full.";
 /// So much stays free on every disk.
@@ -28,18 +28,18 @@ pub const SPARE: u64 = 500 << 20;
 const PORTABLE: [(&str, &str, &str, &str); 38] = [
     ("memory", "enabled", "Use memory", "true"), ("memory", "auto", "Save memories automatically", "true"),
     ("northstar.json", "brand", "Name, color and spacing", r#"{"appName":"Northstar","shortName":"Northstar","slug":"northstar","accent":"","density":""}"#),
-    ("northstar.json", "startView", "What opens first", r#""studio""#), ("northstar.json", "voiceControl", "Voice Control", r#"{"phoneCheck":true,"thinking":false}"#),
-    ("northstar.json", "bodyMaxMb", "Biggest request", "64"), ("northstar.json", "importMaxMb", "Biggest Code import", "2048"), ("northstar.json", "downloadStallSec", "When a download counts as stuck", "120"), ("northstar.json", "tuneMixtures", "Launch settings worked out for the card", "false"),
-    ("talk.json", "fallback", "Talk: a stand-in voice", "true"), ("talk.json", "fallbackVoice", "Talk: which stand-in voice", r#""af_heart""#), ("talk.json", "idleMinutes", "Talk: when it goes to sleep", "30"),
+    ("northstar.json", "startView", "Start page", r#""studio""#), ("northstar.json", "voiceControl", "Voice Control", r#"{"phoneCheck":true,"thinking":false}"#),
+    ("northstar.json", "bodyMaxMb", "Maximum request size", "64"), ("northstar.json", "importMaxMb", "Maximum Code import size", "2048"), ("northstar.json", "downloadStallSec", "Download stall timeout", "120"), ("northstar.json", "tuneMixtures", "Launch settings tuned for the GPU", "false"),
+    ("talk.json", "fallback", "Talk: fallback voice", "true"), ("talk.json", "fallbackVoice", "Talk: fallback voice name", r#""af_heart""#), ("talk.json", "idleMinutes", "Talk: idle timeout", "30"),
     ("code-settings.json", "websearch", "Code: web search", "true"), ("code-settings.json", "webfetch", "Code: reading web pages", "true"),
-    ("code-settings.json", "explain", "Code: explain each step", "true"), ("code-settings.json", "habits", "Code: work habits", "true"), ("code-settings.json", "bigjobs", "Code: big jobs in steps", "true"), ("code-settings.json", "loopguard", "Code: loop breaker", "true"),
-    ("code-settings.json", "loop_reads", "Code: loop breaker, repeated reads", "3"), ("code-settings.json", "loop_compactions", "Code: loop breaker, summaries", "3"), ("code-settings.json", "mcp_share", "Code: room for add-ons", "5"),
-    ("code-settings.json", "freshsummary", "Code: fresh summaries", "true"), ("code-settings.json", "aboutpc", "Code: tell the model about this PC", "true"), ("code-settings.json", "pastchats", "Code: look into earlier chats", "true"), ("code-settings.json", "studio", "Code: make things in Studio", "true"),
-    ("electricity.json", "enabled", "Power and cost", "true"), ("electricity.json", "count", "Power and cost: what counts", r#""work""#), ("electricity.json", "price_c", "Your electricity price", "25"),
-    ("notify.json", "quiet", "Phone pings: quiet hours", r#"{"on":false,"from":"22:00","to":"07:00"}"#), ("notify.json", "types", "Phone pings: which ones", r#"{"studio":true,"codeDone":true,"codeAsk":true,"agent":true}"#),
-    ("search.json", "preview", "Private web search: preview", "true"), ("search.json", "fetch", "Private web search: read the pages", "true"), ("search.json", "chatPages", "Private web search: pages in Chat", "2"), ("search.json", "engines", "Private web search: search engines", r#"["duckduckgo","brave","bing"]"#),
-    ("search.json", "idleStopMin", "Private web search: when it stops", "15"), ("search.json", "timeoutSec", "Private web search: how long it waits", "20"), ("search.json", "perMinute", "Private web search: searches a minute", "10"),
-    ("electricity.json", "edited", "Your electricity price is your own", "false"),
+    ("code-settings.json", "explain", "Code: explain each step", "true"), ("code-settings.json", "habits", "Code: work habits", "true"), ("code-settings.json", "bigjobs", "Code: split large tasks", "true"), ("code-settings.json", "loopguard", "Code: loop guard", "true"),
+    ("code-settings.json", "loop_reads", "Code: loop guard, repeated reads", "3"), ("code-settings.json", "loop_compactions", "Code: loop guard, summaries", "3"), ("code-settings.json", "mcp_share", "Code: context for add-ons", "5"),
+    ("code-settings.json", "freshsummary", "Code: fresh summaries", "true"), ("code-settings.json", "aboutpc", "Code: share PC details with the model", "true"), ("code-settings.json", "pastchats", "Code: search earlier chats", "true"), ("code-settings.json", "studio", "Code: create in Studio", "true"),
+    ("electricity.json", "enabled", "Power and cost", "true"), ("electricity.json", "count", "Power and cost: measured usage", r#""work""#), ("electricity.json", "price_c", "Electricity price", "25"),
+    ("notify.json", "quiet", "Phone notifications: quiet hours", r#"{"on":false,"from":"22:00","to":"07:00"}"#), ("notify.json", "types", "Phone notifications: types", r#"{"studio":true,"codeDone":true,"codeAsk":true,"agent":true}"#),
+    ("search.json", "preview", "Private web search: preview", "true"), ("search.json", "fetch", "Private web search: page reading", "true"), ("search.json", "chatPages", "Private web search: pages in Chat", "2"), ("search.json", "engines", "Private web search: search engines", r#"["duckduckgo","brave","bing"]"#),
+    ("search.json", "idleStopMin", "Private web search: idle timeout", "15"), ("search.json", "timeoutSec", "Private web search: request timeout", "20"), ("search.json", "perMinute", "Private web search: searches per minute", "10"),
+    ("electricity.json", "edited", "Electricity price entered manually", "false"),
 ];
 pub struct Choice { pub file: &'static str, pub name: &'static str, pub label: &'static str, start: Value }
 pub fn portable() -> impl Iterator<Item = Choice> { PORTABLE.iter().map(|(file, name, label, start)| Choice { file, name, label, start: serde_json::from_str(start).unwrap_or_default() }) }
@@ -79,7 +79,7 @@ impl Choice {
     pub fn bring(&self, root: &Path, d: &Data, v: &Value, really: bool, p: &mut move_in::Part) -> Res<()> {
         let now = match self.now(root, d) { Ok(v) => v, Err(e) => { p.not(format!("{}: {e}", self.label)); return Ok(()); } };
         if now.as_ref().is_some_and(|n| alike(n, v)) { p.one(Came::Here, 0); return Ok(()); }
-        if !self.untouched(now.as_ref()) { p.not(format!("{}: you have chosen something else on this PC, and that stays.", self.label)); return Ok(()); }
+        if !self.untouched(now.as_ref()) { p.not(format!("{}: set differently on this PC, kept.", self.label)); return Ok(()); }
         if really {
             if self.file == "memory" { let _ = d.change_memory(self.name, &json!({ "on": v }), false)?; }
             else if let Err(e) = config::change(root, self.file, |o| { o.insert(self.name.into(), v.clone()); Ok(()) }) { p.not(format!("{}: {e}", self.label)); return Ok(()); }
@@ -138,9 +138,9 @@ pub struct Work { pub door: Arc<Door>, what: &'static str, stop: AtomicBool, don
 impl Work {
     pub fn begin(door: &Arc<Door>, what: &'static str, says: &str) -> Result<Arc<Work>, No> {
         let m = &door.manage.moving;
-        let mut j = m.job.lock().map_err(|_| no(500, "Northstar could not do that. Start it again."))?;
-        if let Some(j) = &*j { return Err(no(409, if j.what == "out" { "An export is running. Wait until it is done, or stop it." } else { "An import is running. Wait until it is done, or stop it." })); }
-        let w = Arc::new(Work { door: door.clone(), what, stop: AtomicBool::new(false), done: AtomicU64::new(0), total: AtomicU64::new(0), said: Mutex::new((says.into(), Instant::now())), _awake: platform::Awake::new("Northstar is moving your data") });
+        let mut j = m.job.lock().map_err(|_| no(500, "The operation failed. Restart Northstar."))?;
+        if let Some(j) = &*j { return Err(no(409, if j.what == "out" { "An export is in progress." } else { "An import is in progress." })); }
+        let w = Arc::new(Work { door: door.clone(), what, stop: AtomicBool::new(false), done: AtomicU64::new(0), total: AtomicU64::new(0), said: Mutex::new((says.into(), Instant::now())), _awake: platform::Awake::new("Northstar is transferring data") });
         *j = Some(w.clone());
         drop(j);
         w.tell();
@@ -172,7 +172,7 @@ impl Work {
     pub fn failed(&self, e: &Fault, what: &str, kept: &str) -> Value {
         if e.0 == STOPPED { return json!({ "do": self.what, "state": "stopped", "text": format!("Stopped. {kept}") }); }
         log::line(&format!("move {}: {e}", self.what));
-        json!({ "do": self.what, "state": "failed", "error": if disk_is_full(e) { format!("{FULL} {kept} Make room and start it again.") } else { format!("{what} {kept}") }, "details": e.0 })
+        json!({ "do": self.what, "state": "failed", "error": if disk_is_full(e) { format!("{FULL} {kept} Free up space, then try again.") } else { format!("{what} {kept}") }, "details": e.0 })
     }
 }
 /// Keeps how it stands, and tells every open page. Those can belong to somebody else who may use Northstar, so the news has no path and no
@@ -233,10 +233,10 @@ pub fn tidy(door: &Arc<Door>) {
     let file = PathBuf::from(text::text(going.get("file")));
     let (mut keep, mut now) = (None, Value::Null);
     match text::text(going.get("do")) {
-        "out" => { let _ = std::fs::remove_file(half(&file)); now = json!({ "do": "out", "state": "failed", "error": "Northstar was closed while it made the file. Nothing is lost: start the export again." }); }
+        "out" => { let _ = std::fs::remove_file(half(&file)); now = json!({ "do": "out", "state": "failed", "error": "Northstar was closed during the export. No data was changed. Start the export again." }); }
         "in" if file.is_file() => {
             let name = text::text(going.get("name")).to_string();
-            now = json!({ "do": "in", "state": "cut", "name": name, "text": format!("Northstar was closed while it was taking in {name}. What had come in is whole. It can go on where it stopped.") });
+            now = json!({ "do": "in", "state": "cut", "name": name, "text": format!("Northstar was closed while importing {name}. Items imported so far are complete. The import can continue.") });
             if let Ok(mut l) = door.manage.moving.looked.lock() { *l = Some(Looked { file: file.clone(), name, ours: going.get("ours") == Some(&Value::Bool(true)), key: None }); }
             keep = Some(file);
         }
@@ -254,9 +254,9 @@ pub fn forget(door: &Door) {
 }
 
 /* ---------------- the addresses ---------------- */
-fn data(door: &Door) -> Result<Arc<Data>, No> { door.data.clone().ok_or_else(|| no(503, "Your data can't be reached right now.")) }
+fn data(door: &Door) -> Result<Arc<Data>, No> { door.data.clone().ok_or_else(|| no(503, "The data store is unavailable.")) }
 pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
-    if !own(door, ask.who) { return Err(no(403, "Only the owner of this computer can see that.")); }
+    if !own(door, ask.who) { return Err(no(403, "Only the owner of this PC can see that.")); }
     let what = ask.path.strip_prefix("move").unwrap_or_default().trim_start_matches('/');
     let ok = || Ok(json!({ "ok": true }));
     let m = &door.manage.moving;
@@ -267,16 +267,16 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
         (true, "in") => { move_in::start(door, ask)?; ok() }
         (true, "stop") => { if let Ok(j) = m.job.lock() && let Some(j) = &*j { j.stop.store(true, SeqCst); } ok() }
         (true, "close") => {
-            if m.job.lock().is_ok_and(|j| j.is_some()) { return Err(no(409, "It is still running. Stop it first.")); }
+            if m.job.lock().is_ok_and(|j| j.is_some()) { return Err(no(409, "Still in progress. Stop it first.")); }
             let d = door.clone();
             let _ = tokio::task::spawn_blocking(move || forget(&d)).await;
             tell(door, Value::Null);
             ok()
         }
         (true, "show") => {
-            if !here(ask.who) { return Err(no(403, "A folder can only be opened at the computer itself.")); }
-            let p = last(&door.settings.root).ok_or_else(|| no(404, "That file isn't there any more."))?;
-            if platform::show(&p) { ok() } else { Err(no(409, "The folder can't be opened from here. Copy the path and paste it at the top of a File Explorer window.")) }
+            if !here(ask.who) { return Err(no(403, "A folder can be opened only on the PC that runs Northstar.")); }
+            let p = last(&door.settings.root).ok_or_else(|| no(404, "The file no longer exists."))?;
+            if platform::show(&p) { ok() } else { Err(no(409, "The folder could not be opened. Copy the path into the address bar of File Explorer.")) }
         }
         _ => Err(no(404, "not found")),
     }
@@ -287,7 +287,7 @@ async fn first(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
     let data = data(door)?;
     let m = &door.manage.moving;
     let (v, counting) = {
-        let mut s = m.sizes.lock().map_err(|_| no(500, "Northstar could not count that."))?;
+        let mut s = m.sizes.lock().map_err(|_| no(500, "The size could not be calculated."))?;
         if !s.counting && s.at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
             s.counting = true;
             let d = door.clone();
@@ -318,8 +318,8 @@ async fn first(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
 }
 /// The last file that was made, for another device. Range requests go on where a connection broke.
 pub async fn file(door: &Door, who: &Caller, h: &HeaderMap) -> Response<Body> {
-    if !own(door, who) { return files::problem(403, "Only the owner of this computer can get that."); }
-    let Some(p) = last(&door.settings.root) else { return files::problem(404, "That file isn't there any more.") };
+    if !own(door, who) { return files::problem(403, "Only the owner of this PC can download that."); }
+    let Some(p) = last(&door.settings.root) else { return files::problem(404, "The file no longer exists.") };
     let mut r = files::send(&p, &Method::GET, h, "no-store").await;
     let name: String = p.file_name().unwrap_or_default().to_string_lossy().chars().filter(|c| c.is_ascii_alphanumeric() || " .-()".contains(*c)).collect();
     if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) { r.headers_mut().insert(header::CONTENT_DISPOSITION, v); }

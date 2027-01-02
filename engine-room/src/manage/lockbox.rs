@@ -1,4 +1,4 @@
-//! The password on an export: the whole ZIP file in pieces of 1 MB, each encrypted and sealed (AES-256-GCM). The key is worked out from the
+//! The password on an export (every export has one): the whole ZIP file in pieces of 1 MB, each encrypted and sealed (AES-256-GCM). The key is worked out from the
 //! password with Argon2id, as for the sign-in (login\password.rs): each guess costs 64 MB and a good part of a second, also on a graphics
 //! card. Every piece knows its number and whether it is the last one, so one that is missing, moved or taken from another file is noticed.
 //! A password that is forgotten can't be got back by anybody.
