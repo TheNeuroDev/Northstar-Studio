@@ -45,7 +45,7 @@ Check 'it says which version, that the files match GitHub''s list, and gives no 
 Check 'the installer starts, and stops without an NVIDIA card' ($out -match 'Nothing changed:' -and $out -match 'No NVIDIA driver found')
 Check 'nothing is installed: no folder, no task' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 $n = @(Get-ChildItem $setup -Recurse -File -Force).Count
-Check "none of the $n files is marked as downloaded from the internet" ($n -gt 300 -and -not (Marked $setup).Count)
+Check "none of the $n files is marked as downloaded from the internet" ($n -gt 100 -and -not (Marked $setup).Count)
 Set-Content "$env:TEMP\marked.cmd" 'x'; Set-Content "$env:TEMP\marked.cmd" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3"
 New-Item -ItemType Directory "$env:TEMP\marks" | Out-Null; Move-Item "$env:TEMP\marked.cmd" "$env:TEMP\marks\"
 Check '(this test sees such a mark when there is one)' ((Marked "$env:TEMP\marks").Count -eq 1)
@@ -69,12 +69,42 @@ function Tamper($OutFile) {
 '@
 # The same line, with this done to the download between its arrival and the check.
 $spoilt = $more.Replace('/get.ps1))', '/get.ps1).Replace(''Add-Type -AssemblyName System.IO.Compression.FileSystem'', ''Tamper "$new\northstar.zip"; Add-Type -AssemblyName System.IO.Compression.FileSystem''))')
-foreach ($f in 'scripts/install.ps1', 'Install.cmd', 'extra.txt') {
-    Paste "$spoilt -Version $Commit -Plan" 'powershell' $bad.Replace('WHERE', $f)
-    Check "a changed or added file is refused: $f" ($out -match 'not what GitHub lists for this version' -and $out -notmatch 'Northstar install: plan')
+# The same with GitHub's API refusing every question, as it does after 60 an hour from one internet address: the files are
+# checked all the same. And without files.sha256, as for a version from before there was one.
+$srv = Start-Process powershell.exe '-NoProfile -Command "$s = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 8123; $s.Start(); while ($true) { $c = $s.AcceptTcpClient(); $t = $c.GetStream(); $b = New-Object byte[] 4096; [void]$t.Read($b, 0, 4096); $o = [Text.Encoding]::ASCII.GetBytes(\"HTTP/1.1 403 Forbidden`r`nContent-Length: 2`r`nConnection: close`r`n`r`n{}\"); $t.Write($o, 0, $o.Length); $c.Close() }"' -WindowStyle Hidden -PassThru; Start-Sleep 3
+function With([string]$line, [string]$a, [string]$b) { $line.Replace('/get.ps1).', "/get.ps1).Replace('$a', '$b').").Replace('/get.ps1))', "/get.ps1).Replace('$a', '$b'))") }
+$refused = With $more 'https://api.github.com/' 'http://127.0.0.1:8123/'; $spoiltRefused = With $spoilt 'https://api.github.com/' 'http://127.0.0.1:8123/'; $unlisted = With $more '/files.sha256' '/there-is-none'
+foreach ($f in 'scripts/install.ps1', 'Install.cmd', 'extra.txt', 'files.sha256') {
+    foreach ($l in $spoilt, $spoiltRefused) {
+        Paste "$l -Version $Commit -Plan" 'powershell' $bad.Replace('WHERE', $f)
+        Check "a changed or added file is refused: $f$(if ($l -eq $spoiltRefused) { ', also when GitHub answers no questions' })" ($out -match "not what GitHub lists for this version \($([regex]::Escape($f))\)" -and $out -notmatch 'Northstar install: plan')
+    }
 }
-Paste "$more -Version v99.0.0"
-Check 'an unknown version is refused in plain words' ($out -match 'Nothing was installed or changed\. There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan')
+Paste "$refused -Version $Commit -Plan"
+Check 'GitHub answers no questions: every file is checked, and the line goes on' ($out -match "Northstar $Commit \($($Commit.Substring(0, 7))\)" -and $out -match 'All \d+ files match GitHub''s list' -and $out -match 'Northstar install: plan')
+Paste "$refused -Plan"
+Check 'and it finds the newest version' ($out -match 'Northstar (main|v[\d.]+) \([0-9a-f]{7}\), from github\.com/')
+Paste "$unlisted -Version $Commit -Plan"
+Check 'a version without a list of its own is checked against GitHub''s' ($out -match 'All \d+ files match GitHub''s list' -and $out -match 'Northstar install: plan')
+Paste "$(With $unlisted 'https://api.github.com/' 'http://127.0.0.1:8123/') -Version $Commit -Plan"
+Check 'and with no list at all nothing is installed' ($out -match 'Nothing was installed or changed\. GitHub is too busy to list this version''s files, so they can''t be checked' -and $out -notmatch 'Northstar install: plan')
+
+# An antivirus that refuses a file, and one that takes it away again. Its name is said, and the files from before stay.
+function Only { @(Get-ChildItem (Split-Path $setup)).Count -eq 1 -and (Hashes "$setup\Install.cmd") -eq $was }
+Paste "$spoilt -Version $Commit -Plan" 'powershell' "function Tamper(`$z) { `$d = (Split-Path `$z) + '\files\Northstar-Studio-$Commit\desktop'; [void](New-Item -ItemType Directory `$d); icacls.exe `$d /deny '*S-1-1-0:(WD)' | Out-Null }"
+Check 'a file that is refused on this PC: its name, and that nothing changed' ($out -match "Nothing was installed or changed\. This PC blocked one of Northstar's files: desktop/[^\s:]+\. Most likely that was your antivirus" -and $out -notmatch 'Access to the path|Northstar install: plan' -and (Only))
+$taken = With $more '$got = @(' 'Remove-Item "$new\files\*\desktop\gateway.ps1"; $got = @('
+Paste "$taken -Version $Commit -Plan"
+Check 'a file that is taken away again: the same' ($out -match "Nothing was installed or changed\. One of Northstar's files is gone right after it arrived: desktop/gateway\.ps1\. Most likely that was your antivirus" -and $out -notmatch 'Northstar install: plan' -and (Only))
+# What was blocked last time can't be deleted yet.
+[void](New-Item -ItemType Directory "$setup-new"); $hold = [IO.File]::Open("$setup-new\held", 'Create', 'ReadWrite', 'None')
+Paste "$more -Version $Commit -Plan"
+Check 'a folder left from a blocked try doesn''t stop the next one' ($out -match 'Northstar install: plan' -and $out -notmatch 'Nothing was installed'); $hold.Dispose(); Remove-Item "$setup-new" -Recurse -Force
+# Only what a PC runs. (A test that came with it was taken for a virus once, and the install stopped.)
+$top = @(Get-ChildItem $setup -Force | ForEach-Object Name) + @(Get-ChildItem "$setup\scripts" -Force | ForEach-Object { "scripts/$($_.Name)" })
+Check 'no tests, guides or tools for working on Northstar come with it' (-not (Compare-Object $top @('desktop', 'files.sha256', 'Install.cmd', 'LICENSE', 'northstar-icon.ico', 'scripts', 'THIRD-PARTY-NOTICES.md', 'Uninstall.cmd', 'scripts/install.ps1', 'scripts/start-install.ps1'))); "    $($top -join ', ')"
+foreach ($l in $more, $refused) { Paste "$l -Version v99.0.0"; Check 'an unknown version is refused in plain words' ($out -match 'Nothing was installed or changed\. There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan') }
+Stop-Process -Id $srv.Id -Force
 Check 'the files from before are still there' ((Hashes "$setup\Install.cmd") -eq $was -and @(Get-ChildItem (Split-Path $setup)).Count -eq 1)
 
 "== install, use it, go to another version (main) and back with the line"
@@ -154,7 +184,7 @@ if (-not $page) {   # why: what the installer and the gateway wrote
 }
 # Half a minute on the page, as someone does who reads the list of features and has not pressed Next yet.
 for ($i = 0; $i -lt 15; $i++) { $s1 = Invoke-RestMethod "$url/gw/status"; $null = Invoke-RestMethod "$url/gw/setup"; Start-Sleep 2 }
-"    MEASURED: received by the whole computer from Enter until now: $([Math]::Round(((Got) - $got) / 1MB)) MB (Northstar's own files are 3 MB; the browser fetches its own things too)"
+"    MEASURED: received by the whole computer from Enter until now: $([Math]::Round(((Got) - $got) / 1MB)) MB (Northstar's own files are 1 MB; the browser fetches its own things too)"
 "    looked up: $(@(Get-Content $seen | Sort-Object -Unique) -join ', ')"
 Check 'nothing is downloaded for any feature: no engine''s source was looked up, nothing waits, no engine folder is there' (-not (Sources).Count -and @(Get-Content $seen).Count -and $null -eq $s1.install -and -not @(Get-ChildItem "$eng\install" -File -Recurse -ErrorAction SilentlyContinue).Count -and -not @('llama.cpp', 'sd', 'audio\voice\.venv', 'audio\ace-step', 'clip', 'cad', 'tools\opencode', 'tools\uv-cache' | Where-Object { Test-Path "$eng\$_" }).Count); "    $((Sources) -join ', ')"
 Check 'and it didn''t come another way: far less was received than the smallest engine' (((Got) - $got) -lt 300MB)
@@ -165,12 +195,16 @@ $a = Ask '/gw/use' @{ engine = 'llm' }; Check 'Chat says that it isn''t added ye
 # whole file in a second or two, so it is cut as soon as the file on the disk grows.
 $null = New-NetFirewallRule -DisplayName 'ns-cut' -Direction Outbound -Program "$env:SystemRoot\System32\curl.exe" -Action Block -Enabled False
 function Grown { foreach ($f in [IO.Directory]::GetFiles("$eng\install\download")) { try { $o = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete'); try { if ($o.Length -gt 2MB) { return $true } } finally { $o.Dispose() } } catch {} }; return $false }
-# Next, with Chat ticked.
+# Next, with Chat ticked. GitHub's API can't be asked, so the known version is taken: this is the one that gets tried here.
+$hosts = "$env:SystemRoot\System32\drivers\etc\hosts"; $hostsWas = [IO.File]::ReadAllText($hosts); [IO.File]::WriteAllText($hosts, "$hostsWas`r`n127.0.0.1 api.github.com`r`n"); Clear-DnsClientCache
 $a = Ask '/gw/install' @{ key = 'llm'; do = 'add' }; $u = Ask '/gw/use' @{ engine = 'llm' }
 $mid = $false; $w = [Diagnostics.Stopwatch]::StartNew(); while (-not $mid -and $w.Elapsed.TotalSeconds -lt 120) { if (Test-Path "$eng\install\download") { $mid = Grown }; if (-not $mid) { Start-Sleep -Milliseconds 20 } }
 Set-NetFirewallRule -DisplayName 'ns-cut' -Enabled True; $x = St 'llm'; "    cut at: $($x | ConvertTo-Json -Compress)"
 $cut = Wait-For { (St 'llm').state -ne 'running' } 600; $x = St 'llm'; "    then: $($x | ConvertTo-Json -Compress)"
 Check 'using Chat before its engine is there waits instead of failing' ($u.code -eq 409 -and $u.said -match '"installing"' -and $u.said -match '"part":"llm"'); "    $($u.said)"
+# The watcher above looks every 700 ms, and a look takes time on a busy computer: without this wait the check could ask
+# before the download's source was in its list, and failed although everything was right (three times in 170 runs).
+$null = Wait-For { (Sources).Count } 15
 Check 'Next brings what was ticked and nothing else (and this test sees where it comes from)' ($a.code -eq 200 -and (Sources).Count -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $((Sources) -join ', ')"
 Stop-Process -Id $watch.Id -Force
 $part = @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending)[0]
@@ -197,6 +231,8 @@ $all = Wait-For { (St 'llm').state -in 'ok', 'failed' -and (St 'code').state -in
 Check 'after a restart both go on by themselves, to the end' ($all -and (St 'llm').state -eq 'ok' -and (St 'code').state -eq 'ok')
 if ((St 'code').state -ne 'ok') { Get-Content "$eng\logs\install-code.log" -Tail 60 }
 if ((St 'llm').state -ne 'ok') { Get-Content "$eng\logs\install-parts.log" -Tail 40 }
+[IO.File]::WriteAllText($hosts, $hostsWas); Clear-DnsClientCache
+Check 'GitHub didn''t say which is the newest: it was told, and the version in the list was taken' ((Get-Content -Raw "$eng\logs\install-parts.log") -match 'llama\.cpp: no answer from GitHub .*The known version is used: b\d+')
 Check 'Chat''s engine is there and complete' ((Test-Path "$eng\llama.cpp\llama-server.exe") -and (Test-Path "$eng\llama.cpp\cublas64*.dll") -and -not @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue).Count)
 Check 'Code''s wall held' ((Get-Content -Raw "$eng\logs\install-code.log") -match 'RESULT PASS')
 Check 'the gateway was not restarted by any of it' ($g1 -and (Alive).pid -eq $g1)
