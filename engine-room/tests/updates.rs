@@ -253,7 +253,7 @@ async fn an_engine_in_use_is_waited_for() {
 async fn no_way_out_and_too_many_questions() {
     let m = room(&[("NORTHSTAR_TEST_SITE", "http://127.0.0.1:9")]).await;
     let v = m.check().await;
-    assert!(v["trouble"].as_str().unwrap().contains("online?") && v["checked"].is_null(), "{v:#}");
+    assert!(v["trouble"].as_str().unwrap().contains("is unreachable") && v["checked"].is_null(), "{v:#}");
     let m = room(&[]).await;
     m.world("b200", &json!({ "version": "200" }), true);
     m.check().await;
