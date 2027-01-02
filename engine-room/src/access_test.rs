@@ -109,3 +109,56 @@ fn a_system_that_cannot_trace_yet() {
     assert_eq!(code(go(&phone("/", "me@example.test"), &Trace::NotHere, &rules())), 200);
     assert_eq!(code(go(&phone("/", "friend@example.test"), &Trace::NotHere, &rules())), 403);
 }
+
+fn shell() -> Rules { Rules { window_only: true, ..rules() } }
+fn win(a: &Ask, who: &Caller, t: &Trace, r: &Rules, key: bool, cookie: bool) -> Window { window(a, who, t, r, key, cookie, |ip| ip == "203.0.113.9") }
+#[test]
+fn at_this_computer_only_northstars_own_window() {
+    let me = Caller::Owner;
+    // Switched off: as before, whoever asks.
+    assert_eq!(win(&get("/"), &me, &user(OWN), &rules(), false, false), Window::Pass);
+    // Switched on: the owner's everyday browser, and every extension in it, gets nothing.
+    for p in ["/", "/core.js", "/gw/status", "/gw/file/2026-12/a.png", "/api/v1/anything", "/gw/whoami"] { assert_eq!(win(&get(p), &me, &user(OWN), &shell(), false, false), Window::Refuse, "{p}"); }
+    assert_eq!(win(&post("/gw/chat/send"), &me, &user(OWN), &shell(), false, false), Window::Refuse);
+    // The window shows its key and gets the cookie; from then on the cookie is what counts.
+    assert_eq!(win(&get("/"), &me, &user(OWN), &shell(), true, false), Window::Welcome);
+    assert_eq!(win(&get("/gw/status"), &me, &user(OWN), &shell(), false, true), Window::Pass);
+    assert_eq!(win(&post("/gw/chat/send"), &me, &user(OWN), &shell(), false, true), Window::Pass);
+    // Loading the page again shows the key again: nothing happens, and nothing is held against it.
+    assert_eq!(win(&get("/"), &me, &user(OWN), &shell(), true, true), Window::Pass);
+}
+#[test]
+fn the_window_rule_is_for_pages_at_this_computer_and_for_nothing_else() {
+    let me = Caller::Owner;
+    let friend = Caller::Tailnet { login: "me@example.test".into() };
+    // A phone or a second computer has no window: as before.
+    assert_eq!(win(&phone("/", "me@example.test"), &friend, &Trace::Tailscale, &shell(), false, false), Window::Pass);
+    assert_eq!(win(&get("/"), &me, &Trace::Ssh, &shell(), false, false), Window::Pass);
+    // This computer through its own tailnet name is this computer: no way round, and the key opens nothing there.
+    let round = Ask { forwarded_for: Some("203.0.113.9"), ..phone("/", "me@example.test") };
+    assert_eq!(win(&round, &friend, &Trace::Tailscale, &shell(), false, false), Window::Refuse);
+    assert_eq!(win(&round, &friend, &Trace::Tailscale, &shell(), true, false), Window::Refuse);
+    assert_eq!(win(&Ask { forwarded_for: None, ..round.clone() }, &friend, &Trace::Tailscale, &shell(), false, false), Window::Refuse);
+    // Programs with a key or an account of their own are not pages: Code's agent, Voice Control, a paired computer.
+    assert_eq!(win(&Ask { origin: None, ..post("/gw/memory/add") }, &Caller::Agent, &user(AGENT), &shell(), false, false), Window::Pass);
+    assert_eq!(win(&Ask { origin: None, ..post("/gw/memory/add") }, &me, &user(OWN), &shell(), false, false), Window::Pass);
+    assert_eq!(win(&post("/gw/memory/add"), &me, &user(OWN), &shell(), false, false), Window::Refuse); // a page says where it comes from
+    assert_eq!(win(&Ask { origin: None, ..post("/gw/voice-control/hello") }, &me, &user(OWN), &shell(), false, false), Window::Pass);
+    assert_eq!(win(&get("/api/v1/helper/x"), &Caller::Helper { id: "a".into() }, &user(OWN), &shell(), false, false), Window::Pass);
+    // Another account of this computer, let in by the owner's own setting, has no window either.
+    assert_eq!(win(&get("/"), &Caller::Other, &user("S-1-5-21-9"), &shell(), false, false), Window::Pass);
+    // "Is Northstar up, and which version?" tells nothing of the person, and scripts ask it.
+    assert_eq!(win(&get("/api/v1/version"), &me, &user(OWN), &shell(), false, false), Window::Pass);
+    // A system that can't tell who asks has no window yet.
+    assert_eq!(win(&get("/"), &Caller::Unknown, &Trace::NotHere, &shell(), false, false), Window::Pass);
+}
+#[test]
+fn the_cookie_in_a_request() {
+    assert!(has_cookie(Some("nsw=abc"), "abc") && has_cookie(Some("a=1; nsw=abc; b=2"), "abc") && has_cookie(Some("a=1;nsw=abc"), "abc"));
+    for c in [None, Some(""), Some("nsw=abd"), Some("nsw=ab"), Some("nsw=abcd"), Some("xnsw=abc"), Some("nsw =abc"), Some("a=nsw=abc")] { assert!(!has_cookie(c, "abc"), "{c:?}"); }
+    assert!(!has_cookie(Some("nsw="), "") && same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab") && !same("", ""));
+    // What is behind the door never sees it.
+    assert_eq!(other_cookies("nsw=abc"), None);
+    assert_eq!(other_cookies("a=1; nsw=abc;b=2").as_deref(), Some("a=1; b=2"));
+    assert_eq!(other_cookies("a=1; xnsw=2").as_deref(), Some("a=1; xnsw=2"));
+}
