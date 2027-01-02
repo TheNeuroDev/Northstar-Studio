@@ -43,7 +43,8 @@ impl Room {
         (code, serde_json::from_slice(&r.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default())
     }
     async fn get(&self) -> Value { self.ask("GET", "uninstall", Value::Null).await.1 }
-    async fn post(&self, v: Value) -> (u16, Value) { self.ask("POST", "uninstall", v).await }
+    /// As the page does it: with the word that a question just before gave out.
+    async fn post(&self, mut v: Value) -> (u16, Value) { v["word"] = self.get().await["word"].clone(); self.ask("POST", "uninstall", v).await }
     async fn until(&self, what: &str, ok: impl Fn(&Value) -> bool) -> Value { let end = Instant::now() + Duration::from_secs(20); loop { let v = self.get().await; if ok(&v) { return v; } assert!(Instant::now() < end, "never {what}: {v}"); tokio::time::sleep(Duration::from_millis(50)).await; } }
     fn asked(&self) -> Vec<String> { std::fs::read_to_string(self.r.0.parent().unwrap().join("asked.txt")).unwrap_or_default().lines().map(str::to_string).collect() }
     /// The folder the last window was given.
@@ -64,13 +65,35 @@ async fn the_page_follows_the_window() {
     let d = m.dir();
     let (c, v) = m.post(json!({})).await;
     assert!(c == 409 && v["error"].as_str().unwrap().contains("already open on this PC"), "{v}");
-    assert_eq!(m.get().await["now"]["state"], "asking");
+    assert_eq!(m.get().await["now"]["state"], "waiting", "it counts down first");
+    std::fs::write(d.join("window.txt"), "open\nwaiting\nasking\n").unwrap();
+    m.until("asking", |v| v["now"]["state"] == "asking").await;
     std::fs::write(d.join("window.txt"), "open\nasking\nrunning\n").unwrap();
     std::fs::write(d.join("state.jsonl"), "{\"plan\":[{\"key\":\"stop\",\"text\":\"It stops\"}]}\n{\"step\":\"stop\",\"is\":\"done\"}\n").unwrap();
     let v = m.until("running", |v| v["now"]["state"] == "running").await;
     assert_eq!(v["now"]["parts"], json!([{ "key": "stop", "text": "It stops", "is": "done" }]));
     std::fs::remove_dir_all(&d).unwrap();
     m.until("over", |v| v["now"].is_null()).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn one_request_alone_starts_nothing() {
+    let m = room("mkdir -p \"$3\"; echo open > \"$3/window.txt\"; echo '{\"ok\":true}'").await;
+    for v in [json!({ "models": true }), json!({ "word": "" }), json!({ "word": null }), json!({ "word": ["x"] }), json!({ "word": "0123456789abcdef0123456789abcdef" })] {
+        let (c, a) = m.ask("POST", "uninstall", v.clone()).await;
+        assert!(c == 409 && a["error"].as_str().unwrap().contains("expired"), "{v}: {c} {a}");
+    }
+    let w = m.get().await["word"].clone();
+    assert!(w.as_str().unwrap().len() == 32 && m.asked().is_empty());
+    assert_eq!(m.ask("POST", "uninstall", json!({ "word": w })).await.1["started"], true);
+    std::fs::remove_dir_all(m.dir()).unwrap();
+    m.until("over", |v| v["now"].is_null()).await;
+    assert_eq!(m.ask("POST", "uninstall", json!({ "word": w })).await.0, 409, "the same word a second time");
+    assert_eq!(m.asked().len(), 1);
+    // Another device reads the lists, and gets no word.
+    let own = format!("http://127.0.0.1:{}", m.port);
+    let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
+    let r = c.request(Request::builder().uri(format!("{own}/api/v1/manage/uninstall")).header("origin", &own).header("tailscale-user-login", "me@example.test").header("x-forwarded-for", "203.0.113.9").body(Body::empty()).unwrap()).await.unwrap();
+    assert!(!String::from_utf8_lossy(&r.into_body().collect().await.unwrap().to_bytes()).contains("\"word\""));
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn a_no_leaves_everything_and_it_can_be_asked_again() {

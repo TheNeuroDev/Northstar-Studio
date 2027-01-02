@@ -2,8 +2,8 @@
 # way, because it is Northstar. engine-room\src\manage\uninstall.rs starts this.
 #   -Start -Dir <new folder> -Engine <engine folder> [-Models] [-Admin]   copies the uninstaller to that folder in %TEMP% (it
 #        deletes the one it came from) and opens the window on the desktop of whoever sits here (at-desk.ps1). Answers { ok, why }.
-#   -Dir <that folder>    the window. It asks Windows for permission, runs uninstall.ps1 with it, and ticks off what that
-#        writes into state.jsonl. What became of the question goes into window.txt, a word a line: open, asking, no, running, closed.
+#   -Dir <that folder>    the window. It counts a few seconds down, in which Cancel stops it before anything has begun, asks Windows for permission, runs uninstall.ps1 with it, and ticks off what that
+#        writes into state.jsonl. What became of the question goes into window.txt, a word a line: open, waiting, asking, no, running, closed.
 #   -Open <folder>        opens a folder on that desktop.
 # The window itself has normal rights: only uninstall.ps1 gets an administrator's.
 param([switch]$Start, [string]$Engine, [switch]$Models, [switch]$Admin, [string]$Dir, [string]$Open)
@@ -25,15 +25,19 @@ function Read-State([string]$text) {
     return $r
 }
 # The words of each screen: { title, text }.
+function Get-Left([int]$sec, [bool]$models) { return "Uninstalling starts in $sec $(if ($sec -eq 1) { 'second' } else { 'seconds' }). $(if ($models) { 'Models are deleted permanently. Your other files are kept.' } else { 'Your files and models are kept.' })" }
 function Get-Words([string]$at, $end, [bool]$admin, [string]$why) {
     switch ($at) {
-        'ask' { if ($admin) { return @{ title = 'One moment'; text = 'Northstar is about to be removed.' } }
-            return @{ title = 'Windows asks for your permission'; text = 'Press Yes in its window. Windows calls the program "Windows PowerShell": that is what the uninstaller runs in. If you see no question, look for a flashing shield in the taskbar.' } }
-        'no' { return @{ title = 'Nothing was changed'; text = $(if ($why) { $why } else { 'Windows did not get your permission, so Northstar is still here and works as before.' }) } }
-        'run' { return @{ title = 'Northstar is being removed'; text = 'This takes a minute, or several with a full disk. Please leave the computer on.' } }
-        'good' { return @{ title = 'Northstar is uninstalled'; text = $(if (@($end.kept).Count) { 'Everything it put on this computer is gone. What is yours is still here:' } else { 'Everything it put on this computer is gone.' }) } }
-        'part' { return @{ title = 'Northstar is gone, except for this'; text = 'Northstar no longer runs. Close the program that is named below, or restart the computer, and then delete what is left yourself:' } }
-        default { return @{ title = 'The uninstaller stopped too early'; text = 'It ended before it was done, so some of Northstar can still be here. Open Northstar and try again. If it no longer opens, use the install line again and then uninstall.' } }
+        'wait' { return @{ title = 'Northstar will be uninstalled'; text = '' } }   # its text counts: Get-Left
+        'ask' { if ($admin) { return @{ title = 'Starting the uninstaller'; text = '' } }
+            return @{ title = 'Administrator permission required'; text = 'Select Yes in the Windows prompt. It names "Windows PowerShell", which runs the uninstaller. If no prompt is visible, select the flashing shield in the taskbar.' } }
+        'no' { return @{ title = 'Nothing was changed'; text = $(if ($why) { $why } else { 'Administrator permission was not granted. Northstar remains installed.' }) } }
+        'run' { return @{ title = 'Uninstalling Northstar'; text = 'This can take several minutes. Keep the PC on until it finishes.' } }
+        'good' {
+            if ($end -and $end.found -eq $false) { return @{ title = 'No Northstar was found'; text = 'There is no Northstar in its folder on this PC.' } }
+            return @{ title = 'Northstar is uninstalled'; text = $(if (@($end.kept).Count) { 'All its components were removed from this PC. These items were kept:' } else { 'All its components were removed from this PC.' }) } }
+        'part' { return @{ title = 'Not everything could be removed'; text = 'Northstar no longer runs. Close the programs that use the items below or restart the PC, then delete the items:' } }
+        default { return @{ title = 'The uninstaller stopped before completion'; text = 'Parts of Northstar may remain on this PC. Open Northstar and uninstall again. If it no longer opens, run the install line again, then uninstall.' } }
     }
 }
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by tests\uninstall_test.ps1: functions only
@@ -94,6 +98,7 @@ $xaml = @'
       </StackPanel>
       <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,22,0,0" x:Name="buttons">
         <Button x:Name="again" Content="Try again" Visibility="Collapsed"/>
+        <Button x:Name="cancel" Content="Cancel" Visibility="Collapsed"/>
         <Button x:Name="files" Content="Open my files" Visibility="Collapsed"/>
         <Button x:Name="shut" Content="Close" Visibility="Collapsed" IsCancel="True"/>
       </StackPanel>
@@ -111,13 +116,13 @@ $xaml = @'
 '@
 $win = [Windows.Markup.XamlReader]::Parse($xaml)
 $win.MaxHeight = [Windows.SystemParameters]::WorkArea.Height - 24
-$U = @{}; foreach ($n in 'title', 'text', 'steps', 'list', 'buttons', 'again', 'files', 'shut') { $U[$n] = $win.FindName($n) }
-$S = @{ at = ''; proc = $null; rows = @{}; gone = 0; end = $null; why = '' }
+$U = @{}; foreach ($n in 'title', 'text', 'steps', 'list', 'buttons', 'again', 'cancel', 'files', 'shut') { $U[$n] = $win.FindName($n) }
+$S = @{ at = ''; proc = $null; rows = @{}; gone = 0; end = $null; why = ''; sec = 8 }
 function Put-Word([string]$w) { try { [IO.File]::AppendAllText("$Dir\window.txt", "$w`n", $Utf8) } catch {} }
 function New-Words([string]$t, [double]$size, [string]$color) { $x = New-Object Windows.Controls.TextBlock; $x.Text = $t; $x.FontSize = $size; $x.Foreground = $color; $x.TextWrapping = 'Wrap'; $x.VerticalAlignment = 'Center'; return $x }
 function Fade-In($x) { try { $x.BeginAnimation([Windows.UIElement]::OpacityProperty, (New-Object Windows.Media.Animation.DoubleAnimation(0, 1, (New-Object Windows.Duration([TimeSpan]::FromMilliseconds(220)))))) } catch {} }
 # One part: its sign and its words. The signs: a dot, a ring while it goes on, a tick, an exclamation mark.
-$Signs = @{ '' = @([string][char]0x00B7, '#8a8594', 'waiting'); now = @([string][char]0x25CB, '#ffb46b', 'going on'); done = @([string][char]0x2713, '#7fd6a2', 'done'); part = @('!', '#ffb46b', 'not all of it') }
+$Signs = @{ '' = @([string][char]0x00B7, '#8a8594', 'waiting'); now = @([string][char]0x25CB, '#ffb46b', 'in progress'); done = @([string][char]0x2713, '#7fd6a2', 'done'); part = @('!', '#ffb46b', 'incomplete') }
 function Set-Step([string]$key, [string]$is) {
     $r = $S.rows[$key]; if (-not $r -or $r.is -eq $is) { return }
     $r.is = $is; $s = $Signs[$is]; if (-not $s) { return }
@@ -142,7 +147,7 @@ function Add-Place([string]$name, [string]$path, [string]$note = '') {
         $d = New-Object Windows.Controls.DockPanel; $d.Margin = '0,6,0,0'
         $c = New-Object Windows.Controls.Button; $c.Content = 'Copy'; $c.MinHeight = 34; $c.FontSize = 13; $c.Padding = '12,0'; $c.Margin = '10,0,0,0'; $c.Tag = $path; [Windows.Controls.DockPanel]::SetDock($c, 'Right')
         [Windows.Automation.AutomationProperties]::SetName($c, "Copy $path")
-        $c.Add_Click({ param($from) try { [Windows.Clipboard]::SetText([string]$from.Tag); $from.Content = 'Copied' } catch { $from.Content = 'Mark it and press Ctrl+C' } })
+        $c.Add_Click({ param($from) try { [Windows.Clipboard]::SetText([string]$from.Tag); $from.Content = 'Copied' } catch { $from.Content = 'Select it and press Ctrl+C' } })
         $t = New-Object Windows.Controls.TextBox; $t.Text = $path; $t.IsReadOnly = $true; $t.TextWrapping = 'Wrap'; $t.BorderThickness = 0; $t.Background = '#07070a'; $t.Foreground = '#c9c5d0'; $t.FontFamily = 'Consolas'; $t.FontSize = 14; $t.Padding = '10,7'; $t.VerticalContentAlignment = 'Center'
         [void]$d.Children.Add($c); [void]$d.Children.Add($t); [void]$b.Children.Add($d)
     }
@@ -153,12 +158,12 @@ function Show-Screen([string]$at) {
     if ($S.at -eq $at) { return }
     $S.at = $at; $w = Get-Words $at $S.end ([bool]$conf.admin) $S.why
     $U.title.Text = $w.title; $U.text.Text = $w.text; Fade-In $U.title; Fade-In $U.text
-    $over = $at -notin 'ask', 'run'; $e = $S.end
-    Show-Button 'again' ($at -eq 'no'); Show-Button 'shut' $over; Show-Button 'files' ($over -and $e -and [bool]$e.home)
+    $over = $at -notin 'wait', 'ask', 'run'; $e = $S.end
+    Show-Button 'again' ($at -eq 'no'); Show-Button 'cancel' ($at -eq 'wait'); Show-Button 'shut' $over; Show-Button 'files' ($over -and $e -and [bool]$e.home)
     $U.list.Children.Clear(); $U.steps.Visibility = $(if ($at -in 'run', 'good') { 'Visible' } else { 'Collapsed' })
-    if ($at -eq 'part') { foreach ($x in @($e.left)) { Add-Place $(if ($x.path) { '' } else { [string]$x.what }) ([string]$x.path) "$(([string]$x.why).Substring(0, 1).ToUpper())$(([string]$x.why).Substring(1))." }; if (@($e.kept).Count) { [void]$U.list.Children.Add((New-Words "`nWhat is yours is still here:" 16 '#c9c5d0')) } }
+    if ($at -eq 'part') { foreach ($x in @($e.left)) { Add-Place $(if ($x.path) { '' } else { [string]$x.what }) ([string]$x.path) "$(([string]$x.why).Substring(0, 1).ToUpper())$(([string]$x.why).Substring(1))." }; if (@($e.kept).Count) { [void]$U.list.Children.Add((New-Words "`nThese items were kept:" 16 '#c9c5d0')) } }
     if ($e) { foreach ($x in @($e.kept)) { Add-Place ([string]$x.name) ([string]$x.path) } }
-    if ($over -and $at -ne 'no') { $log = if ($e) { [string]$e.log } else { "$Dir\state.jsonl" }; $x = New-Words "`nWhat was done, step by step, is written in this file, which you can delete: $log" 13 '#a19daa'; [void]$U.list.Children.Add($x) }
+    if ($over -and $at -ne 'no') { $log = if ($e) { [string]$e.log } else { "$Dir\state.jsonl" }; $x = New-Words "`nLog: $log" 13 '#a19daa'; [void]$U.list.Children.Add($x) }
     if ($over) { [void]$win.Activate(); [void]$U[$(if ($at -eq 'no') { 'again' } else { 'shut' })].Focus() }
 }
 function Ask-Windows {
@@ -171,7 +176,7 @@ function Ask-Windows {
     try { $S.proc = [Diagnostics.Process]::Start($i); Put-Word 'running'; Show-Screen 'run'; $timer.Start() }
     catch {
         $x = $_.Exception.GetBaseException()
-        if ($x.NativeErrorCode -ne 1223) { $S.why = "Windows did not start the uninstaller: $($x.Message) Northstar is still here and works as before." }   # 1223: No was pressed
+        if ($x.NativeErrorCode -ne 1223) { $S.why = "Windows did not start the uninstaller: $($x.Message) Northstar remains installed." }   # 1223: No was pressed
         Put-Word 'no'; Show-Screen 'no'
     }
 }
@@ -191,18 +196,23 @@ function Look-Again {
     $over = try { $S.proc.HasExited } catch { $false }
     if ($over) { $S.gone++; if ($S.gone -gt 10) { $timer.Stop(); Show-Screen 'stopped' } }
 }
+# Whatever asked for this, somebody at this PC can still stop it: nothing has begun while the seconds count.
+$down = New-Object Windows.Threading.DispatcherTimer; $down.Interval = [TimeSpan]::FromSeconds(1)
+$down.Add_Tick({ $S.sec--; if ($S.sec -gt 0) { $U.text.Text = Get-Left $S.sec ([bool]$conf.models) } else { $down.Stop(); Ask-Windows } })
+function Stop-Count { $down.Stop(); if ($S.at -eq 'wait') { $S.why = 'Uninstalling was canceled. Northstar remains installed.'; Put-Word 'no'; Show-Screen 'no' } }
+$U.cancel.Add_Click({ Stop-Count })
+$win.Add_PreviewKeyDown({ param($from, $key) if ($key.Key -eq 'Escape' -and $S.at -eq 'wait') { $key.Handled = $true; Stop-Count } })
+$win.Add_Closing({ $down.Stop() })
 $U.again.Add_Click({ Ask-Windows })
 $U.shut.Add_Click({ $win.Close() })
 $U.files.Add_Click({ if ($S.end -and $S.end.home) { Start-Process "$env:SystemRoot\explorer.exe" "`"$($S.end.home)`"" } })
 $win.Add_MouseLeftButtonDown({ try { $win.DragMove() } catch {} })
-$first = New-Object Windows.Threading.DispatcherTimer; $first.Interval = [TimeSpan]::FromMilliseconds(500)   # so that it is there, and read, before Windows' question covers it
-$first.Add_Tick({ $first.Stop(); Ask-Windows })
-$win.Add_ContentRendered({ if (Test-Path -LiteralPath "$Dir\late") { $win.Close(); return }; Put-Word 'open'; [void]$win.Activate(); $first.Start() })
-Show-Screen 'ask'
+$win.Add_ContentRendered({ if (Test-Path -LiteralPath "$Dir\late") { $win.Close(); return }; Put-Word 'open'; [void]$win.Activate(); [void]$U.cancel.Focus(); Put-Word 'waiting'; $down.Start() })
+Show-Screen 'wait'; $U.text.Text = Get-Left $S.sec ([bool]$conf.models)
 [void]$win.ShowDialog()
 Put-Word 'closed'
 # Its own folder goes with it, once nothing needs it any more. The uninstaller has read its files whole.
-if ($S.at -in 'no', 'good', 'part') {
+if ($S.at -in 'wait', 'no', 'good', 'part') {
     foreach ($f in 'uninstall.ps1', 'uninstall-window.ps1', 'start.json', 'state.jsonl', 'window.txt', 'late') { try { [IO.File]::Delete("$Dir\$f") } catch {} }
     try { [IO.Directory]::Delete($Dir, $false) } catch {}
 }
