@@ -918,7 +918,7 @@ async fn search_words_carry_no_memory_and_no_earlier_message() {
 /// on there has it on until the next time. Back in Connected, every chat is as it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn web_search_follows_the_network_mode() {
-    let m = room(json!({ "script": [] })).await;
+    let mut m = room(json!({ "script": [] })).await;
     let tools = |a: &Value| a["tools"].to_string().contains("web_search");
     let mode = async |w: &str| assert_eq!(m.ask("POST", "/api/v1/network", json!({ "mode": w })).await.0, 200);
     let says = async |chat: &str, n: i64, more: Value| {
@@ -928,9 +928,12 @@ async fn web_search_follows_the_network_mode() {
     let is = async |chat: &str| m.now(chat).await["web"].as_bool().unwrap();
     assert!(says("c_neton0", 1, json!({ "web": true, "net": 0 })).await && !says("c_netoff", 2, json!({ "web": false })).await && says("c_netnew", 3, json!({})).await);
     assert!(says("p_netpriv", 4, json!({})).await);
+    let notice = async || m.get("/api/v1/network").await["changes"].as_array().unwrap().iter().filter(|c| c["key"] == "chat_search").map(|c| (c["from"].clone(), c["to"].clone())).collect::<Vec<_>>();
+    assert_eq!(notice().await, [(json!("on"), json!("off"))]);
     let mut p = m.page("c_neton0").await;
     mode("offline").await;
     let net = p.until("chats", "every page hears of it", |v| v["net"].as_i64().is_some_and(|n| n > 0)).await["net"].clone();
+    assert_eq!(notice().await, [(json!("off"), json!("on"))]);
     let s = m.get("/api/v1/chat/settings").await;
     assert_eq!((&s["web"], &s["net"]), (&json!(false), &net));
     for (i, c) in ["c_neton0", "c_netoff", "c_netnew", "p_netpriv"].iter().enumerate() {
@@ -962,6 +965,10 @@ async fn web_search_follows_the_network_mode() {
     assert!(is("c_neton0").await && !is("c_netoff").await && is("c_netnew").await && is("p_netpriv").await && !is("c_netwait").await && m.get("/api/v1/chat/settings").await["web"] == true);
     mode("offline").await;
     assert!(!is("c_neton0").await && !is("c_netlate").await && m.get("/api/v1/chat/settings").await["web"] == false);
+    // A start in between changes nothing of it.
+    m.does("set", json!({ "chat": "c_netnew", "web": true })).await;
+    m.crash_and_start();
+    assert!(m.now("c_netnew").await["web"] == true && m.now("c_neton0").await["web"] == false && m.get("/api/v1/chat/settings").await["web"] == false);
 }
 /// "Show me the words first" begins as today's search has it, and the page hears whether the search is there at all.
 #[tokio::test(flavor = "multi_thread")]
