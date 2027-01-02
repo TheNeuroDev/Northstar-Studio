@@ -157,7 +157,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
             path = p;
         }
     } else if path == "/api/v1/live" { *seat = door.login.unseated(); }
-    if let Caller::Tailnet { .. } = who { manage::remote::came(door, req.headers()); }
+    if let Caller::Tailnet { .. } = who { manage::remote::came(door, &who, req.headers()); }
     if door.data.is_none() && door.wanted && door.login.on() && data::routes::named(&path) {
         hear_out(req.into_body()).await;
         return files::answer(StatusCode::LOCKED, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], serde_json::json!({ "error": "Your chats, notes and the gallery can't be opened right now. Nothing is lost: they are still in Northstar's store.", "details": data::OFF.get() }).to_string());

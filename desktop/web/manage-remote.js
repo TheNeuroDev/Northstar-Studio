@@ -75,7 +75,7 @@ export default { id: 'remote', title: 'Remote access', make(body, m, sec) {
   function drawOn() {
     if (addr.is !== r.address) { addr.is = r.address; addr.set(r.address); qr?.remove(); pair.prepend(qr = code(r.address, 'QR code for the address of Northstar')); }
     qr.hidden = how.hidden = !r.here;   // who came from afar knows the way
-    words(found, r.phone ? `Your ${r.phone.kind} is connected.` : r.waits ? 'Waiting for a connection from the phone.' : 'Your devices can open Northstar.'); found.dataset.is = r.phone ? 'good' : r.waits ? 'waits' : ''; askBtn.hidden = r.waits;
+    words(found, r.phone ? `Your ${r.phone.kind} is connected.` : r.waits ? r.here ? 'Waiting for a connection from the phone.' : 'Waiting for a connection from another device.' : 'Your devices can open Northstar.'); found.dataset.is = r.phone ? 'good' : r.waits ? 'waits' : ''; askBtn.hidden = r.waits;
     codeRow.row.hidden = r.code === 'on' || r.busy === 'share'; codeRow.say('note', r.code === 'taken' ? 'Port 8443 is in use, so Code is not available remotely. All other features are.' : 'Code uses a separate address that is not shared yet.');
     if (r.code === 'off' && r.here && !codeRow.acts.children.length) codeRow.press(does('Share Code', 'share', 'small main')); if (r.code !== 'off' || !r.here) codeRow.press(); for (const b of codeRow.acts.children) b.disabled = !!r.busy;
     devs.set(r.devices.map((d, i, l) => ({ ...d, k: d.name + l.slice(0, i).filter(x => x.name === d.name).length }))); devCard.hidden = !r.devices.length; devNone.hidden = !!r.devices.length; offRow.hidden = !r.here; far.hidden = r.here; off.disabled = !!r.busy;

@@ -38,8 +38,10 @@ struct State {
     link: String,
     /// What went wrong, and in which step.
     trouble: Option<(&'static str, Trouble)>,
-    /// The first device that opens Northstar from now on is told by name.
+    /// The first device of your own that opens Northstar from now on is told by name.
     waits: bool,
+    /// Where that was asked, when it was a device too: its own addresses are no other device.
+    asks: Vec<IpAddr>,
     phone: Option<IpAddr>,
     came: HashMap<IpAddr, Came>,
 }
@@ -193,8 +195,8 @@ fn kind(os: &str, agent: &str) -> &'static str {
     if a("iPhone") { "iPhone" } else if a("iPad") || (o == "ios" && a("Macintosh")) { "iPad" } else if o == "android" || a("Android") { if a("Android") && !a("Mobile") { "Android tablet" } else { "Android phone" } }
     else if o == "ios" { "iPhone or iPad" } else if o == "macos" || a("Macintosh") { "Mac" } else if o == "windows" || a("Windows") { "Windows computer" } else { "device" }
 }
-async fn view(door: &Arc<Door>, who: &Caller) -> Value {
-    let n = look(door).await;
+async fn view(door: &Arc<Door>, who: &Caller) -> Value { let n = look(door).await; shown(door, who, n).await }
+async fn shown(door: &Arc<Door>, who: &Caller, n: Now) -> Value {
     let r = &door.manage.remote;
     // Shared, but Northstar doesn't answer to that name yet: a share from before that was cut off in the middle (finding 69).
     if n.step == "on" && let Err(t) = known(door, &n.net.host).await { log::line(&format!("the remote connection: {t}")); }
@@ -219,17 +221,19 @@ fn tell(door: &Door) {
     drop(s);
     door.manage.works(&door.live, "remote", v);
 }
-/// Somebody came in through the tailnet (main.rs, every request). The first one since the page began to wait is the phone.
-pub fn came(door: &Door, h: &HeaderMap) {
-    let get = |n: &str| h.get(n).and_then(|v| v.to_str().ok()).unwrap_or_default();
-    let from = get("x-forwarded-for").rsplit(',').next().unwrap_or_default().trim(); // the last one is Tailscale's own word (access.rs)
-    let Ok(ip) = from.parse::<IpAddr>() else { return };
-    if door.settings.is_here(from) { return; }
+/// The device's address on the tailnet. The last one is Tailscale's own word (access.rs).
+pub fn address(h: &HeaderMap) -> Option<IpAddr> { h.get("x-forwarded-for")?.to_str().ok()?.rsplit(',').next()?.trim().parse().ok() }
+/// Somebody came in through the tailnet (main.rs, every request). The first one since the page began to wait is the phone, when it is yours and
+/// not the one that the page is open on.
+pub fn came(door: &Door, who: &Caller, h: &HeaderMap) {
+    let Some(ip) = address(h) else { return };
+    if door.settings.is_here(&ip.to_string()) { return; }
+    let (mine, agent) = (own(door, who), h.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or_default());
     let Ok(mut s) = door.manage.remote.state.lock() else { return };
     if s.came.len() > 60 { s.came.clear(); }
-    s.came.insert(ip, Came { at: now(), agent: get("user-agent").chars().take(300).collect() });
-    let first = std::mem::take(&mut s.waits);
-    if first { s.phone = Some(ip); }
+    s.came.insert(ip, Came { at: now(), agent: agent.chars().take(300).collect() });
+    let first = s.waits && mine && !s.asks.contains(&ip);
+    if first { (s.waits, s.phone) = (false, Some(ip)); }
     drop(s);
     if first { tell(door); }
 }
@@ -259,7 +263,7 @@ async fn share(door: &Arc<Door>, stop: &CancellationToken) -> Result<(), Trouble
     known(door, &n.net.host).await?;
     settings::refresh_owner(&door.settings).await;
     if n.code == Port::Free { serve(CODE, GATE).await.map_err(|t| if t.0.is_empty() { t } else { Trouble("Northstar is available remotely. Code is not.".into(), format!("{}\n{}", t.0, t.1)) })?; }
-    if let Ok(mut s) = door.manage.remote.state.lock() { s.waits = true; s.phone = None; }
+    if let Ok(mut s) = door.manage.remote.state.lock() { (s.waits, s.phone, s.asks) = (true, None, Vec::new()); }
     Ok(())
 }
 fn taken(p: &Port) -> Trouble { let what = if let Port::Taken(t) = p { t.as_str() } else { "something else" }; Trouble::from(format!("Another service already uses this PC's Tailscale address ({what}). Stop it or assign it another port, then try again.")) }
@@ -343,13 +347,21 @@ pub fn start(door: &Arc<Door>, port: u16) {
     });
 }
 
-pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
+/// `from`: the address of the device that asks, when it comes through the tailnet.
+pub async fn answer(door: &Arc<Door>, a: &Ask<'_>, from: Option<IpAddr>) -> Said {
     if a.path != "remote" { return Err(no(404, "not found")); }
     // Another account that you let in gets to see none of it.
     if !own(door, a.who) { return Ok(json!({ "own": false })); }
     if a.post {
         let what = match a.text("do") { "install" => "install", "sign-in" => "sign-in", "share" => "share", "stop" => "stop", "check" => "check", _ => return Err(no(400, "Send do: install, sign-in, share, stop or check.")) };
-        if what == "check" { if let Ok(mut s) = door.manage.remote.state.lock() { s.waits = true; s.phone = None; } tell(door); return Ok(view(door, a.who).await); }
+        if what == "check" {
+            let n = look(door).await;
+            // A device has two addresses there (100.x and fd7a:...), and its next request may come from either.
+            let asks = from.filter(|_| !here(a.who)).map(|ip| n.net.devices.iter().find(|d| d.ips.contains(&ip)).map_or(vec![ip], |d| d.ips.clone())).unwrap_or_default();
+            if let Ok(mut s) = door.manage.remote.state.lock() { (s.waits, s.phone, s.asks) = (true, None, asks); }
+            tell(door);
+            return Ok(shown(door, a.who, n).await);
+        }
         if !here(a.who) { return Err(no(403, "Available only on the PC that runs Northstar.")); }
         if what != "install" && program().is_none() { return Err(no(409, "Tailscale is not installed on this PC.")); }
         begin(door, what)?;

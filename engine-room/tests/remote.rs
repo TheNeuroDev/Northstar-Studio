@@ -67,11 +67,13 @@ impl Room {
     fn web(&self, port: u16) -> Value { self.ts()["serve"]["Web"][format!("{HOST}:{port}")]["Handlers"]["/"]["Proxy"].clone() }
     fn cfg(&self) -> Value { std::fs::read(self.r.0.join("config/northstar.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
     fn again(&mut self) { self.door.kill().unwrap(); self.door.wait().unwrap(); (self.door, self.port) = start(&self.r, &self.ts, self.old, self.port); }
-    async fn send(&self, phone: Option<&str>, method: &str, path: &str, v: Value) -> (u16, Value) {
+    async fn send(&self, phone: Option<&str>, method: &str, path: &str, v: Value) -> (u16, Value) { self.from("fd00::51", phone, method, path, v).await }
+    /// From this address of the tailnet.
+    async fn from(&self, ip: &str, phone: Option<&str>, method: &str, path: &str, v: Value) -> (u16, Value) {
         let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
         let host = if phone.is_some() { HOST.to_string() } else { format!("127.0.0.1:{}", self.port) };
-        let mut q = Request::builder().method(method).uri(format!("http://127.0.0.1:{}{path}", self.port)).header("host", &host).header("origin", format!("http://{host}"));
-        if let Some(who) = phone { q = q.header("tailscale-user-login", who).header("x-forwarded-for", "fd00::51").header("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"); }
+        let mut q = Request::builder().method(method).uri(format!("http://127.0.0.1:{}{path}", self.port)).header("host", &host).header("origin", format!("{}://{host}", if phone.is_some() { "https" } else { "http" }));
+        if let Some(who) = phone { q = q.header("tailscale-user-login", who).header("x-forwarded-for", ip).header("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"); }
         let r = c.request(q.body(Body::from(if v.is_null() { String::new() } else { v.to_string() })).unwrap()).await.unwrap();
         let code = r.status().as_u16();
         (code, serde_json::from_slice(&r.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default())
@@ -128,6 +130,35 @@ async fn from_nothing_to_the_phone() {
     let v = m.until("off", |v| v["step"] == "share" && v["busy"] == "").await;
     assert_eq!((&v["address"], m.web(443), m.web(8443)), (&json!(""), Value::Null, Value::Null));
     assert!(!m.did().iter().any(|l| l.contains("funnel")));
+}
+/// "Test another device": only another one, and only one of your own.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_device_of_your_own() {
+    if !AFAR { return; }
+    let web = json!({ "TCP": { "443": { "HTTPS": true } }, "Web": { format!("{HOST}:443"): { "Handlers": { "/": { "Proxy": "http://127.0.0.1:1" } } } } });
+    let mut s = status("Running");
+    s["Peer"]["a"]["TailscaleIPs"] = json!(["198.51.100.51", "fd00::51"]);
+    s["Peer"]["b"]["TailscaleIPs"] = json!(["198.51.100.52", "fd00::52"]);
+    let m = room(Some(json!({ "status": s, "serve": web }))).await;
+    m.r.set("northstar.json", &json!({ "publicHost": HOST, "allowedTailnetUsers": ["friend@example.test"] }));
+    let me = Some("you@example.test");
+    let version = async |ip: &str, who: Option<&str>| assert_eq!(m.from(ip, who, "GET", "/api/v1/version", Value::Null).await.0, 200);
+    // Asked for on the phone: what the phone itself asks next, from either of its two addresses, is no other device.
+    let (c, v) = m.from("fd00::51", me, "POST", "/api/v1/manage/remote", json!({ "do": "check" })).await;
+    assert_eq!((c, &v["waits"], &v["phone"]), (200, &json!(true), &Value::Null), "{v}");
+    for ip in ["fd00::51", "198.51.100.51"] { version(ip, me).await; }
+    version("fd00::99", Some("friend@example.test")).await; // somebody else's
+    let v = m.from("fd00::51", me, "GET", "/api/v1/manage/remote", Value::Null).await.1;
+    assert_eq!((&v["waits"], &v["phone"]), (&json!(true), &Value::Null), "{v}");
+    version("198.51.100.52", me).await;
+    let v = m.from("fd00::51", me, "GET", "/api/v1/manage/remote", Value::Null).await.1;
+    assert_eq!((&v["waits"], &v["phone"]["name"]), (&json!(false), &json!("laptop")), "{v}");
+    // Asked for at the computer: the phone counts again, and a stranger still doesn't.
+    assert_eq!(m.press("check").await.1["waits"], true);
+    version("fd00::99", Some("friend@example.test")).await;
+    assert_eq!(m.get().await["phone"], Value::Null);
+    version("198.51.100.51", me).await;
+    assert_eq!(m.get().await["phone"]["name"], "my-phone");
 }
 /// Finding 117: what the computer shares there already stays, whatever is pressed.
 #[tokio::test(flavor = "multi_thread")]

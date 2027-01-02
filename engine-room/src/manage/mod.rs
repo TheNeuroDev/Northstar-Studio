@@ -100,6 +100,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
     // Many gigabytes in or out: these two don't fit in memory.
     if path == "move/upload" && post { return move_in::upload(door, who, req).await; }
     if path == "move/file" && !post { return moving::file(door, who, req.headers()).await; }
+    let from = remote::address(req.headers());
     let body = if post {
         let Ok(b) = Limited::new(req.into_body(), 1 << 20).collect().await else { return files::problem(413, "That request is too big.") };
         let b = b.to_bytes();
@@ -117,7 +118,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         "logs" => logs::answer(door, &ask).await,
         "power" => power::answer(door, &ask).await,
         "safe" => safe::answer(door, &ask).await,
-        "remote" => remote::answer(door, &ask).await,
+        "remote" => remote::answer(door, &ask, from).await,
         "pings" => push::answer(door, &ask).await,
         "uninstall" => uninstall::answer(door, &ask).await,
         _ => Err(no(404, "not found")),

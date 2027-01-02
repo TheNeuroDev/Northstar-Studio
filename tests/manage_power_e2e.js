@@ -54,6 +54,7 @@ const PARTS = {
   async far() {
     await at('from afar', PHONE, async ({ G, R, ok, until, fits }) => {
       await until('it shows', () => R.locator('.copy').isVisible()); ok('you see it and can\'t turn it off there', !(await R.locator('button', { hasText: 'Turn off' }).isVisible()) && /only on the PC that runs Northstar/.test(await R.innerText())); await fits('from afar', '#mg-remote');
+      await R.locator('button', { hasText: 'Test another device' }).click(); await until('another one is meant, not this one', async () => /Waiting for a connection from another device/.test(await R.innerText()));
     }, G => { G.m.here = false; Object.assign(G.remote, { step: 'on', code: 'on', address: 'https://test-pc.example.ts.net/' }); });
     await at('another account', PHONE, async ({ R, ok }) => { await wait(600); ok('sees none of it', !(await R.isVisible())); }, G => { G.m.own = false; });
   },
