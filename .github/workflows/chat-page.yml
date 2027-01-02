@@ -1,0 +1,53 @@
+# Only on the branch ci/chat-page: the new Chat's page tests with pictures, on Windows. Never merged.
+name: Chat page
+on:
+  push:
+    branches: ['ci/chat-page']
+permissions:
+  contents: write
+concurrency:
+  group: chat-page
+  cancel-in-progress: true
+jobs:
+  pages:
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [chats_e2e, chats_files_e2e, frame_e2e]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'northstar-e2e'
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error
+          $env:NODE_PATH = "$d\node_modules"
+          # beside one other, as the fast tests do it: a busy computer shows what depends on time
+          $o = 1..1 | ForEach-Object { Start-Process node -ArgumentList 'tests\chats_e2e.js' -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\other$_.txt" -RedirectStandardError "$env:RUNNER_TEMP\err$_.txt" }
+          node tests\${{ matrix.test }}.js --shots
+          $bad = $LASTEXITCODE; $o | Wait-Process; Get-Content $env:RUNNER_TEMP\other*.txt | Select-String '^FAIL| of '; exit $bad
+      # The pictures of this run (made-up chats only), on a branch that holds nothing else.
+      - if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path tests\shots)) { exit 0 }
+          Move-Item tests\shots $env:RUNNER_TEMP\shots
+          git config user.name Claude; git config user.email noreply@anthropic.com
+          git checkout -q --orphan pictures; git rm -r -q -f . ; Get-ChildItem -Force | Where-Object Name -ne .git | Remove-Item -Recurse -Force
+          Copy-Item $env:RUNNER_TEMP\shots\* .
+          git add -A; git commit -q -m "Pictures of a test run"; git push -q -f origin HEAD:refs/heads/ci/chat-pictures-${{ matrix.test }}
+  real:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'northstar-e2e'; New-Item -ItemType Directory -Force -Path $d | Out-Null
+          npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error
+          cd engine-room; rustup toolchain install; cd ..
+          $env:NODE_PATH = "$d\node_modules"; node tests\chats_real_e2e.js; exit $LASTEXITCODE
