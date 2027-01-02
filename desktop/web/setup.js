@@ -275,7 +275,7 @@ const Setup = (() => {
     if (code) body.append(toggle('Code may search the web', 'Search terms leave your computer.', code.websearch, on => post('/gw/code/settings', { websearch: on })),
       toggle('Code may open web pages', 'It reads links you paste and pages it finds.', code.webfetch, on => post('/gw/code/settings', { webfetch: on })));
     // Electricity: one box, so the price and what to count read as part of the cost, not as settings of their own.
-    if (cost && cost.rate) {
+    if (cost && cost.rate && (cost.power || {}).available !== false) {   // false: this graphics card doesn't report its power
       const r = cost.rate, app = info.appName, set = body => post('/gw/energy/rate', body).catch(say);
       const group = el('div', 'wc-group'), inner = el('div', 'wc-group-body');
       const price = number(+r.price_c || 0, 0, v => set({ price_c: v })); price.step = 'any';

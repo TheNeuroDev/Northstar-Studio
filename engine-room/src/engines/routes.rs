@@ -1,6 +1,6 @@
 //! The page's own addresses for everything that needs the graphics card, answered here once the engines are in Rust. The page of
 //! today asks them as before. What is new for it: an ask is written down and waits its turn, so nothing says "not ready" any more.
-use super::{Engines, Need, Stage, answers, inside, keeper::{FreeSay, UseSay}, new_id, spec::{self, Models}};
+use super::{Engines, Need, Stage, answers, inside, keeper::{FreeSay, UseSay}, new_id, power, spec::{self, Models}};
 use crate::{Door, data::{Fault, jobs::{self, Job, State}, json, now}, files, log};
 use axum::{body::{Body, Bytes}, http::{HeaderMap, Method, Request, Response, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
@@ -15,8 +15,8 @@ fn no(f: &Fault) -> Response<Body> { log::line(&format!("the waiting list: {f}")
 pub fn mine(door: &Door, path: &str) -> Option<Arc<Engines>> {
     let path = path.to_ascii_lowercase(); // the old gateway doesn't tell /GW/use from /gw/use, and must not answer here behind the engines' back
     let under = |p: &str| path.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'));
-    let exact = ["/gw/use", "/gw/unload", "/gw/status", "/gw/upscale", "/gw/voice/tts", "/gw/music"];
-    door.engines.clone().filter(|_| exact.contains(&path.as_str()) || ["/sdcpp", "/v1", "/sdapi", "/llm", "/gw/llm", "/gw/task", "/api/v1/jobs", "/api/v1/engines"].iter().any(|p| under(p)))
+    let exact = ["/gw/use", "/gw/unload", "/gw/status", "/gw/upscale", "/gw/voice/tts", "/gw/music", "/api/v1/connections"];
+    door.engines.clone().filter(|_| exact.contains(&path.as_str()) || ["/sdcpp", "/v1", "/sdapi", "/llm", "/gw/llm", "/gw/task", "/gw/energy", "/api/v1/jobs", "/api/v1/engines"].iter().any(|p| under(p)))
 }
 pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, req: Request<Body>) -> Response<Body> {
     let most = door.settings.body_most();
@@ -36,6 +36,7 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, req: Request<Body>) -> Res
             let to = req.uri().path_and_query().and_then(|q| q.as_str().get(4..)).unwrap_or("/").to_string();
             return answers::relay(&at, req.map(|b| Body::new(Limited::new(b, most))), &to, talks).await;
         }
+        (false, "/gw/energy" | "/gw/energy/details" | "/api/v1/connections") => return power::serve(&e, &low, arg("range"), None).await,
         (false, "/api/v1/engines") => return say(200, &inside::state(&e)),
         (false, "/api/v1/jobs") => return list(&e).await,
         (false, p) if p.starts_with("/sdcpp/v1/jobs/") => return picture_job(&e, &last("/sdcpp/v1/jobs/")).await,
@@ -44,7 +45,7 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, req: Request<Body>) -> Res
         (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/stop") => return stop(&e, last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/')).await,
         (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/now") => return match e.job_now(last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/').to_string()).await { Ok(true) => say(200, &json!({ "ok": true })), Ok(false) => files::problem(404, "That one isn't waiting any more."), Err(f) => no(&f) },
         (true, "/api/v1/jobs/go-on") => { e.send(super::Msg::Look); return say(200, &json!({ "ok": true })); }
-        (true, "/gw/use" | "/gw/unload" | "/gw/upscale" | "/gw/voice/tts" | "/gw/music" | "/gw/llm/stop" | "/gw/task/cancel" | "/sdcpp/v1/img_gen" | "/sdcpp/v1/vid_gen") => {}
+        (true, "/gw/use" | "/gw/unload" | "/gw/upscale" | "/gw/voice/tts" | "/gw/music" | "/gw/llm/stop" | "/gw/task/cancel" | "/gw/energy/rate" | "/sdcpp/v1/img_gen" | "/sdcpp/v1/vid_gen") => {}
         _ => return files::problem(404, "not found"),
     }
     let (p, body) = req.into_parts();
@@ -57,6 +58,7 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, req: Request<Body>) -> Res
             FreeSay::Coming => say(202, &json!({ "ok": true, "switching": true })),
             FreeSay::Busy => say(409, &json!({ "error": "in-use", "status": status(door, &e).await })),
         },
+        "/gw/energy/rate" => power::serve(&e, "/gw/energy/rate", String::new(), Some(a)).await,
         "/gw/llm/stop" => { e.answers.stop(json::text(a.get("id"))); say(200, &json!({ "ok": true })) }
         "/gw/task/cancel" => {
             let id = json::text(a.get("task")).to_string();
@@ -206,7 +208,8 @@ pub async fn status(door: &Arc<Door>, e: &Arc<Engines>) -> Value {
         _ => Value::Null,
     };
     let (d, root, card, same) = (e.data.clone(), e.root.clone(), e.card.clone(), s.same.clone());
-    let (saved, code_same) = tokio::task::spawn_blocking(move || (d.gallery_count().ok(), spec::of(&root, &card, &Need::Code).is_ok_and(|c| spec::same(&c) == same))).await.unwrap_or((None, false));
+    let e2 = e.clone();
+    let (saved, code_same, cost) = tokio::task::spawn_blocking(move || (d.gallery_count().ok(), spec::of(&root, &card, &Need::Code).is_ok_and(|c| spec::same(&c) == same), e2.cost())).await.unwrap_or((None, false, Value::Null));
     let theirs = |k: &str| json::number(o.get(k)).unwrap_or(0.0) as usize;
     let busy = theirs("busy") + s.line.len();
     let mut running: Vec<Value> = s.line.iter().map(|j| json!({ "id": j.id, "kind": j.kind, "state": j.state.word(), "mode": json::text(j.body.get("meta").and_then(|m| m.get("mode"))), "title": j.text("title"), "body": j.body.get("body") })).collect();
@@ -217,7 +220,7 @@ pub async fn status(door: &Arc<Door>, e: &Arc<Engines>) -> Value {
         "engine": engine, "ready": ready, "profile": profile, "profile_label": profile.as_ref().filter(|p| m.profile(p).is_some()).map(|p| m.label(p)), "image": image,
         "llm": llm, "code": llm && ready && ws, "talk": on == Some(&Need::Talk), "talk_ready": ready && on == Some(&Need::Talk), "code_loaded": llm && ready && code_same,
         "speech": s.speech.0, "speech_error": s.speech.1, "busy": busy, "pending": s.line.iter().filter(|j| j.kind.ends_with("_gen")).count(), "running": running, "switching": switching,
-        "answering": e.answers.now().max(e.talks.now()), "parked": s.stopped, "queue": true, "waiting": s.line.iter().filter(|j| j.state == State::Waiting).count(), "holds": s.holds,
+        "answering": e.answers.now().max(e.talks.now()), "parked": s.stopped, "cost": cost, "queue": true, "waiting": s.line.iter().filter(|j| j.state == State::Waiting).count(), "holds": s.holds,
     });
     if let Value::Object(set) = set { o.extend(set); }
     if let Some(n) = saved { o.insert("saved".into(), n.into()); }

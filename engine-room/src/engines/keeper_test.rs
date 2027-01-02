@@ -5,7 +5,8 @@ use crate::data::{jobs::State, tests::{Home, home}};
 use axum::http::{Method, StatusCode};
 
 struct Room { h: Home, r: Root, e: Arc<Engines>, heard: mpsc::UnboundedReceiver<Event> }
-fn begin(h: Home, r: Root) -> Room { let d = Arc::new(h.open()); let (e, heard) = Engines::start(r.0.clone(), d, http(), no_card(), None).unwrap(); Room { h, r, e, heard } }
+fn begin(h: Home, r: Root) -> Room { with_watts(h, r, None) }
+fn with_watts(h: Home, r: Root, w: Option<power::Watts>) -> Room { let d = Arc::new(h.open()); let (e, heard) = Engines::start(r.0.clone(), d, http(), no_card(), w, None).unwrap(); Room { h, r, e, heard } }
 fn room(does: Value) -> Room { let (h, r) = (home(), root()); r.do_this(&does); begin(h, r) }
 fn id(n: u32) -> String { format!("j_{n:08}") }
 fn image(p: &str) -> Need { Need::Image(p.into()) }
@@ -470,4 +471,95 @@ fn two_jobs_whose_names_begin_the_same_are_both_kept() {
         assert_eq!(super::save::keep(&d, &j, vec![super::save::Made { ext: "png".into(), bytes: vec![n as u8; 9], face: None, entry: Map::new() }]).unwrap().unwrap().unwrap().state, State::Done);
     }
     assert_eq!(d.gallery().unwrap().len(), 2);
+}
+
+/// A card that draws 3600 watts: one watt-hour a second.
+fn hungry() -> Option<power::Watts> { Some(Arc::new(|| Some(3600.0))) }
+fn kinds(m: &Room) -> Vec<String> { m.e.data.power("").unwrap().kinds.into_keys().collect() }
+async fn energy(m: &Room, path: &str, range: &str, set: Option<Value>) -> (u16, Value) {
+    let r = power::serve(&m.e, path, range.into(), set.map(|v| v.as_object().unwrap().clone())).await;
+    let c = r.status().as_u16();
+    (c, serde_json::from_slice(&http_body_util::BodyExt::collect(r.into_body()).await.unwrap().to_bytes()).unwrap())
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cost_counts_work_and_whose_it_is() {
+    let (h, r) = (home(), root());
+    r.do_this(&json!({ "job_ms": 400 }));
+    let m = with_watts(h, r, hungry());
+    m.ask(1, "fast").await;
+    m.ends(1).await;
+    m.quiet().await;
+    let t = std::time::Instant::now();
+    { let _a = m.e.talking("chat:c_x000001", CancellationToken::new()); let _b = m.e.talking("code", CancellationToken::new()); tokio::time::sleep(Duration::from_millis(400)).await; }
+    let most = t.elapsed().as_secs_f64();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let before = m.e.data.power("").unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let after = m.e.data.power("").unwrap();
+    assert_eq!(before.kinds, after.kinds, "nothing is counted while nothing works");
+    assert_eq!((before.idle, kinds(&m)), (0.0, ["chat", "code", "image", "load"].map(String::from).to_vec()));
+    // Two at once share it.
+    let (chat, code) = (before.kinds["chat"], before.kinds["code"]);
+    assert!((chat - code).abs() < 0.05 && chat + code > 0.3 && chat + code < most + 0.2, "{chat} {code} {most}");
+    let (_, d) = energy(&m, "/gw/energy/details", "today", None).await;
+    assert_eq!((d["studio"][0]["key"].as_str().unwrap(), d["studio"][0]["label"].as_str().unwrap(), d["studio"][0]["status"].as_str().unwrap()), (format!("job:{}", id(1)).as_str(), "made up 1", "done"));
+    assert_eq!((d["chats"][0]["chat"].as_str(), d["chats"][0]["exists"].as_bool()), (Some("c_x000001"), Some(false)));
+    // A deleted picture keeps its cost and loses its words (review problem 41).
+    m.e.data.delete_items(&[format!("{}-0", id(1))]).unwrap();
+    let (_, d) = energy(&m, "/gw/energy/details", "today", None).await;
+    assert_eq!((d["studio"][0]["label"].as_str(), d["studio"][0]["status"].as_str()), (Some(""), Some("deleted")));
+    // The old list has it as well, for the way back.
+    m.e.end().await;
+    let l: Value = serde_json::from_str(&m.h.read("Engine/energy/ledger.json")).unwrap();
+    let day = l["days"].as_object().unwrap().values().next().unwrap().clone();
+    assert!((day["image"].as_f64().unwrap() - m.e.data.power("").unwrap().kinds["image"]).abs() < 1e-6 && l.to_string().find("made up").is_none(), "{l}");
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cost_can_count_all_the_time_or_nothing() {
+    let (h, r) = (home(), root());
+    r.write("config/electricity.json", "{\"supply_c\":10,\"delivery_c\":8,\"mine\":\"stays\"}");
+    let m = with_watts(h, r, hungry());
+    let (_, s) = energy(&m, "/gw/energy", "", None).await;
+    assert_eq!((s["rate"]["price_c"].as_f64(), s["rate"]["count"].as_str(), s["power"]["available"].as_bool()), (Some(18.0), Some("work"), Some(true)));
+    for (bad, why) in [(json!({}), "Send"), (json!({ "price_c": 201 }), "between"), (json!({ "price_c": "x" }), "between"), (json!({ "on": "yes" }), "on must"), (json!({ "count": "some" }), "count must")] {
+        let (c, v) = energy(&m, "/gw/energy/rate", "", Some(bad)).await;
+        assert!(c == 400 && v["error"].as_str().unwrap().contains(why), "{v}");
+    }
+    assert_eq!(energy(&m, "/gw/energy/rate", "", Some(json!({ "count": "all", "price_c": "20" }))).await.0, 200);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let c = m.e.cost();
+    assert!(c["idle_c"].as_f64().unwrap() > 0.0 && c["today_c"].as_f64() == Some(0.0) && c["w"].as_f64() == Some(3600.0), "{c}");
+    let set: Value = serde_json::from_str(&std::fs::read_to_string(m.r.0.join("config/electricity.json")).unwrap()).unwrap();
+    assert_eq!((set["mine"].as_str(), set["price_c"].as_f64(), set.get("supply_c")), (Some("stays"), Some(20.0), None));
+    // Off: the page hides it, and nothing is measured.
+    energy(&m, "/gw/energy/rate", "", Some(json!({ "on": false }))).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let was = m.e.data.power("").unwrap().idle;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(m.e.cost().is_null() && m.e.data.power("").unwrap().idle == was);
+    // A settings file that can't be read is not written over, and the last price stays.
+    m.r.write("config/electricity.json", "{\"pri");
+    assert_eq!(energy(&m, "/gw/energy/rate", "", Some(json!({ "on": true }))).await.0, 500);
+    assert_eq!(energy(&m, "/gw/energy", "", None).await.1["rate"]["price_c"].as_f64(), Some(20.0));
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_reports_nothing_has_no_cost() {
+    for w in [None, Some(Arc::new(|| None) as power::Watts)] {
+        let m = with_watts(home(), root(), w);
+        m.ask(1, "fast").await;
+        m.ends(1).await;
+        assert!(m.e.cost().is_null());
+        let (_, s) = energy(&m, "/gw/energy", "", None).await;
+        assert_eq!((s["power"]["available"].as_bool(), s["all"]["wh"].as_f64()), (Some(false), Some(0.0)));
+    }
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_stops_reporting_is_not_guessed_at() {
+    let n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let c = n.clone();
+    let m = with_watts(home(), root(), Some(Arc::new(move || (c.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0).then_some(3600.0))));
+    { let _a = m.e.talking("chat", CancellationToken::new()); tokio::time::sleep(Duration::from_millis(300)).await; }
+    m.e.end().await;
+    let c = m.e.cost();
+    assert!(n.load(std::sync::atomic::Ordering::SeqCst) > 2 && m.e.data.power("").unwrap().kinds.is_empty() && c["w"].is_null() && !c.is_null(), "{c}");
 }

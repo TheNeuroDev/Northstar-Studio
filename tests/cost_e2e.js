@@ -86,5 +86,24 @@ function gateway(S) {
     ok(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }
+  // The engine room measures the graphics card alone: the sheet says so, tells older money apart, and hides what is not counted.
+  {
+    const c = wh => wh / 1000 * 20, t = { wh: 100, cents: c(100), jobs_wh: 100, jobs_c: c(100), idle_wh: 0, idle_c: 0, old_wh: 40, old_c: c(40), by_kind: { chat: c(60), cad: c(40) } };
+    const S = { sent: [], power: { available: true, card: 'GeForce Test', w: 210, gpu_w: 210, gpu_measured: true, doing: 'image' }, rate: { price_c: 20, enabled: true, count: 'work', utility: 'Your electric utility', town: '' } };
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } }); await ctx.route('**/*', gateway(S));
+    await ctx.route('**/gw/energy', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rate: { ...S.rate, total_c: 20, customer_charge: 0, sources: [] }, power: S.power, today: t, week: t, month: t, all: t, since: '2026-12-01' }) }));
+    await ctx.route('**/gw/energy/details*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ studio: [], chats: [], total: t, other: [{ kind: 'cad', label: '', days: 1, wh: 40, cents: c(40), at: 1 }] }) }));
+    const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
+    await page.goto(ORIGIN + '/'); await page.waitForSelector('#costPill:not([hidden])'); await page.click('#costPill'); await page.waitForTimeout(300);
+    const text = await page.textContent('#costBody');
+    ok(/the graphics card now/.test(text) && /GeForce Test/.test(text) && /0\.80¢ of it is older and partly estimated/.test(text) && !/wall|smart plug|idle\. Together/.test(text), 'card only: the sheet says what is counted, and what is older');
+    ok(/3D models/.test(await page.textContent('#costLegend')), 'card only: 3D models have a name of their own');
+    if (process.env.SHOTS) await page.locator('#costSheet').screenshot({ path: path.join(process.env.SHOTS, 'cost-card.png') });
+    await page.click('#costDetailsBtn'); await page.click('#costTab button[data-t="other"]'); await page.waitForTimeout(200);
+    const rows = await page.textContent('#costRows');
+    ok(/3D models/.test(rows) && !/Computer on/.test(rows), 'card only: no line for a computer that sits idle, which is not measured');
+    ok(!errs.length, `card only: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
+    await ctx.close();
+  }
   await browser.close(); console.log(fails ? `${fails} of ${runs} failed` : `all ${runs} ok`); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -6,6 +6,7 @@ pub mod inside;
 pub mod keeper;
 pub mod old;
 pub mod plan;
+pub mod power;
 pub mod routes;
 pub mod run;
 pub mod save;
@@ -66,7 +67,6 @@ pub struct Seen {
     pub speech_at: Option<run::At>,
     pub speech: (&'static str, String),
     pub models: HashMap<&'static str, String>,
-    #[allow(dead_code)] // for the power meter, the next step
     pub pids: HashMap<u32, &'static str>,
     pub same: String,
     pub working: Option<(String, Need)>,
@@ -87,18 +87,16 @@ pub struct Talks { open: Mutex<Open>, last: Mutex<Option<(Instant, Duration)>> }
 #[derive(Default)]
 struct Open(u64, HashMap<u64, Speaker>);
 /// How to stop it, how long the model stays after it, and whose it is: chat:<id>, code, voice-control, clip, or nothing.
-#[allow(dead_code)] // for the power meter, the next step
 struct Speaker { stop: CancellationToken, pause: Duration, who: String }
 /// After an answer the person reads, and may ask on. Code's agent runs its tools between two questions.
 pub const CHAT_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 700 } else { 20_000 });
 pub const CODE_PAUSE: Duration = Duration::from_secs(60);
 /// One answer that is being written. It counts until this is dropped.
 pub struct Talking { n: u64, of: Arc<Engines>, pub stop: CancellationToken }
-impl Drop for Talking { fn drop(&mut self) { let gone = self.of.talks.open.lock().ok().and_then(|mut o| o.1.remove(&self.n)); if let Some(s) = gone { self.of.talks.used(s.pause); } } }
+impl Drop for Talking { fn drop(&mut self) { let gone = self.of.talks.open.lock().ok().and_then(|mut o| o.1.remove(&self.n)); if let Some(s) = gone { self.of.talks.used(s.pause); } self.of.meter.wake.notify_one(); } }
 impl Talks {
     pub fn now(&self) -> usize { self.open.lock().map_or(0, |o| o.1.len()) }
     /// Who is being answered right now.
-    #[allow(dead_code)] // for the power meter, the next step
     pub fn who(&self) -> Vec<String> { self.open.lock().map_or_else(|_| Vec::new(), |o| o.1.values().map(|s| s.who.clone()).collect()) }
     pub fn touch(&self) { self.used(CHAT_PAUSE); }
     fn used(&self, pause: Duration) { if let Ok(mut l) = self.last.lock() { *l = Some((Instant::now(), pause)); } }
@@ -117,6 +115,7 @@ pub struct Engines {
     pub http: run::Http,
     pub card: card::Card,
     pub talks: Talks,
+    pub meter: power::Meter,
     pub answers: answers::Answers,
     /// The old gateway's last word on its part of the status.
     pub last_status: Mutex<Map<String, Value>>,
@@ -138,7 +137,7 @@ const CODE_PORT: u16 = 4096;
 
 impl Engines {
     /// Picks up what the last run left, and starts the keeper.
-    pub fn start(root: PathBuf, data: Arc<Data>, http: run::Http, card: card::Card, open_code: Option<OpenCode>) -> Result<(Arc<Engines>, mpsc::UnboundedReceiver<Event>), Fault> {
+    pub fn start(root: PathBuf, data: Arc<Data>, http: run::Http, card: card::Card, watts: Option<power::Watts>, open_code: Option<OpenCode>) -> Result<(Arc<Engines>, mpsc::UnboundedReceiver<Event>), Fault> {
         let done = data.pick_up_jobs(None)?;
         data.end_answers(&answers::trouble(answers::RESTARTED))?;
         let (was, last) = { let c = data.db()?; (settings::get(&c, "store", "line stopped")? == Some(Value::Bool(true)), settings::get(&c, "store", "engines in use")?.and_then(|v| v.as_i64()).unwrap_or(0)) };
@@ -150,9 +149,10 @@ impl Engines {
         let (events, heard) = mpsc::unbounded_channel();
         let empty = Seen { stage: Stage::Off, loaded: None, to: None, wish: None, at: HashMap::new(), speech_at: None, speech: ("off", String::new()), models: HashMap::new(), pids: HashMap::new(), same: String::new(), working: None, holds: Vec::new(), stopped: was || old, trouble: None, line: Vec::new() };
         let (say, seen) = watch::channel(Arc::new(empty));
-        let e = Arc::new(Engines { root, data, http, card, talks: Talks::default(), answers: answers::Answers::default(), last_status: Mutex::default(), progress: Mutex::new(Map::new()), keep_awake: AtomicBool::new(false), tx: tx.clone(), seen, events, open_code, code_on: Mutex::default(), vulkan: OnceCell::new() });
+        let e = Arc::new(Engines { root, data, http, card, talks: Talks::default(), meter: power::Meter::new(watts), answers: answers::Answers::default(), last_status: Mutex::default(), progress: Mutex::new(Map::new()), keep_awake: AtomicBool::new(false), tx: tx.clone(), seen, events, open_code, code_on: Mutex::default(), vulkan: OnceCell::new() });
         for j in done { e.tell(Event::Made(j)); }
         tokio::spawn(keeper::Keeper::new(e.clone(), tx, say, was || old).keep(rx));
+        tokio::spawn(power::measure(e.clone()));
         Ok((e, heard))
     }
     fn tell(&self, e: Event) { let _ = self.events.send(e); }
@@ -176,9 +176,10 @@ impl Engines {
     pub fn talking(self: &Arc<Self>, who: &str, stop: CancellationToken) -> Talking {
         let pause = if who == "code" { CODE_PAUSE } else { CHAT_PAUSE };
         let n = self.talks.open.lock().map_or(0, |mut o| { o.0 += 1; let n = o.0; o.1.insert(n, Speaker { stop: stop.clone(), pause, who: who.into() }); n });
+        self.meter.wake.notify_one();
         Talking { n, of: self.clone(), stop }
     }
-    pub async fn end(&self) { let _ = tokio::time::timeout(Duration::from_secs(100), self.ask(Msg::Quit)).await; }
+    pub async fn end(self: &Arc<Self>) { let _ = tokio::time::timeout(Duration::from_secs(100), self.ask(Msg::Quit)).await; self.keep_power().await; }
 
     /// The card that the engines may see.
     async fn pin(&self) -> Vec<(String, String)> {

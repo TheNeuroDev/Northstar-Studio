@@ -44,6 +44,8 @@ pub fn wait_for_end(pid: u32) {
 }
 /// A link that could lead out of a folder.
 pub fn is_link(m: &std::fs::Metadata) -> bool { m.file_type().is_symlink() }
+/// Not known here yet.
+pub fn peers() -> Vec<(u32, std::net::IpAddr)> { Vec::new() }
 /// `ms` since 1970, in this computer's time zone.
 pub fn local(ms: i64) -> Local {
     let t = libc::time_t::from(ms.div_euclid(1000));

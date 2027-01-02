@@ -9,7 +9,10 @@ use std::{io::Read, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc,
 
 #[path = "../src/engines/made_up.rs"]
 mod made_up;
+mod open;
 use made_up::{Root, root};
+#[allow(unused_imports)] // platform\keep.rs looks for it here, and not on every system
+use open::seal;
 
 /// The old gateway, as far as it is needed: its part of the status, and a list of what it was told.
 #[derive(Clone, Default)]
@@ -25,8 +28,9 @@ async fn old(State(o): State<Old>, r: Request) -> Response<Body> {
 }
 struct Room { r: Root, to: PathBuf, door: Child, port: u16, old: Old, old_port: u16 }
 impl Drop for Room { fn drop(&mut self) { let _ = self.door.kill(); let _ = self.door.wait(); } }
-fn start(r: &Root, to: &std::path::Path, beside: u16) -> (Child, u16) {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&r.0).args(["--port", "0", "--beside", &beside.to_string(), "--engines", "new", "--data"]).arg(to).stdout(Stdio::piped()).spawn().unwrap();
+fn start(r: &Root, to: &std::path::Path, beside: u16) -> (Child, u16) { start_with(r, to, beside, "new") }
+fn start_with(r: &Root, to: &std::path::Path, beside: u16, engines: &str) -> (Child, u16) {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&r.0).args(["--port", "0", "--beside", &beside.to_string(), "--engines", engines, "--data"]).arg(to).stdout(Stdio::piped()).spawn().unwrap();
     let (mut out, mut b) = (String::new(), [0u8; 1]);
     while !out.ends_with('\n') { if c.stdout.as_mut().unwrap().read(&mut b).unwrap() == 0 { break; } out.push(b[0] as char); }
     let port = out.trim().strip_prefix("listening on ").unwrap_or_else(|| panic!("{out}")).parse().unwrap();
@@ -267,4 +271,19 @@ async fn programs_reach_the_model_with_their_key_and_nothing_else() {
     assert_eq!((m.get("/sdcpp/v1/jobs/j_00000009").await.1["status"].clone(), m.get("/gw/status").await.1["engine"].clone()), (json!("queued"), json!("off")));
     m.gateway("POST", "/holds", json!({ "all": [] })).await;
     m.until("/sdcpp/v1/jobs/j_00000009", "it starts once the card is given back", done).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_way_goes_on_with_the_cost_that_was_measured_here() {
+    let mut m = room(json!({})).await;
+    assert_eq!(m.get("/api/v1/connections").await.1["connections"], json!([]));
+    m.door.kill().unwrap();
+    m.door.wait().unwrap();
+    let day = |wh: &str| format!("INSERT INTO power(owner, day, kind, item, sub, wh, ms, first, last) VALUES(1, '2026-12-05', 'image', 'job:j_{wh}', '', {wh}, 1, 1, 1)");
+    open::open(&m.to).execute_batch(&day("2.5")).unwrap();
+    (m.door, m.port) = start_with(&m.r, &m.to, m.old_port, "old");
+    let l: Value = serde_json::from_str(&std::fs::read_to_string(m.to.join("ledger.json")).unwrap()).unwrap();
+    assert_eq!(l["days"]["2026-12-05"]["image"].as_f64(), Some(2.5));
+    assert_eq!(m.get("/gw/energy").await.1["old"], "/gw/energy", "the old gateway answers");
+    assert!(!m.r.0.join("energy/ledger.json").exists(), "a test copy leaves the real one alone");
 }

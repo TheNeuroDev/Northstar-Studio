@@ -326,14 +326,19 @@ async fn room(a: &Args, s: &settings::Settings, data: Arc<data::Data>, key: &str
     if a.beside.is_none() { let r = a.root.clone(); tokio::task::spawn_blocking(move || engines::old::clear(&r)).await.map_err(|e| e.to_string())??; }
     let (l, inside) = engines::inside::open(&a.root, a.beside.is_none(), key).await?;
     let cfg = s.config("northstar.json");
-    let card = tokio::task::spawn_blocking(move || engines::card::find(engines::card::Nvidia::open().as_ref(), &cfg)).await.map_err(|e| e.to_string())?;
+    let (card, watts) = tokio::task::spawn_blocking(move || {
+        let nv = engines::card::Nvidia::open();
+        let card = engines::card::find(nv.as_ref(), &cfg);
+        let watts = nv.filter(|_| card.vendor == engines::card::Vendor::Nvidia).map(|n| { let id = card.uuid.clone(); Arc::new(move || n.watts(&id)) as engines::power::Watts });
+        (card, watts)
+    }).await.map_err(|e| e.to_string())?;
     log::line(&format!("the engines run on {}", card.write()));
     let mut http = HttpConnector::new();
     http.set_nodelay(true);
     http.set_connect_timeout(Some(Duration::from_secs(3)));
     let http = Client::builder(TokioExecutor::new()).pool_max_idle_per_host(0).build(http); // a connection for each question: an engine may close one it has answered on just as the next question goes out, and what was asked can't be sent twice
     let open = gateway::code_opener(a.root.clone(), inside.model(), inside.key.clone());
-    let (e, heard) = engines::Engines::start(a.root.clone(), data, http, card, open).map_err(|e| e.0)?;
+    let (e, heard) = engines::Engines::start(a.root.clone(), data, http, card, watts, open).map_err(|e| e.0)?;
     Ok((e, inside, l, heard))
 }
 /// What was made or went wrong goes to the old gateway: it sends the pings to the phone, and ends Clip and 3D models.
@@ -371,6 +376,8 @@ async fn run(a: Args) -> Result<(), String> {
     let data = store(&a, &settings)?;
     let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("engines").and_then(serde_json::Value::as_str) == Some("new") } else { a.engines };
     let room = match &data { Some(d) if wanted => match room(&a, &settings, d.clone(), &key).await { Ok(r) => Some(r), Err(e) => { log::line(&format!("the engines can't be run from here, so the old gateway runs them: {e}")); d.notice(format!("Northstar runs the AI engines the old way for now: {e}")); None } }, _ => None };
+    // The old gateway counts the cost itself then, and goes on from what was measured here.
+    if let (None, Some(d)) = (&room, &data) { let d = d.clone(); if let Ok(Err(e)) = tokio::task::spawn_blocking(move || d.write_ledger(&d.places.ledger())).await { log::line(&format!("the cost history: {e}")); } }
     let (engines, inside, heard) = match room { Some((e, i, l, h)) => (Some(e), Some(i), Some((l, h))), None => (None, None, None) };
     let door = Arc::new(Door {
         data, engines, inside, settings, page: page::Page::default(),
