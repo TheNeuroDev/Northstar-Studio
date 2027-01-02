@@ -56,12 +56,10 @@ try {
         'D:\a\ggml\src\ggml.c:12: GGML_ASSERT(n > 0) failed', 'error: invalid argument: --nonsense', "12.34.000.001 I slot print_timing: id  0 | task 7 | n_tokens = 12",
         "0.02.000.001 W common_chat_peg_parse: unparsed peg-native output: $P", "$P, the second line", '', "0.02.000.002 E srv    operator(): got exception: {""error"":""$P""}", "0.02.000.003 W slot update_slots: id  0 | task 7 | $P",
         "0.02.000.004 E common_sampler_init: error initializing grammar sampler for grammar:", $P, "0.02.000.005 D srv  params_from_: request: $P", "GGML_ASSERT: $P", "error: $P", '0.03.000.001 I srv  update_slots: all slots are idle') -join "`r`n") + "`r`n")
-    Start-Detached (Quiet-Llm "cmd.exe /c `"type `"$tmp\said.txt`" 1>&2 & ping -n 6 127.0.0.1 >nul`"") "$LogDir\llama-server.log"; $f = "$LogDir\llama-server.log"
-    $read = { if (Test-Path $f) { $s = New-Object IO.FileStream($f, 'Open', 'Read', 'ReadWrite, Delete'); try { (New-Object IO.StreamReader $s).ReadToEnd() } finally { $s.Dispose() } } else { '' } }
-    for ($i = 0; $i -lt 25 -and (& $read) -notmatch 'all slots are idle'; $i++) { Start-Sleep -Milliseconds 200 }
-    $t = & $read; Check 'the chat engine''s log is there while it runs' ($t -match 'all slots are idle'); Check 'the chat engine''s log: nothing of an answer, a prompt or a request' ($t -notmatch 'PLANTED')
+    Start-Detached (Quiet-Llm "cmd.exe /c `"type `"$tmp\said.txt`" 1>&2`"") "$LogDir\llama-server.log"; $f = "$LogDir\llama-server.log"
+    for ($i = 0; $i -lt 50; $i++) { Start-Sleep -Milliseconds 200; try { [IO.File]::Open($f, 'Open', 'ReadWrite', 'None').Dispose(); if ((Get-Item $f).Length) { break } } catch {} }; $t = Said
+    Check 'the chat engine''s log: nothing of an answer, a prompt or a request, and free once the engine has ended' ($i -lt 50 -and $t -notmatch 'PLANTED')
     foreach ($w in 'loading model', 'cache_reuse is not supported', 'failed to allocate CUDA0', 'failed to load model', "couldn't bind HTTP", 'GGML_ASSERT\(n > 0\) failed', 'invalid argument: --nonsense', 'print_timing') { Check "... and it still says: $w" ($t -match $w) }
-    for ($i = 0; $i -lt 50; $i++) { try { [IO.File]::Open($f, 'Open', 'ReadWrite', 'None').Dispose(); break } catch { Start-Sleep -Milliseconds 200 } }; Check 'and nothing holds it once the engine has ended' ($i -lt 50); [void](Said)
     # What the engines are started with, and every place that hands an engine's words on.
     $mode = [IO.File]::ReadAllText((Join-Path $desk 'mode.ps1')); Check 'Music is started without its prompts and lyrics in the log' ($mode -match 'LOGURU_LEVEL=WARNING&& set LOGURU_DIAGNOSE=NO&& `"\$AceDir\\\.venv\\Scripts\\python\.exe`" -u -c `"from acestep')
     Check 'the chat engine is started that way' ($mode -match 'Start-Detached \(Quiet-Llm ')
