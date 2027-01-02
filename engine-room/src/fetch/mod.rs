@@ -12,7 +12,7 @@ pub mod work;
 use crate::{data::{Data, Fault, downloads::{Download, Part, State}, now}, live::Live, log, models::{self, Order}, platform};
 use net::{Fail, Net};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, time::{Duration, Instant}};
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
@@ -21,6 +21,8 @@ const GB: u64 = 1 << 30;
 const AT_ONCE: usize = 2;
 /// So often one that gave up tries again without a press: a day long, every ten minutes.
 const ALONE: u32 = 144;
+/// Why one is paused that Offline first holds (network.rs): Connected goes on with exactly those.
+const HELD: &str = "offline";
 
 /// Times and limits, all in one place. The tests have shorter ones.
 #[derive(Clone)]
@@ -58,6 +60,8 @@ pub struct Fetch {
     space: Space,
     then: CarryOut,
     news: mpsc::UnboundedSender<News>,
+    /// Offline first: nothing is fetched.
+    offline: AtomicBool,
     running: Mutex<HashMap<String, Arc<Run>>>,
     /// Asking and deleting go one after another.
     adding: Mutex<()>,
@@ -105,13 +109,14 @@ impl Fetch {
     pub fn new(root: PathBuf, data: Arc<Data>, net: Arc<Net>, live: Arc<Live>, pace: Pace, then: CarryOut) -> (Arc<Fetch>, mpsc::UnboundedReceiver<News>) { Fetch::with(root, data, net, live, pace, then, Box::new(platform::space)) }
     fn with(root: PathBuf, data: Arc<Data>, net: Arc<Net>, live: Arc<Live>, pace: Pace, then: CarryOut, space: Space) -> (Arc<Fetch>, mpsc::UnboundedReceiver<News>) {
         let (news, heard) = mpsc::unbounded_channel();
-        (Arc::new(Fetch { root, data, net, live, pace, space, then, news, running: Mutex::default(), adding: Mutex::default(), alone: Mutex::default(), look: Notify::new(), changed: Notify::new() }), heard)
+        (Arc::new(Fetch { offline: crate::network::offline(&root).into(), root, data, net, live, pace, space, then, news, running: Mutex::default(), adding: Mutex::default(), alone: Mutex::default(), look: Notify::new(), changed: Notify::new() }), heard)
     }
     /// Goes on with what was under way, and from then on does what is asked for. `end`: this program ends.
     pub async fn run(self: Arc<Self>, end: CancellationToken) {
         let (f, r) = (self.clone(), self.root.clone());
         let _ = tokio::task::spawn_blocking(move || models::files::clear_halves(&r)).await;
         if let Err(e) = self.ask(move |d| { d.pick_up_downloads()?; for x in d.downloads()? { if x.state == State::Stopped && !x.parts.is_empty() { f.sweep(&x.id)?; } } Ok(()) }).await { log::line(&format!("downloads: {e}")); }
+        if let Err(e) = self.hold(self.offline()).await { log::line(&format!("downloads: {e}")); }
         tokio::select! { () = self.clone().tell() => {}, () = self.start_all(&end) => {} }
         let all: Vec<_> = self.running.lock().map(|r| r.values().cloned().collect()).unwrap_or_default();
         for r in &all { r.end.cancel(); }
@@ -132,6 +137,7 @@ impl Fetch {
     async fn ask<T: Send + 'static>(&self, f: impl FnOnce(&Data) -> Result<T, Fault> + Send + 'static) -> Result<T, Fault> { let d = self.data.clone(); tokio::task::spawn_blocking(move || f(&d)).await.map_err(|e| Fault(e.to_string()))? }
     /// A router that starts again at night must not leave half a model in the morning.
     async fn once_more(&self) -> Result<(), Fault> {
+        if self.offline() { return Ok(()); }
         let due = now() - i64::try_from(self.pace.later.as_millis()).unwrap_or(i64::MAX / 2);
         let ready = move |d: &Download| d.state == State::Failed && d.code == "connection" && d.changed <= due;
         for d in self.ask(Data::downloads).await?.into_iter().filter(ready) {
@@ -141,7 +147,7 @@ impl Fetch {
         Ok(())
     }
     async fn start_some(self: &Arc<Self>) -> Result<(), Fault> {
-        if self.busy() >= AT_ONCE { return Ok(()); }
+        if self.offline() || self.busy() >= AT_ONCE { return Ok(()); }
         for d in self.ask(Data::downloads).await?.into_iter().filter(|d| d.state == State::Waiting) {
             let files: Vec<_> = d.parts.iter().filter(|p| !p.whole).map(whose).collect();
             let r = {
@@ -164,6 +170,30 @@ impl Fetch {
         }
         Ok(())
     }
+    pub fn offline(&self) -> bool { self.offline.load(SeqCst) }
+    /// Would this one go on by itself? Then Offline first holds it. One that is being set up needs no internet any more.
+    fn goes_on(&self, d: &Download) -> bool { (d.state.open() && d.state != State::Finishing) || (d.state == State::Failed && d.code == "connection" && self.alone.lock().is_ok_and(|l| l.get(&d.id).is_none_or(|n| *n < ALONE))) }
+    fn held(d: &Download) -> bool { d.state == State::Paused && d.code == HELD }
+    /// The names of those that a change of the network mode would hold, or let go on.
+    pub async fn would_change(&self) -> Result<Vec<String>, Fault> { let off = self.offline(); Ok(self.ask(Data::downloads).await?.into_iter().filter(|d| if off { Self::held(d) } else { self.goes_on(d) }).map(|d| d.name).collect()) }
+    /// Offline first (true) holds what is under way, Connected goes on with that and with nothing else.
+    pub async fn hold(self: &Arc<Self>, off: bool) -> Result<(), Fault> {
+        let me = self.clone();
+        let ids = tokio::task::spawn_blocking(move || {
+            let _one = me.adding.lock().unwrap_or_else(|e| e.into_inner()); // none is put on the list in between
+            me.offline.store(off, SeqCst);
+            let mut ids = Vec::new();
+            for d in me.data.downloads()? {
+                let mut done = false;
+                me.data.change_download(&d.id, |d| { done = if off { me.goes_on(d) } else { Self::held(d) }; if done { if off { d.state = State::Paused; d.code = HELD.into(); d.why.clear(); } else { again(d); } } done })?;
+                if done { ids.push(d.id); }
+            }
+            Ok::<_, Fault>(ids)
+        }).await.map_err(|e| Fault(e.to_string()))??;
+        if off { for id in &ids { self.let_go(id).await; } }
+        self.news();
+        Ok(())
+    }
     fn news(&self) { self.changed.notify_one(); self.look.notify_one(); }
 
     // ---- what a person asks for
@@ -180,6 +210,7 @@ impl Fetch {
         let broken = |f: Fault| { log::line(&format!("downloads: {f}")); (500, if crate::data::disk_is_full(&f) { "The disk is full. The download was not started.".into() } else { "The change could not be saved. See front-door.log for details.".to_string() }) };
         if o.parts.is_empty() || o.parts.len() > 400 { return Err(bad("No file to download.")); }
         let _one = self.adding.lock().unwrap_or_else(|e| e.into_inner());
+        if self.offline() { return Err((409, crate::network::NO.into())); }
         let all: Vec<Download> = self.data.downloads().map_err(broken)?.into_iter().filter(|d| d.state.kept()).collect();
         for p in &o.parts {
             if !p.url.starts_with("https://") || p.url.len() > 4000 { return Err(bad("Enter the full https:// link to the file.")); }
@@ -279,13 +310,13 @@ impl Fetch {
     /// How one stands, and why it failed.
     pub async fn stands(&self, id: &str) -> Option<(State, String)> { let i = id.to_string(); self.ask(move |s| s.download(&i)).await.ok().flatten().map(|d| (d.state, d.why)) }
     pub async fn list(&self) -> Result<Value, Fault> {
-        let l = self.ask(Data::downloads).await?;
+        let (l, off) = (self.ask(Data::downloads).await?, self.offline());
         let now: HashMap<String, Now> = self.running.lock().map(|r| r.iter().map(|(k, r)| (k.clone(), r.now().clone())).collect()).unwrap_or_default();
         let (open, over): (Vec<_>, Vec<_>) = l.into_iter().partition(|d| d.state.open());
         let (run, wait): (Vec<_>, Vec<_>) = open.into_iter().partition(|d| d.state != State::Waiting);
         let mut over = over;
         over.sort_by_key(|d| std::cmp::Reverse(d.changed));
-        Ok(json!({ "list": run.iter().chain(&wait).chain(&over).map(|d| show(d, now.get(&d.id))).collect::<Vec<_>>(), "free": (self.space)(&self.root).map(|s| s.1) }))
+        Ok(json!({ "list": run.iter().chain(&wait).chain(&over).map(|d| show(d, now.get(&d.id), off)).collect::<Vec<_>>(), "free": (self.space)(&self.root).map(|s| s.1) }))
     }
     /// Every change at once, and once a second what moves, as long as somebody looks.
     async fn tell(self: Arc<Self>) {
@@ -307,14 +338,14 @@ fn new_name(o: &Order, d: &Download) -> bool { d.name != o.name && (o.then.get("
 fn again(d: &mut Download) { d.state = State::Waiting; d.code.clear(); d.why.clear(); for p in &mut d.parts { p.again = false; } }
 
 /// One download as the page gets it (northstar/part-4/api.md).
-fn show(d: &Download, now: Option<&Now>) -> Value {
+fn show(d: &Download, now: Option<&Now>, off: bool) -> Value {
     let live = now.filter(|_| matches!(d.state, State::Looking | State::Getting | State::Checking | State::Finishing));
     let of = |i: usize, p: &Part| match live { Some(n) if n.file == i && !p.whole => n.have, _ => if p.whole { p.bytes.unwrap_or(p.have) } else { p.have } };
     let have: u64 = d.parts.iter().enumerate().map(|(i, p)| of(i, p)).sum();
     let speed = live.filter(|n| d.state == State::Getting && n.trying.is_none()).and_then(Now::speed);
     let left = speed.zip(d.bytes()).and_then(|(s, b)| b.saturating_sub(have).checked_div(s)); // never a guess: none without a speed
     let file = live.map_or_else(|| d.parts.iter().filter(|p| p.whole).count(), |n| n.file) + 1;
-    let can: &[&str] = match d.state { State::Waiting | State::Looking | State::Getting | State::Checking => &["pause", "stop"], State::Finishing => &[], State::Paused | State::Failed => &["go-on", "stop"], State::Done | State::Stopped => &["clear"], State::Newer => &[] };
+    let can: &[&str] = match d.state { State::Waiting | State::Looking | State::Getting | State::Checking => &["pause", "stop"], State::Finishing => &[], State::Paused | State::Failed if off => &["stop"], State::Paused | State::Failed => &["go-on", "stop"], State::Done | State::Stopped => &["clear"], State::Newer => &[] };
     // The page knows no such state. It is over for this program, and it can say why.
     let (state, why) = if d.state == State::Newer { ("failed", "This download was started by a newer version of Northstar. Update Northstar to resume it.") } else { (d.state.word(), d.why.as_str()) };
     json!({ "id": d.id, "name": d.name, "feature": d.feature, "use": d.used_by(), "state": state, "bytes": d.bytes(), "have": have, "speed": speed, "left": left,

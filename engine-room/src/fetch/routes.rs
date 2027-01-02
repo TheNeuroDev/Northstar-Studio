@@ -15,10 +15,13 @@ pub fn mine(door: &Door, path: &str) -> Option<Arc<Fetch>> {
     let path = path.to_ascii_lowercase();
     door.fetch.clone().filter(|_| path == HERE || path.starts_with("/api/v1/downloads/") || path == "/gw/models/download" || path == "/gw/models/cancel")
 }
-pub async fn serve(door: &Arc<Door>, f: Arc<Fetch>, req: Request<Body>) -> Response<Body> {
+pub async fn serve(door: &Arc<Door>, f: Arc<Fetch>, own: bool, req: Request<Body>) -> Response<Body> {
     let path = req.uri().path().to_string();
     let low = path.to_ascii_lowercase();
-    match *req.method() { Method::GET if low == HERE => return match f.list().await { Ok(l) => say(200, &l), Err(e) => broken(&e) }, Method::POST => {}, _ => return files::problem(405, "method") }
+    match *req.method() {
+        // What the owner downloads, and from where, is nobody else's business.
+        Method::GET if low == HERE && !own => return say(200, &json!({ "list": [], "free": null })),
+        Method::GET if low == HERE => return match f.list().await { Ok(l) => say(200, &l), Err(e) => broken(&e) }, Method::POST => {}, _ => return files::problem(405, "method") }
     if let Some((id, what)) = path.get(HERE.len() + 1..).and_then(|r| r.split_once('/')) {
         let what = match what { "pause" => Act::Pause, "go-on" => Act::GoOn, "stop" => Act::Stop, "clear" => Act::Clear, _ => return files::problem(404, "not found") };
         return act(&f, id, what).await;
@@ -29,6 +32,7 @@ pub async fn serve(door: &Arc<Door>, f: Arc<Fetch>, req: Request<Body>) -> Respo
     match low.as_str() {
         "/gw/models/cancel" => act(&f, json::text(a.get("task")), Act::Stop).await,
         HERE | "/gw/models/download" => {
+            if f.offline() { return offline(); }
             f.net.allow_home(door.settings.config("northstar.json").get("downloadAllowLan") == Some(&Value::Bool(true)));
             if low == HERE && let (Some(id), Some(find)) = (a.get("pick"), &door.finder) {
                 return match crate::models::routes::pick(find, &f, json::text(Some(id)), &Value::Object(a.clone())).await { Ok((id, _)) => say(202, &json!({ "id": id })), Err((c, e)) => files::problem(c, &e) };
@@ -42,8 +46,11 @@ pub async fn serve(door: &Arc<Door>, f: Arc<Fetch>, req: Request<Body>) -> Respo
     }
 }
 fn broken(e: &crate::data::Fault) -> Response<Body> { log::line(&format!("downloads: {e}")); files::problem(500, "The data could not be saved or read. See front-door.log for details.") }
+/// What Offline first answers wherever something would be fetched or searched.
+pub fn offline() -> Response<Body> { say(409, &json!({ "error": crate::network::NO, "code": "offline" })) }
 async fn act(f: &Arc<Fetch>, id: &str, what: Act) -> Response<Body> {
     if !good_id(id) { return files::problem(404, "Download not found."); }
+    if what == Act::GoOn && f.offline() { return offline(); }
     match f.act(id, what).await { Ok(true) => say(200, &json!({ "ok": true })), Ok(false) => files::problem(404, "Download not found."), Err(e) => broken(&e) }
 }
 /// The last part of a name that a person or a link gave, without what Windows doesn't allow.

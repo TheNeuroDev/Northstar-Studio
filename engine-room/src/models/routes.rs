@@ -26,7 +26,9 @@ pub fn mine(door: &Door, path: &str) -> Option<(Arc<Finder>, Arc<Fetch>)> {
 }
 pub async fn serve(f: Arc<Finder>, get: Arc<Fetch>, req: Request<Body>) -> Response<Body> {
     let low = req.uri().path().to_ascii_lowercase();
-    let looks = matches!(low.as_str(), "/gw/picker" | "/gw/models/fit" | "/gw/models/fit/here" | "/gw/models/hf");
+    let looks = matches!(low.as_str(), "/gw/picker" | "/gw/models/fit" | "/gw/models/fit/here" | "/gw/models/fit/weekly" | "/gw/models/hf");
+    // The two switches can be set and the sizes are worked out here; everything else asks the internet, or leads there.
+    if get.offline() && !matches!(low.as_str(), "/gw/models/fit/here" | "/gw/models/fit/weekly" | "/api/v1/models/open") { return crate::fetch::routes::offline(); }
     match *req.method() {
         Method::GET if looks => {
             let q = req.uri().query().unwrap_or_default().to_string();
@@ -34,7 +36,7 @@ pub async fn serve(f: Arc<Finder>, get: Arc<Fetch>, req: Request<Body>) -> Respo
             let r = tokio::spawn(async move { f.answer(&low, &q).await }).await;
             return match r { Ok((c, v)) => say(c, &v), Err(e) => { log::line(&format!("the model finder: {e}")); files::problem(500, "The search was interrupted. Retry.") } };
         }
-        Method::POST if !looks => {}
+        Method::POST if !looks || low == "/gw/models/fit/weekly" => {}
         _ => return files::problem(405, "method"),
     }
     let Ok(b) = Limited::new(req.into_body(), 1 << 16).collect().await else { return files::problem(413, "Request too large.") };

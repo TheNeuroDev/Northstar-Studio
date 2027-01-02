@@ -20,9 +20,9 @@ impl What {
     /// For a sentence that starts "This is".
     pub fn name(self) -> &'static str {
         match self {
-            What::Language => "a chat model", What::LanguageParts => "a chat model in a format that Chat can't load (it needs the GGUF file of it)", What::Eyes => "the part that lets a chat model see or hear", What::Picture | What::Checkpoint => "a picture model", What::Video => "a video model",
-            What::Words => "the part of a picture model that reads your words", What::Vae => "the part of a picture model that makes the finished picture", What::Upscaler => "an upscaler", What::Music => "a part of a music model", What::Voice => "a part of a voice model",
-            What::Hearing => "a model that turns speech into text", What::Speaking => "a speech model in a format that Voice can't load", What::Helper => "a helper that only makes another chat model faster", What::Compare => "a model that only compares texts, and can't talk", What::Addon => "a small add-on for another model (LoRA)",
+            What::Language => "a chat model", What::LanguageParts => "a chat model in an unsupported format (GGUF required)", What::Eyes => "the vision or audio component of a chat model", What::Picture | What::Checkpoint => "an image model", What::Video => "a video model",
+            What::Words => "the text encoder of an image model", What::Vae => "the VAE of an image model", What::Upscaler => "an upscaler", What::Music => "a component of a music model", What::Voice => "a component of a voice model",
+            What::Hearing => "a speech recognition model", What::Speaking => "a speech model in an unsupported format", What::Helper => "a draft model that accelerates another chat model", What::Compare => "an embedding model", What::Addon => "an add-on for another model (LoRA)",
         }
     }
     /// The features that it is for.
@@ -44,19 +44,19 @@ pub fn about(w: What, v: &mut Value) { let p = w.place(); for (k, x) in [("what"
 /// for more than what a person picked, and where it says nothing the person decides.
 pub fn goes(said: Said, feature: &str, kind: &str, folder: &str) -> Result<(String, String), No> {
     let Said::Is(w) = said else {
-        return if kind.is_empty() { Err(No { say: "Northstar can't tell from this file what kind of model it is. Choose what it is for, then add it again.".into(), what: None }) } else { Ok((kind.into(), folder.into())) };
+        return if kind.is_empty() { Err(No { say: "The model type could not be identified from this file. Select its purpose, then add it again.".into(), what: None }) } else { Ok((kind.into(), folder.into())) };
     };
     // The picture engine reads the words with a small chat model (and sees with its eyes), so one of those can be either.
     if matches!(w, What::Language | What::LanguageParts | What::Eyes) && kind == "image" && folder == "text_encoders" && matches!(feature, "" | "image" | "edit" | "video") { return Ok((kind.into(), folder.into())); }
     let no = |say: String| Err(No { say, what: Some(w) });
     let Some((k, f)) = w.place() else {
         return no(match w {
-            What::Music | What::Voice => format!("This is {}. Such a model is a whole folder of files, so one of them can't be added by itself. Northstar gets all of it when you pick one for {}.", w.name(), all_of(w.fits())),
-            _ => format!("This is {}. Northstar can't use it.", w.name()),
+            What::Music | What::Voice => format!("This is {}, which consists of several files. Select a model for {} to download all of them.", w.name(), all_of(w.fits())),
+            _ => format!("This is {} and is not supported.", w.name()),
         });
     };
-    if !feature.is_empty() && !w.fits().contains(&feature) { return no(format!("This is {}, so it can't be used for {}. It fits {}.", w.name(), label(feature), all_of(w.fits()))); }
-    if !kind.is_empty() && kind != k { return no(format!("This is {}, so it can't be used for {}. It fits {}.", w.name(), if kind == "llm" { "Chat or Code" } else { "pictures or video" }, all_of(w.fits()))); }
+    if !feature.is_empty() && !w.fits().contains(&feature) { return no(format!("This is {} and cannot be used for {}. Supported: {}.", w.name(), label(feature), all_of(w.fits()))); }
+    if !kind.is_empty() && kind != k { return no(format!("This is {} and cannot be used for {}. Supported: {}.", w.name(), if kind == "llm" { "Chat or Code" } else { "images or video" }, all_of(w.fits()))); }
     Ok((k.into(), f.into()))
 }
 

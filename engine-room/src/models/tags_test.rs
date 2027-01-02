@@ -12,7 +12,7 @@ fn a_chat_list_gets_one_of_each() {
         m("f/Embed-1B", 1.0, "well", 99.0, json!({ "category": "Embedding" })), m("g/Crushed-14B", 14.0, "well", 99.0, json!({ "quant": "IQ2_XS" })), m("h/Coder-9B", 9.0, "well", 90.0, json!({ "category": "Coding" })), m("i/Free-9B", 9.0, "well", 84.0, json!({ "open": true }))];
     chat(&mut l);
     is(&l, &[("large", "c/Big-32B"), ("recommended", "a/Mid-9B"), ("recommended", "i/Free-9B"), ("small", "b/Small-4B")]);
-    assert_eq!((&l[0]["tag_text"], &l[1]["tag_text"], &l[2]["tag_text"]), (&json!("Recommended"), &json!("Small, but fast"), &json!("Large, but slow")));
+    assert_eq!((&l[0]["tag_text"], &l[1]["tag_text"], &l[2]["tag_text"]), (&json!("Recommended"), &json!("Lighter"), &json!("Larger, slower")));
     assert!(l.iter().filter(|m| m.get("tag").is_some()).all(|m| m["tag_why"].as_str().unwrap().len() > 20));
 }
 #[test]

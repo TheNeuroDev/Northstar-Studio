@@ -108,6 +108,7 @@ impl Finder {
             "/gw/picker" => self.picker(query).await,
             "/gw/models/fit" => self.fit(query).await,
             "/gw/models/fit/here" => (200, self.sizes()),
+            "/gw/models/fit/weekly" => (200, json!({ "weekly": language::weekly(&self.root), "listed": listed(std::fs::metadata(language::folder(&self.root).join("catalog.json")).ok().and_then(|m| m.modified().ok())) })),
             "/gw/models/hf" => self.hf(&field(query, "repo")).await,
             _ => no(404, "not found"),
         }
@@ -280,7 +281,7 @@ impl Finder {
             match read.await { Ok((system, models)) => if let Ok(mut r) = self.rated.lock() { r.insert(use_.clone(), Rated { at: Instant::now(), list: stamp, system, models }); }, Err(e) => return no(500, e) }
         }
         let want = self.open_first();
-        let listed = if language::own_list() { None } else { stamp }.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| platform::local(d.as_millis() as i64)).map_or_else(String::new, |l| format!("{:04}-{:02}-{:02}", l.year, l.month, l.day));
+        let listed = listed(stamp);
         let Ok(r) = self.rated.lock() else { return no(500, "The model list could not be read.") };
         let Some(r) = r.get(&use_) else { return no(500, "The model list could not be read.") };
         let mut l: Vec<&language::Model> = r.models.iter().collect();
@@ -298,7 +299,7 @@ impl Finder {
             let most = |r: Runs| l.iter().filter(|x| x.1 == r).map(|x| x.0).fold(0.0, f64::max);
             let (well, slowly) = (most(Runs::Well), most(Runs::Slowly));
             let runs = if well > 0.0 { Runs::Well } else if slowly > 0.0 { Runs::Slowly } else { Runs::No };
-            let why = match runs { Runs::Well if slowly > well => format!("Models of up to about {well}B run well here. Bigger ones, up to about {slowly}B, run slowly."), Runs::Well => format!("Models of up to about {well}B run well here."), Runs::Slowly => format!("Models of up to about {slowly}B run here, but slowly."), Runs::No => "This computer has too little memory even for a small model.".into() };
+            let why = match runs { Runs::Well if slowly > well => format!("Models up to about {well}B run well on this PC. Larger models, up to about {slowly}B, run slowly."), Runs::Well => format!("Models up to about {well}B run well on this PC."), Runs::Slowly => format!("Models up to about {slowly}B run slowly on this PC."), Runs::No => "Insufficient memory, even for a small model.".into() };
             json!({ "runs": runs.word(), "why": why, "well": well, "slowly": slowly })
         };
         json!({ "chat": of("chat", 32_768), "code": of("code", 65_536) })
@@ -312,7 +313,7 @@ impl Finder {
         tokio::task::spawn_blocking(move || language::keep_list(&root, &b)).await.map_err(|e| (500, e.to_string()))?.map_err(|e| (502, e))
     }
     /// POST /gw/models/fit/weekly
-    pub fn weekly(&self, on: bool) -> Result<(), String> { language::set_weekly(&self.root, on).map_err(|e| format!("The setting could not be saved: {e}")) }
+    pub fn weekly(&self, on: bool) -> Result<(), String> { crate::network::touched(&self.root, "picks")?; language::set_weekly(&self.root, on).map_err(|e| format!("The setting could not be saved: {e}")) }
     /// llmfit's newest build for Windows, with the checksum from beside it.
     async fn llmfit(&self) -> Result<Order, (u16, String)> {
         const WHY: &str = "Getting llmfit";
@@ -332,6 +333,10 @@ impl Finder {
     /// The tests: everything that is kept was found so much earlier.
     #[cfg(test)]
     fn older(&self, by: Duration) { for k in self.kept.lock().iter_mut().flat_map(|k| k.values_mut()) { k.at = k.at.checked_sub(by).unwrap_or(k.at); } }
+}
+/// The day that the list of models is from. "": the one that llmfit was built with, or the person's own.
+fn listed(t: Option<std::time::SystemTime>) -> String {
+    t.filter(|_| !language::own_list()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| platform::local(d.as_millis() as i64)).map_or_else(String::new, |l| format!("{:04}-{:02}-{:02}", l.year, l.month, l.day))
 }
 /// "https://huggingface.co/owner/name/tree/main" or "owner/name".
 fn pasted(t: &str) -> Option<String> {

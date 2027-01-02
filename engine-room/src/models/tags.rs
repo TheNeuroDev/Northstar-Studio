@@ -34,20 +34,20 @@ fn three(items: &[Item], all: &[Item]) -> Vec<(usize, &'static str)> {
     let large = all.iter().filter(|i| i.at != best.at && i.size >= best.size * 1.3 && i.slow > best.slow && i.q.zip(best.q).is_none_or(|(a, b)| a > b)).min_by(|a, b| order(a, b));
     [Some((best.at, "recommended")), small.map(|i| (i.at, "small")), large.map(|i| (i.at, "large"))].into_iter().flatten().collect()
 }
-fn text(tag: &str) -> &'static str { match tag { "recommended" => "Recommended", "small" => "Small, but fast", "large" => "Large, but slow", _ => "Closest fit" } }
+fn text(tag: &str) -> &'static str { match tag { "recommended" => "Recommended", "small" => "Lighter", "large" => "Larger, slower", _ => "Closest fit" } }
 fn why(tag: &str, kind: &str, runs: &str) -> &'static str {
     match (tag, kind) {
-        ("closest", _) => "Nothing that was found runs well on this computer. This one asks the least of it.",
-        ("recommended", _) if runs == "slowly" => "The best one for this computer, though it takes its time.",
-        ("recommended", "chat") => "The best answers among the models that should run well on this computer.",
-        ("recommended", "picture") => "The best mix of detail and speed on this computer.",
-        ("recommended", "upscale") => "A good start for most pictures.",
-        ("recommended", _) => "The biggest one that runs well on this computer.",
-        ("small", "chat") => "Answers sooner and leaves more memory free, but knows less.",
-        ("small", "sound" | "video") => "Done sooner and leaves more memory free, with simpler results.",
-        ("small", _) => "Done sooner and leaves more memory free.",
-        ("large", "chat") => "Better at hard questions, but its answers come slower.",
-        _ => "Bigger than the recommended one, so it takes longer here.",
+        ("closest", _) => "No model found runs well on this PC. This one has the lowest requirements.",
+        ("recommended", _) if runs == "slowly" => "The best match for this PC, with slow responses.",
+        ("recommended", "chat") => "The highest rated model expected to run well on this PC.",
+        ("recommended", "picture") => "The best balance of detail and speed on this PC.",
+        ("recommended", "upscale") => "Suitable for most images.",
+        ("recommended", _) => "The largest model that runs well on this PC.",
+        ("small", "chat") => "Faster responses and lower memory use, with less knowledge.",
+        ("small", "sound" | "video") => "Faster and lower memory use, with simpler results.",
+        ("small", _) => "Faster and lower memory use.",
+        ("large", "chat") => "Better at complex tasks, with slower responses.",
+        _ => "Larger than the recommended model and slower on this PC.",
     }
 }
 fn put(m: &mut Value, tag: &str, kind: &str) {

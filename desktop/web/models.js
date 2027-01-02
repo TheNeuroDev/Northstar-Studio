@@ -102,7 +102,7 @@ const Models = (() => {
         case 'checking': return 'Verifying the download';
         case 'finishing': return 'Installing';
         case 'done': return use ? `Ready for ${use}` : 'Ready';
-        case 'paused': return dot('Paused', of(d));
+        case 'paused': return dot(d.code === 'offline' ? 'Paused by Offline first' : 'Paused', of(d));
         case 'failed': return `${d.why || d.error || 'The download failed.'}${d.have && (d.can || []).includes('go-on') ? ` Downloaded data is kept (${of(d)}).` : ''}`;
         case 'stopped': return 'Cancelled. Downloaded data was deleted.';
         default: return d.stage || d.state;
@@ -175,7 +175,7 @@ const Models = (() => {
     offs = [window.Live.on('downloads', v => {
       const now = v && Array.isArray(v.list) ? v.list : [], was = live || []; live = now; clearTimeout(poll); Down.draw(now);
       if (now.some(d => d.state === 'done' && was.some(x => x.id === d.id && x.state !== 'done'))) load();
-    }), window.Live.on('up', Down.line)];
+    }), window.Live.on('up', Down.line), window.Live.on('network', network)];
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && sheet.open && !live) load(); });
   // A model is often several files (split parts, a vision file, an image model's text encoder and VAE), so files are
@@ -310,11 +310,14 @@ const Models = (() => {
     }
   }
   // Add: a download link, or a file from this device (streamed to the desktop with progress).
+  let off = false;   // Offline first: no suggestions and no links, only files. The stream says it; an older server never does.
+  const network = v => { const was = off; off = !!v && v.mode === 'offline'; if (was !== off) { syncAdd(); if (fit && !off) fit.reload(); } };
   function syncAdd() {
     for (const b of $$('#mdKind button')) b.setAttribute('aria-pressed', b.dataset.kind === kind);
     $('#mdFolderRow').hidden = kind !== 'image';
-    $('#mdFitBox').hidden = kind !== 'llm';   // llmfit rates Chat/Code (LLM) models only
-    $('#mdHfBrowse').hidden = kind !== 'llm';
+    $('#mdFitBox').hidden = off || kind !== 'llm';   // llmfit rates Chat/Code (LLM) models only
+    for (const id of ['#mdLinkT', '#mdLink']) $(id).hidden = off; $('#mdLinkOff').hidden = !off;
+    $('#mdHfBrowse').hidden = off || kind !== 'llm';
     $('#mdGo').disabled = !$('#mdUrl').value.trim();
   }
   for (const b of $$('#mdKind button')) b.onclick = () => { kind = b.dataset.kind; syncAdd(); };

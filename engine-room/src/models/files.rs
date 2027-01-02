@@ -35,12 +35,12 @@ impl Shelf {
 }
 
 pub fn mine(door: &Door, path: &str) -> bool { door.fetch.is_some() && matches!(path.to_ascii_lowercase().as_str(), "/gw/models" | "/gw/models/use" | "/gw/models/rename" | "/gw/models/delete" | "/gw/models/engine-delete" | "/gw/models/upload" | "/gw/models/look" | "/gw/models/label" | "/gw/models/context") }
-pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
+pub async fn serve(door: &Arc<Door>, own: bool, req: Request<Body>) -> Response<Body> {
     let (Some(f), Some(e)) = (door.fetch.clone(), door.engines.clone()) else { return files::problem(404, "not found") };
     let low = req.uri().path().to_ascii_lowercase();
     let (root, card) = (door.settings.root.clone(), e.card.clone());
     match (req.method(), low.as_str()) {
-        (&Method::GET, "/gw/models") => return all(door, &f, root, card).await,
+        (&Method::GET, "/gw/models") => return all(door, own.then_some(&f), root, card).await,
         (&Method::POST, "/gw/models/upload") => return upload(door, &f, &root, req).await,
         (&Method::POST, "/gw/models/look") => return look(req).await,
         (&Method::POST, "/gw/models") | (&Method::GET, _) => return files::problem(405, "method"),
@@ -233,7 +233,7 @@ fn sizes(root: &Path, data: &Data) -> (Value, Value) {
     (storage.into(), engines.into())
 }
 /// GET /gw/models
-async fn all(door: &Arc<Door>, f: &Arc<Fetch>, root: PathBuf, card: Card) -> Response<Body> {
+async fn all(door: &Arc<Door>, f: Option<&Arc<Fetch>>, root: PathBuf, card: Card) -> Response<Body> {
     // Two pages that ask at once walk the folders once. A minute later is soon enough to walk them again.
     let _one = door.shelf.walking.lock().await;
     let d = door.clone();
@@ -252,8 +252,9 @@ async fn all(door: &Arc<Door>, f: &Arc<Fetch>, root: PathBuf, card: Card) -> Res
             "free": platform::space(&at("llm")).map(|s| s.1), "storage": a, "engines": b })
     }).await;
     let mut o = match made { Ok(Value::Object(o)) => o, _ => return files::problem(500, "The model folders could not be read.") };
-    o.insert("downloads".into(), f.list().await.ok().and_then(|l| l.get("list").and_then(Value::as_array).map(|l| l.iter().map(as_before).collect())).unwrap_or_default());
-    o.insert("hf_token".into(), f.net.has_token().into());
+    let l = match f { Some(f) => f.list().await.ok(), None => None }; // only the owner sees what is downloaded
+    o.insert("downloads".into(), l.and_then(|l| l.get("list").and_then(Value::as_array).map(|l| l.iter().map(as_before).collect())).unwrap_or_default());
+    o.insert("hf_token".into(), f.is_none_or(|f| f.net.has_token()).into());
     say(200, &Value::Object(o))
 }
 /// A download as the page of before knows it, with the new fields beside the old ones.
@@ -388,10 +389,10 @@ fn arg(q: &str, n: &str) -> String { q.split('&').find_map(|p| p.strip_prefix(n)
 /// What a file is and where it would go, from its first bytes, before a person waits for all of it (what.rs).
 async fn look(req: Request<Body>) -> Response<Body> {
     let q = req.uri().query().unwrap_or_default().to_string();
-    let Ok(b) = Limited::new(req.into_body(), what::MOST).collect().await else { return files::problem(413, "That is more than Northstar needs to see.") };
+    let Ok(b) = Limited::new(req.into_body(), what::MOST).collect().await else { return files::problem(413, "Request too large.") };
     let b = b.to_bytes();
     let (name, size, fo, kind, folder) = (safe_name(&arg(&q, "name")), arg(&q, "size").parse::<u64>().ok(), arg(&q, "for"), arg(&q, "kind"), safe_name(&arg(&q, "folder")));
-    if what::feature(&fo).is_none() || !matches!(kind.as_str(), "" | "llm" | "image") { return files::problem(400, "Northstar doesn't know that feature."); }
+    if what::feature(&fo).is_none() || !matches!(kind.as_str(), "" | "llm" | "image") { return files::problem(400, "Unknown feature."); }
     if !ENDS.contains(&name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str()) { return files::problem(400, MODEL_FILE); }
     match tokio::task::spawn_blocking(move || what::look(&name, &b, size, &fo, &kind, &folder)).await { Ok(v) => say(200, &v), Err(e) => files::problem(500, &e.to_string()) }
 }
@@ -416,7 +417,7 @@ async fn take_in(door: &Arc<Door>, f: &Arc<Fetch>, root: &Path, head: &axum::htt
     let (kind, name, dir, fo) = (arg(&q, "kind"), safe_name(&arg(&q, "name")), safe_name(&arg(&q, "folder")), arg(&q, "for"));
     let end = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     if !matches!(kind.as_str(), "" | "llm" | "image") || !ENDS.contains(&end.as_str()) { return Err(refuse(400, MODEL_FILE)); }
-    if what::feature(&fo).is_none() { return Err(refuse(400, "Northstar doesn't know that feature.")); }
+    if what::feature(&fo).is_none() { return Err(refuse(400, "Unknown feature.")); }
     let says: u64 = head.headers.get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
     // As much of it as it takes to tell what it is, before anything is written.
     let (mut first, mut need) = (Vec::new(), 64usize);

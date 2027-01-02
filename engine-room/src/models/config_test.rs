@@ -60,7 +60,7 @@ fn half_a_model_is_not_used() {
     h.set("chat-model.json", json!({ "gguf": "x" }));
     for f in ["B-00001-of-00003.gguf", "B-00003-of-00003.gguf"] { h.model(f); }
     h.eyes("E-mmproj.gguf");
-    for (rel, says) in [("B-00001-of-00003.gguf", "B-00002-of-00003.gguf"), ("gone.gguf", "not there"), ("E-mmproj.gguf", "no model"), ("../config/chat-model.json", "can't be used")] { assert!(use_model(&h.0, &card(), &["chat"], rel, None).unwrap_err().contains(says), "{rel}"); }
+    for (rel, says) in [("B-00001-of-00003.gguf", "B-00002-of-00003.gguf"), ("gone.gguf", "no longer exists"), ("E-mmproj.gguf", "not a model"), ("../config/chat-model.json", "Invalid file name")] { assert!(use_model(&h.0, &card(), &["chat"], rel, None).unwrap_err().contains(says), "{rel}"); }
     assert_eq!(h.get("chat-model.json"), json!({ "gguf": "x" }));
     h.model("B-00002-of-00003.gguf");
     assert_eq!(use_model(&h.0, &card(), &["chat", "code"], "B-00001-of-00003.gguf", None).unwrap(), "B");

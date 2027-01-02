@@ -54,7 +54,7 @@ const Picker = (() => {
       if (key === 'image' && !Install.part(key) && S.st && S.st.installed && S.st.installed.image_engine === false) { res = { engine: false, picks: [] }; draw(); return; }
       const asked = sw.ask(); res = null; fill(searching());
       try { const r = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); sw.hear(r, asked, picture && r.source !== 'none' && !r.error); res = r; draw(); }
-      catch (e) { res = null; fill(el('div', 'ag-empty pk-fail', `The model search failed: ${e.message}`), btnEl('Retry', () => load(true))); }
+      catch (e) { res = null; if (Suggest.offline(e)) { fill(el('div', 'ag-empty', Suggest.OFFLINE)); return; } fill(el('div', 'ag-empty pk-fail', `The model search failed: ${e.message}`), btnEl('Retry', () => load(true))); }
     }
     // While it searches: a small star with a planet in orbit, a row of stars lighting up one after another, and the
     // seconds so far, so a slow first search reads as working, not stuck. Reduced motion: the star only pulses.

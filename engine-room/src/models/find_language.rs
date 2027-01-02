@@ -66,7 +66,8 @@ pub fn weekly(root: &Path) -> bool { let d = folder(root); d.join("weekly-list")
 pub fn set_weekly(root: &Path, on: bool) -> std::io::Result<()> {
     let d = folder(root);
     let gone = |n: &str| match std::fs::remove_file(d.join(n)) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e), _ => Ok(()) };
-    if on { gone("no-weekly-list")?; write_whole(&d.join("weekly-list"), b"") } else { gone("weekly-list")?; write_whole(&d.join("no-weekly-list"), b"") }
+    // In this order one step decides, so a failure leaves it as it was.
+    if on { write_whole(&d.join("weekly-list"), b"")?; gone("no-weekly-list") } else { write_whole(&d.join("no-weekly-list"), b"")?; gone("weekly-list") }
 }
 pub fn age(p: &Path) -> Option<Duration> { std::fs::metadata(p).ok()?.modified().ok().map(|t| SystemTime::now().duration_since(t).unwrap_or_default()) }
 /// Keeps a list that came from the internet, once it is one. How many models are in it.

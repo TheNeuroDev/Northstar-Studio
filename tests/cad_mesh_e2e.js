@@ -5,7 +5,7 @@
 // with no mesh model set up it says so and the button is off; a text prompt first makes a quick picture with the Image
 // model and shows it with Use this, Try again and Edit prompt; Use this sends {mesh, prompt, size, limit, image} and
 // loads no Chat or image model for the mesh (the desktop frees the GPU itself); Longest side takes mm, cm or in and the
-// sizes shown follow the unit; Make says how long the model usually takes; a picture-only model needs a picture, and a gallery image
+// sizes shown follow the unit; Make warns when earlier runs took longer than Stop after allows; a picture-only model needs a picture, and a gallery image
 // goes as its id; "GPU busy" asks before going on and then sends force; the finished mesh shows in 3D with its size,
 // triangles and model; the viewer has the model's own file, STL and 3MF, Make again (no Change), and Make again fills
 // the panel; an image's viewer has Make 3D, which opens the panel with that picture; the tile shows the shaded
@@ -117,7 +117,9 @@ function gateway() {
     await page.fill('#cadSize', '150'); await page.dispatchEvent('#cadSize', 'change');
     await page.click('#cadMeshLimits [data-key="600"]');
     s = await page.evaluate(() => document.querySelector('#cadFootHint').textContent);
-    check(/usually takes about 1m 4s here \(its one past run\)/.test(s), `${sz}: Make says how long this mesh model usually takes ("${s.slice(0, 80)}")`);
+    check(!/minute|\dm |\ds /.test(s), `${sz}: Make names no time that nobody measured on this job ("${s.slice(0, 80)}")`);
+    s = await page.evaluate(() => { const was = cfg.cad.meshStop; cfg.cad.meshStop = 60; const t = cadMeshSlow(cadMeshPick()); cfg.cad.meshStop = was; return t; });
+    check(/took longer than Stop after in Settings allows/.test(s), `${sz}: it warns when the last run took longer than Stop after allows`);
     await page.click('#cadUnits [data-key="in"]'); await page.waitForTimeout(100);
     s = await page.evaluate(() => ({ v: document.querySelector('#cadSize').value, mm: cfg.cad.size }));
     check(s.v === '5.91' && s.mm === 150, `${sz}: inches show the same size in the box, kept in mm (${s.v} in, ${s.mm} mm)`);

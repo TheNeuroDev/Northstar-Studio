@@ -149,7 +149,7 @@ fn the_long_word_list_and_models_in_parts() {
     assert_eq!((read(&p).unwrap().vocab, read(&p).unwrap().bytes()), (400_000, m.size()));
     // Cut in the middle of the head, as a download that was stopped leaves it.
     std::fs::write(&p, &m.head()[..3_000_000]).unwrap();
-    assert_eq!(read(&p).unwrap_err(), "long.gguf is not whole. Download it again.");
+    assert_eq!(read(&p).unwrap_err(), "long.gguf is incomplete. Download it again.");
     // In three parts: only the first says what it is. One layer lies in two of them.
     let whole = made().remove(1).1;
     let (a, rest) = whole.t.split_at(whole.t.len() / 3);
@@ -161,7 +161,7 @@ fn the_long_word_list_and_models_in_parts() {
     let h = read(&d.join("m-00001-of-00003.gguf")).unwrap();
     assert_eq!(Head { parts: 1, ..h }, whole.read());
     std::fs::remove_file(d.join("m-00002-of-00003.gguf")).unwrap();
-    assert!(read(&d.join("m-00001-of-00003.gguf")).unwrap_err().starts_with("m-00002-of-00003.gguf can't be opened"));
+    assert!(read(&d.join("m-00001-of-00003.gguf")).unwrap_err().starts_with("m-00002-of-00003.gguf could not be opened"));
     assert_eq!((parts("a.gguf"), parts("a-00001-of-00002.gguf"), parts("a-00002-of-00002.gguf").len(), parts("a-00001-of-99999.gguf").len(), parts("a-00001-of-00000.gguf").len()), (vec!["a.gguf".to_string()], vec!["a-00001-of-00002.gguf".into(), "a-00002-of-00002.gguf".into()], 1, 1, 1));
     // Read once, and again when the file is another.
     let (k, p) = (Known::default(), d.join("known.gguf"));

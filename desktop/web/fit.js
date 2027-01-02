@@ -121,7 +121,9 @@ const Suggest = (() => {
     const l = label(...now()); return { box: l.box, state: () => now()[0], again: () => l.set(...now()) };
   }
   const RUNS = r => Rank.RUNS[r] ? r : '';
-  return { sizeLine, icons, sz, label, openSwitch, half, openTag, noneHere, press, button, verb, lengths, chatLabel };
+  // Offline first: nothing is searched or suggested, models come as files (engine-room\src\network.rs).
+  const OFFLINE = 'Model search is unavailable in Offline first. Add a model file, or change the network mode in Settings.', offline = e => e.status === 409 && !!e.data && e.data.code === 'offline';
+  return { OFFLINE, offline, sizeLine, icons, sz, label, openSwitch, half, openTag, noneHere, press, button, verb, lengths, chatLabel };
 })();
 const Fit = (() => {
   const USES = [['', 'All'], ['chat', 'Chat'], ['coding', 'Coding'], ['reasoning', 'Reasoning'], ['multimodal', 'Vision']];
@@ -245,7 +247,8 @@ const Fit = (() => {
       res = null;
       let r; const asked = sw.ask();
       try { r = await req('/gw/models/fit'); }
-      catch (e) { failed(e.message); return; }
+      catch (e) { if (Suggest.offline(e)) { head.hidden = true; body.replaceChildren(el('div', 'ag-empty', Suggest.OFFLINE)); } else failed(e.message); return; }
+      head.hidden = false;
       // req() gives null when the answer is empty or cut off (a dropped connection, a phone that slept, an older gateway):
       // never draw from that, say so and offer Try again.
       if (!r || typeof r !== 'object' || (r.installed && !Array.isArray(r.models))) { failed(''); return; }
