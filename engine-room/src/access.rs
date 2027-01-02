@@ -110,8 +110,8 @@ pub fn plain_path(path: &str) -> bool {
     false // nobody writes it that often over
 }
 /// Voice Control's bridge and Freefall are programs with a key of their own: three exact addresses. The gateway checks the key.
-fn voice_control(method: &str, path: &str) -> bool { matches!((method, path), ("POST", "/gw/voice-control/hello" | "/gw/voice-control/v1/chat/completions") | ("GET", "/gw/voice-control/v1/models")) }
-fn agent_path(method: &str, path: &str) -> bool { method == "POST" && AGENT_PATHS.contains(&path) }
+pub fn voice_control(method: &str, path: &str) -> bool { matches!((method, path), ("POST", "/gw/voice-control/hello" | "/gw/voice-control/v1/chat/completions") | ("GET", "/gw/voice-control/v1/models")) }
+pub fn agent_path(method: &str, path: &str) -> bool { method == "POST" && AGENT_PATHS.contains(&path) }
 
 /// What only the owner may do: change models and downloads, add or remove a whole feature, and read where Northstar was connected to. It stands here in one place, before any
 /// of it is reached and for the old gateway too, so an address that is added later is closed from the start.

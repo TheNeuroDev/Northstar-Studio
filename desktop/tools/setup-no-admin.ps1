@@ -92,10 +92,11 @@ while (-not $ok -and ((Get-Date) - $since).TotalSeconds -lt 60) {
     Start-Sleep -Milliseconds 200
     # Windows takes about 2 s to say no to a port nobody listens on; its own list of open ports is there at once.
     if (-not @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $Port })) { continue }
-    try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/gw/status" -TimeoutSec 3; $ok = $true } catch { $ok = [int]$_.Exception.Response.StatusCode -eq 403 }   # 403: it answers, but only its own account
+    try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/gw/status" -TimeoutSec 3; $ok = $true } catch { $ok = [int]$_.Exception.Response.StatusCode -in 401, 403 }   # 403: it answers, but only its own account. 401: its sign-in is on
 }
 if (-not $ok) { Write-Output "The gateway did not answer on port $Port. Read $Root\logs\gateway.log; run this again with -Undo to go back."; exit 1 }
-$admin = $null; try { $h = Invoke-RestMethod "http://127.0.0.1:$Port/gw/health" -TimeoutSec 60; if ($h.admin -is [bool]) { $admin = $h.admin } } catch {
+$own = @{}; try { $own['X-Northstar-Program'] = [IO.File]::ReadAllText("$Root\secrets\program-key.txt").Trim() } catch {}   # there while the sign-in is on
+$admin = $null; try { $h = Invoke-RestMethod "http://127.0.0.1:$Port/gw/health" -TimeoutSec 60 -Headers $own; if ($h.admin -is [bool]) { $admin = $h.admin } } catch {
     # It belongs to another account, so it doesn't tell this one. What starts at that account's sign-in with normal rights has
     # no others (the extra ones above come with starting at boot).
     if ([int]$_.Exception.Response.StatusCode -eq 403 -and "$($gt.Principal.LogonType)" -eq 'Interactive' -and -not $Undo) { $admin = $false }

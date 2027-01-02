@@ -14,6 +14,7 @@ const ALL = [
   () => import('manage-power'),
   () => import('manage-remote'),
   () => import('manage-safe'),
+  () => import('manage-login'),
   () => import('manage-move'),
   () => import('manage-here'),       // This Northstar, Advanced
   () => import('manage-uninstall'),  // before Advanced, which is always the last

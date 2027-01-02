@@ -17,7 +17,7 @@ foreach ($p in $checks.Keys) {
     try {
         $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 "$Base$p"
         $ok = $r.StatusCode -eq 200 -and $r.Content.Contains($checks[$p])
-    } catch { $ok = $false }
+    } catch { $r = $_.Exception.Response; $ok = $r -and [int]$r.StatusCode -eq 401 -and [string]$r.Headers['x-northstar-login'] }   # its sign-in is on: then it says no more than that, to anyone
     Write-Host ("{0} {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $p)
     if (-not $ok) { $fail++ }
 }

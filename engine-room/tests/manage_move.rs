@@ -303,8 +303,11 @@ async fn everything_of_a_comes_to_b_and_nothing_of_b_changes() {
 async fn with_a_password_and_from_another_device() {
     let mut a = a_pc();
     talk(&mut a).await;
+    assert_eq!(a.post("/api/v1/manage/move/out", json!({ "password": "\u{e9}leven char" })).await, (400, json!({ "error": "A password for this file needs at least 12 characters." })));
     let p = a.export(json!({ "password": "corr\u{e9}ct horse", "code": ["second"], "models": ["llm/deep/extra.gguf"] })).await;
     let raw = std::fs::read(&p).unwrap();
+    let n = |at: usize| u32::from_be_bytes(raw[at..at + 4].try_into().unwrap());
+    assert!(raw[8] == 2 && n(10) == 64 * 1024 && n(14) >= 3, "Argon2id with 64 MB, three rounds or more");
     assert!(raw.starts_with(b"NSLOCK") && ["Likes tea", "chats/", "about.json", "PK\x03\x04"].iter().all(|t| !raw.windows(t.len()).any(|w| w == t.as_bytes())));
     // The page of another device gets it in pieces.
     let (code, h, b) = a.raw("GET", "/api/v1/manage/move/file", &[("range", "bytes=8-107")], "").await;

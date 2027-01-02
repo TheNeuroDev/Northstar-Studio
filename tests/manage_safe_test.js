@@ -22,5 +22,9 @@ const ok = (n, c, got) => { if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'}
   ok('the page\'s file puts nothing into a store, an address or the log', !/localStorage|sessionStorage|indexedDB|\bstore\b|history\.|location\.|console\.(log|info|warn)|title\s*=.*secret/.test(js));
   ok('the code is named only where it shows and where it is copied', (js.match(/secret\.code/g) || []).length === 2, js.match(/.{20}secret\.code.{20}/g));
   ok('no field with a code is remembered or sent to a spelling service', (js.match(/maxLength: 80/g) || []).length === 2 && (js.match(/autocomplete: 'off', spellcheck: false, autocapitalize: 'characters', maxLength: 80/g) || []).length === 2);
+  // The password that an export is offered (manage-move.js): as long as it says, every letter as likely, and never the same twice.
+  const make = /export (function password\(\) \{[\s\S]*?\n\})/.exec(fs.readFileSync(path.join(web, 'manage-move.js'), 'utf8'))[1], word = vm.runInNewContext(`(${make})`, { crypto: globalThis.crypto || require('crypto').webcrypto, Uint8Array }), all = Array.from({ length: 4000 }, word), count = {}; for (const c of all.join('').replace(/-/g, '')) count[c] = (count[c] || 0) + 1;
+  ok('a password for an export: four groups of four, nothing that looks like something else', all.every(p => /^([a-hjkmnp-z2-9]{4}-){3}[a-hjkmnp-z2-9]{4}$/.test(p)) && new Set(all).size === 4000, all[0]);
+  ok('each of its 31 letters is as likely as the others', Object.keys(count).length === 31 && Object.values(count).every(n => Math.abs(n - 64000 / 31) < 300), count);
   if (fails) process.exitCode = 1;
 })();

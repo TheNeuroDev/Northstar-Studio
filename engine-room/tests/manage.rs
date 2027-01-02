@@ -165,7 +165,7 @@ async fn is_northstar_all_right() {
     let (c, v) = m.get("health").await;
     assert!(c == 200 && v["version"].is_string() && v["since"].as_i64() > Some(0) && v["updated"].is_number(), "{v}");
     let is = |v: &Value| v["lines"].as_array().unwrap().iter().map(|l| l["is"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert!(is(&v).len() >= 5 && v["lines"].as_array().unwrap().iter().skip(1).all(|l| l["more"] == "" && l["is"] == if l["text"].as_str().unwrap().contains("recovery code") { "look" } else { "good" }), "the first line is this computer's own disk, and nobody has made a recovery code: {v}");
+    assert!(is(&v).len() >= 5 && v["lines"].as_array().unwrap().iter().skip(1).filter(|l| !l["text"].as_str().unwrap().starts_with("Other accounts")).all(|l| l["more"] == "" && l["is"] == if l["text"].as_str().unwrap().contains("recovery code") { "look" } else { "good" }), "the first line is this computer's own disk, who may write in its folder for temporary files is its own matter, and nobody has made a recovery code: {v}");
     // An engine that can't start: a sentence, and it is no longer all well.
     m.r.set("chat-model.json", &json!({}));
     m.ask_as(&[], "POST", "/gw/use", json!({ "engine": "llm" })).await;
