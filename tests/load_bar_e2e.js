@@ -81,7 +81,7 @@ async function route(r) {
     // Each part gets its own page: what one left on the GPU doesn't leak into the next.
     const part = async (o, hash, fn) => {
       reset(o);
-      const ctx = await browser.newContext({ ...opts, ignoreHTTPSErrors: true }), page = await ctx.newPage(), errs = [];
+      const ctx = await browser.newContext({ ...opts, ignoreHTTPSErrors: true }), page = await require('./arrive')(ctx.newPage()), errs = [];
       page.on('pageerror', e => errs.push(String(e))); await ctx.route('**/*', route);
       await page.goto(ORIGIN + '/'); await page.waitForTimeout(500);
       if (hash) { await page.click(`#views [data-view="${hash}"]`); await page.waitForTimeout(700); }

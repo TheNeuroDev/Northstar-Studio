@@ -12,7 +12,7 @@ const b64 = s => Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').r
 const assert = (ok, m) => { if (!ok) throw new Error(m); };
 async function run(browser, name, opts) {
   const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
-  const page = await ctx.newPage(); const errs = [];
+  const page = await require('./arrive')(ctx.newPage()); const errs = [];
   page.on('pageerror', e => errs.push(`pageerror: ${e}`));
   const shot = s => page.screenshot({ path: path.join(OUT, `chats-${name}-${s}.png`) });
   await page.goto(URL, { waitUntil: 'load', timeout: 60000 });

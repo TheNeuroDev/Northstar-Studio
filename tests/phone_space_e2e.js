@@ -86,7 +86,7 @@ const LOOK = () => {
         engine = 'off';
         const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport: VP, screen: VP, colorScheme: 'dark' });
         await ctx.route('**/*', async r => { if (new URL(r.request().url()).pathname === '/gw/status') { engine = eng; } return fake(r); });
-        const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
+        const page = await require('./arrive')(ctx.newPage()), errs = []; page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
         const cdp = await ctx.newCDPSession(page); await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
         await page.goto(ORIGIN + '/' + hash, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => { const s = document.getElementById('splash'); return !s || s.classList.contains('done'); }, null, { timeout: 15000 });
