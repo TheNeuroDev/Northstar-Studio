@@ -45,7 +45,10 @@ Check 'it says which version, that the files match GitHub''s list, and gives no 
 Check 'the installer starts, and stops without an NVIDIA card' ($out -match 'Nothing changed:' -and $out -match 'No NVIDIA driver found')
 Check 'nothing is installed: no folder, no task' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 $n = @(Get-ChildItem $setup -Recurse -File -Force).Count
-Check "none of the $n files is marked as downloaded from the internet" ($n -gt 300 -and -not (Marked $setup).Count)
+Check "none of the $n files is marked as downloaded from the internet" ($n -gt 100 -and -not (Marked $setup).Count)
+# Only what a PC runs. (A test that came with it was taken for a virus once, and the install stopped.)
+$top = @(Get-ChildItem $setup -Force | ForEach-Object Name) + @(Get-ChildItem "$setup\scripts" -Force | ForEach-Object { "scripts/$($_.Name)" })
+Check 'no tests, guides or tools for working on Northstar come with it' (-not (Compare-Object $top @('desktop', 'files.sha256', 'Install.cmd', 'LICENSE', 'northstar-icon.ico', 'scripts', 'THIRD-PARTY-NOTICES.md', 'Uninstall.cmd', 'scripts/install.ps1', 'scripts/start-install.ps1'))); "    $($top -join ', ')"
 Set-Content "$env:TEMP\marked.cmd" 'x'; Set-Content "$env:TEMP\marked.cmd" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3"
 New-Item -ItemType Directory "$env:TEMP\marks" | Out-Null; Move-Item "$env:TEMP\marked.cmd" "$env:TEMP\marks\"
 Check '(this test sees such a mark when there is one)' ((Marked "$env:TEMP\marks").Count -eq 1)
@@ -88,6 +91,17 @@ Paste "$unlisted -Version $Commit -Plan"
 Check 'a version without a list of its own is checked against GitHub''s' ($out -match 'All \d+ files match GitHub''s list' -and $out -match 'Northstar install: plan')
 Paste "$(With $unlisted 'https://api.github.com/' 'http://127.0.0.1:8123/') -Version $Commit -Plan"
 Check 'and with no list at all nothing is installed' ($out -match 'Nothing was installed or changed\. GitHub is too busy to list this version''s files, so they can''t be checked' -and $out -notmatch 'Northstar install: plan')
+
+# An antivirus that refuses a file, and one that takes it away again. Its name is said, and the files from before stay.
+function Only { @(Get-ChildItem (Split-Path $setup)).Count -eq 1 -and (Hashes "$setup\Install.cmd") -eq $was }
+Paste "$spoilt -Version $Commit -Plan" 'powershell' "function Tamper(`$z) { `$d = (Split-Path `$z) + '\files\Northstar-Studio-$Commit\desktop'; [void](New-Item -ItemType Directory `$d); icacls.exe `$d /deny '*S-1-1-0:(WD)' | Out-Null }"
+Check 'a file that is refused on this PC: its name, and that nothing changed' ($out -match "Nothing was installed or changed\. This PC blocked one of Northstar's files: desktop/[^\s:]+\. Most likely that was your antivirus" -and $out -notmatch 'Access to the path|Northstar install: plan' -and (Only))
+Paste "$(With $more '$got = @(' 'Remove-Item "$new\files\*\desktop\gateway.ps1"; $got = @(') -Version $Commit -Plan"
+Check 'a file that is taken away again: the same' ($out -match "Nothing was installed or changed\. One of Northstar's files is gone right after it arrived: desktop/gateway\.ps1\. Most likely that was your antivirus" -and $out -notmatch 'Northstar install: plan' -and (Only))
+# What was blocked last time can't be deleted yet.
+[void](New-Item -ItemType Directory "$setup-new"); $hold = [IO.File]::Open("$setup-new\held", 'Create', 'ReadWrite', 'None')
+Paste "$more -Version $Commit -Plan"
+Check 'a folder left from a blocked try doesn''t stop the next one' ($out -match 'Northstar install: plan' -and $out -notmatch 'Nothing was installed'); $hold.Dispose(); Remove-Item "$setup-new" -Recurse -Force
 foreach ($l in $more, $refused) { Paste "$l -Version v99.0.0"; Check 'an unknown version is refused in plain words' ($out -match 'Nothing was installed or changed\. There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan') }
 Stop-Process -Id $srv.Id -Force
 Check 'the files from before are still there' ((Hashes "$setup\Install.cmd") -eq $was -and @(Get-ChildItem (Split-Path $setup)).Count -eq 1)
@@ -169,7 +183,7 @@ if (-not $page) {   # why: what the installer and the gateway wrote
 }
 # Half a minute on the page, as someone does who reads the list of features and has not pressed Next yet.
 for ($i = 0; $i -lt 15; $i++) { $s1 = Invoke-RestMethod "$url/gw/status"; $null = Invoke-RestMethod "$url/gw/setup"; Start-Sleep 2 }
-"    MEASURED: received by the whole computer from Enter until now: $([Math]::Round(((Got) - $got) / 1MB)) MB (Northstar's own files are 3 MB; the browser fetches its own things too)"
+"    MEASURED: received by the whole computer from Enter until now: $([Math]::Round(((Got) - $got) / 1MB)) MB (Northstar's own files are 1 MB; the browser fetches its own things too)"
 "    looked up: $(@(Get-Content $seen | Sort-Object -Unique) -join ', ')"
 Check 'nothing is downloaded for any feature: no engine''s source was looked up, nothing waits, no engine folder is there' (-not (Sources).Count -and @(Get-Content $seen).Count -and $null -eq $s1.install -and -not @(Get-ChildItem "$eng\install" -File -Recurse -ErrorAction SilentlyContinue).Count -and -not @('llama.cpp', 'sd', 'audio\voice\.venv', 'audio\ace-step', 'clip', 'cad', 'tools\opencode', 'tools\uv-cache' | Where-Object { Test-Path "$eng\$_" }).Count); "    $((Sources) -join ', ')"
 Check 'and it didn''t come another way: far less was received than the smallest engine' (((Got) - $got) -lt 300MB)
