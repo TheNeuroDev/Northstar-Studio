@@ -26,6 +26,8 @@ function Handle($ctx) {
         $ok = if ($o) { [bool](Get-DoorWord $req) -or (Same-Origin $o $req.UserHostName) } else { (Test-AgentMemoryAdd $m $path) -or (Test-AgentNotify $m $path) -or (Test-AgentJobCall $m $path) -or (Test-AgentSearchCall $m $path) }
         if (-not $ok) { Send-Json $ctx 403 @{ error = 'cross-origin request refused' }; return }
     }
+    $why = Get-OwnersOnly $req $m $path
+    if ($why) { Log "refused $m ${path}: not the owner, or not at this PC"; Send-Json $ctx 403 @{ error = $why }; return }
     if ($path -like '/gw/clip*' -and (Handle-Clip $ctx $m $path)) { return }
     if ($path -like '/gw/cad*' -and (Handle-Cad $ctx $m $path)) { return }
     if ($path -like '/gw/memory*' -and (Handle-Memory $ctx $m $path $fromAgent)) { return }
