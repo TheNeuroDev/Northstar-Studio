@@ -13,7 +13,7 @@ $setup = "$env:LOCALAPPDATA\Northstar"
 function Line($sha, $file) {
     $g = (Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/$sha/get.ps1").Content
     $pre = "function Tamper(`$z) { Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem; `$a = [IO.Compression.ZipFile]::Open(`$z, 'Update'); `$e = `$a.Entries | Where-Object FullName -like '*/$file'; if (`$e) { `$n = `$e.FullName; `$e.Delete(); `$s = `$a.CreateEntry(`$n).Open(); `$b = [byte[]]@([IO.File]::ReadAllBytes('$env:RUNNER_TEMP\pattern.bin') | ForEach-Object { `$_ -bxor 90 }); `$s.Write(`$b, 0, `$b.Length); `$s.Dispose() } else { 'not in the download: $file' }; `$a.Dispose() }`n"
-    if ($file) { $g = $pre + $g.Replace('Add-Type -AssemblyName System.IO.Compression.FileSystem', 'Tamper "$new\northstar.zip"; Add-Type -AssemblyName System.IO.Compression.FileSystem') }
+    if ($file) { $g = $g.Replace("`nfunction Get-Northstar(", "`n$pre`nfunction Get-Northstar(").Replace('Add-Type -AssemblyName System.IO.Compression.FileSystem', 'Tamper "$new\northstar.zip"; Add-Type -AssemblyName System.IO.Compression.FileSystem') }
     $g = $g.Replace("Get-Northstar `$Version `$Options", "Get-Northstar '$sha' @('-Plan')"); [IO.File]::WriteAllText("$env:RUNNER_TEMP\l.ps1", $g)
     "== $($sha.Substring(0, 7)), blocked: $file"
     $o = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:RUNNER_TEMP\l.ps1" 2>&1 | ForEach-Object { "$_" }); $o | Where-Object { $_.Trim() } | Select-Object -First 9 | ForEach-Object { "RESULT   $_" }
