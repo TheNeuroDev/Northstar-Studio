@@ -62,7 +62,8 @@ const Inside = (() => {
     menu: () => $('#railBtn').click(),
     back() { const l = layers(); if (l.length) l.at(-1)(); },
     status() { if (!document.hidden) pollNow(); },
-    look({ text, motion }) { root.dataset.motion = motion; size(text); },
+    look({ text, motion, shades = {} }) { root.dataset.motion = motion; for (const k in shades) root.style.setProperty(k, shades[k]); size(text); },
+    color(c) { root.dataset.accent = ''; root.style.setProperty('--accent', c); },
     log: Dbg.log, tell,
   };
 
@@ -116,8 +117,8 @@ const Inside = (() => {
     const go = rules => { for (const r of rules) { if (r.cssRules) go(r.cssRules); const s = r.style; if (!s) continue; const px = sizes.get(r) || (s.fontSize.endsWith('px') ? parseFloat(s.fontSize) : 0); if (!px) continue; sizes.set(r, px); s.fontSize = Math.round(px * f * 100) / 100 + 'px'; } };
     for (const s of document.styleSheets) { try { go(s.cssRules); } catch {} }
   }
-  { const b = el('button', 'btn', 'Text size, motion and hints'); b.type = 'button'; b.onclick = () => { $('#modelsSheet').close(); frame.settings(); };
-    const s = el('section'); s.append(el('h4', null, 'Look and comfort'), b); $('#modelsSheet .md-body').prepend(s); }
+  { const b = el('button', 'btn', 'Theme color, environment, text size and motion'); b.type = 'button'; b.onclick = () => { $('#modelsSheet').close(); frame.settings(); };
+    const s = el('section'); s.append(el('h4', null, 'Appearance'), b); $('#modelsSheet .md-body').prepend(s); }
   addEventListener('keydown', e => { if (e.key === 'Escape' && !$('dialog[open]') && !e.defaultPrevented && $('#chatRail').classList.contains('open')) $('#railClose').click(); });
   frame.hello(answers); tell();
   return { ready: () => { tell(); frame.ready(); } };
@@ -129,7 +130,7 @@ const Inside = (() => {
     if (!root.dataset.frame) return;
     const b = el('button', 'btn', 'Try the new look on this device'); b.type = 'button';
     b.onclick = async () => { b.disabled = true; try { await post('/api/v1/frame', { use: 'new' }); history.replaceState(null, '', '/#' + V.view); location.reload(); } catch (e) { b.disabled = false; toast(e.message, 'error'); } };
-    const s = el('section'); s.append(el('h4', null, 'New look'), b, el('small', 'md-note', 'One slim bar at the top, more room for your chat. The way back is in Manage too, under Look and comfort.'));
+    const s = el('section'); s.append(el('h4', null, 'New look'), b, el('small', 'md-note', 'A compact top bar and more room for the page. It can be reverted in Settings, under Appearance.'));
     if (!how.has('full')) { $('#modelsSheet .md-body').prepend(s); return; }
     // Studio and Code opened as pages of their own: everything else is in the frame.
     $('#views').addEventListener('click', e => { if (e.target.closest('[data-view="chat"]')) { e.stopPropagation(); location.href = '/#chat'; } }, true);

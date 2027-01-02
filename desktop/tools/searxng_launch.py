@@ -58,7 +58,7 @@ def main():
         print(f'error: no SearXNG in {src}', flush=True)
         sys.exit(1)
     os.environ['SEARXNG_SETTINGS_PATH'] = os.path.abspath(a.settings)
-    for k in ('SEARXNG_VALKEY_URL', 'SEARXNG_REDIS_URL', 'SEARXNG_PORT', 'SEARXNG_BIND_ADDRESS'):
+    for k in ('SEARXNG_DEBUG', 'SEARXNG_VALKEY_URL', 'SEARXNG_REDIS_URL', 'SEARXNG_PORT', 'SEARXNG_BIND_ADDRESS'):
         os.environ.pop(k, None)   # settings.yml decides; a stray variable must not open another port
     sys.path.insert(0, src)
     try:

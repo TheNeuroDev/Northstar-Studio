@@ -356,8 +356,8 @@ function cadSync() {   // called by syncComposer
   $('#cadHeadModel').textContent = mesh ? (mm ? mm.name : 'your mesh model') : 'CadQuery · your Chat model';
   $('#cadPromptHint').textContent = mesh ? (mm && mm.input === 'image' ? (cfg.cad.preview !== false ? 'This model works from a picture: pick one above, or describe it and a quick picture is made first.' : 'Optional with this model: it works from the picture above.') : 'Say what it is and what it looks like. Mesh models make shapes, not exact dimensions.')
     : 'Give sizes in mm and say what fits where (screw sizes, what it mounts to). Your Chat model writes it, or the AI model picked in Settings.';
-  $('#cadFootHint').textContent = mesh ? (mm ? cadMeshUsual(mm) + ' ' : '') + 'Runs on your computer\'s GPU: your Chat or image model unloads first and loads again when you next use it. You get the model\'s own file (colors kept), STL and 3MF for printing.'
-    : 'Your Chat model writes the script first, and that can take several minutes: the progress line shows each step and its time. Building then runs on your computer\'s CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.';
+  $('#cadFootHint').textContent = mesh ? (mm ? cadMeshSlow(mm) : '') + 'Runs on your computer\'s GPU: your Chat or image model unloads first and loads again when you next use it. You get the model\'s own file (colors kept), STL and 3MF for printing.'
+    : 'Your Chat model writes the script first, and the progress line shows each step and its time. Building then runs on your computer\'s CPU, not the GPU. You get STEP for any CAD app, STL and 3MF for printing, a GLB and the script itself.';
   if (mesh) {
     if (!cadMeshAsked) { cadMeshAsked = true; cadLoadMesh(); }
     $('#cadFromField').hidden = true; $('#cadParamsField').hidden = true; $('#cadPromptLabel').textContent = 'Describe it';
@@ -446,13 +446,10 @@ function cadGo(over) {   // go() for a prompt when a model is picked in Settings
 // with STL and 3MF. No ensure(): the desktop does the unloading, and pages wait while the mesh model runs.
 const CAD_KINDS = [['code', 'CAD code'], ['mesh', 'Mesh model']];
 const CAD_MESH_LIMITS = [['600', '10 min'], ['1800', '30 min'], ['3600', '1 h']];   // a cap that stops a stuck job, not an estimate
-// How long this mesh model usually takes here: the middle of its past runs in the gallery (it.ms), or '' with none.
-function cadMeshUsual(mm) {
+// '' unless this mesh model's past runs here (it.ms in the gallery) took longer than Stop after allows.
+function cadMeshSlow(mm) {
   const ms = S.gallery.filter(g => kindOf(g) === 'cad' && g.mode === 'mesh' && g.model_id === mm.id && g.ms > 0).map(g => g.ms).sort((a, b) => a - b);
-  if (!ms.length) return `${mm.name} has no past runs here yet, so there is no time estimate.`;
-  const mid = ms[Math.floor(ms.length / 2)];
-  return `${mm.name} usually takes about ${fmtMs(mid)} here (${ms.length === 1 ? 'its one past run' : `the middle of ${ms.length} past runs`}).`
-    + (mid > (cfg.cad.meshStop || 600) * 1000 ? ' That is longer than Stop after in Settings, so raise it.' : '');
+  return ms.length && ms[Math.floor(ms.length / 2)] > (cfg.cad.meshStop || 600) * 1000 ? `${mm.name}'s earlier runs here took longer than Stop after in Settings allows. Raise it first. ` : '';
 }
 let cadMeshList = null, cadMeshAsked = false;
 const cadMeshPick = () => (cadMeshList || []).find(m => m.id === cfg.cad.mesh) || null;
