@@ -240,6 +240,17 @@ function Start-Magnitude($role, $cfg, $sig, $keep = '') {
     }
     return 'started'
 }
+# llama-server's own log repeats text of the user's: the end of an answer it couldn't read, pieces of a prompt, a broken request. Its levels
+# (-lv) don't help, those lines are warnings and errors like the ones that say why it didn't start. So Windows' own findstr (no second
+# program of Northstar's, next to no memory) lets only known lines through to the file: what it reports as information, trouble
+# while loading, a crash. The level in front of each line is asked for at the start; a line without one belongs to a text.
+# findstr writes in blocks of a few KB: the newest lines are in the file once the engine has ended.
+function Quiet-Llm($cmdline) {
+    $at = '[0-9]*\.[0-9][0-9]\.[0-9][0-9][0-9]\.[0-9][0-9][0-9]'
+    $keep = @("$at I ", "$at E srv  *start: couldn't bind") + @('W', 'E' | ForEach-Object { foreach ($f in 'srv  *load_model: ', 'llama_', 'load: ', 'load_', 'ggml_', 'gguf_', 'clip_', 'common_init_') { "$at $_ $f" } }) +
+        @('.*\.c[pu]*:[0-9]*: GGML_ASSERT(.*) failed$', 'error: invalid argument: ', 'error while handling argument ')
+    return $cmdline + ' 2>&1 | "' + $env:SystemRoot + '\System32\findstr.exe" /R /B /C:"' + ($keep -join '" /C:"') + '"'
+}
 # llama-server for Chat ('chat') or Code ('code'). Keeps the running one when its settings already match
 # (then only the active role changes); otherwise stops every engine (but $keep) and starts it with this role's model.
 # $cfg: settings to use instead of the role's own (Talk mode passes the Chat model with llama.cpp's own placement).
@@ -262,7 +273,7 @@ function Start-Llm($role, $keep = '', $cfg = $null) {
     $other = Get-LlmCfg $(if ($role -eq 'chat') { 'code' } else { 'chat' })
     $aliases = if ((Get-LlmSig $other) -eq $sig) { 'northstar-chat,northstar-code' } else { "northstar-$role" }
     $launched = Get-Date
-    Start-Detached "`"$($cfg.server)`" $(Get-LlmArgs $cfg $aliases $LlmPort)" "$logs\llama-server.log"
+    Start-Detached (Quiet-Llm "`"$($cfg.server)`" --log-prefix --log-timestamps $(Get-LlmArgs $cfg $aliases $LlmPort)") "$logs\llama-server.log"
     $p = $null
     for ($i = 0; $i -lt 20 -and -not $p; $i++) {
         Start-Sleep -Milliseconds 500
