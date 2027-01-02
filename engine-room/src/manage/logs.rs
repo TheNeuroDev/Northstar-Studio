@@ -92,7 +92,7 @@ const SAYS: [(&[&str], &str); 17] = [
     (&["task ", "job "], "Something in Studio could not be made."),
     (&["update"], "An update didn't go through."), (&["install", "features:", "feature"], "A feature could not be added or removed."),
     (&["notif", "notify"], "A notification could not be sent."), (&["remote connection", "tailscale", "access:"], "The remote connection had a problem."),
-    (&["safety copy", "bring back", "export", "import", "move "], "A safety copy, an export or an import had a problem."),
+    (&["backup:", "backup, ", "restore:", "export", "import", "move "], "A backup, a restore, an export or an import had a problem."),
     (&["sign-in", "passkey"], "Signing in had a problem."),
     (&["bad chat file", "unreadable", "database:", "the store", "waiting list", "cost history", "answer can't be kept", "an answer:", "save failed", "gallery", "thumb", "key files", "recently deleted", "chat"], "Northstar could not save or read something."),
     (&["the gateway", "front door"], "A part of Northstar stopped, and was started again."),

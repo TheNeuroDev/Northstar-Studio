@@ -762,7 +762,7 @@ fn first(door: &Arc<Door>, d: &Arc<Data>, at_home: bool) -> Said {
     let mut last = all.remove("last").unwrap_or_default();
     if let Some(o) = last.as_object_mut() { let older = o.get("code").and_then(Value::as_i64) != code.as_ref().map(|c| c.made); o.insert("older".into(), older.into()); }
     let label = |all: &Map<String, Value>, p: &str| known(all, Path::new(p), "label");
-    if let Some(o) = last.as_object_mut() && let Some(l) = Path::new(text::text(o.get("path"))).parent().and_then(|p| label(&all, &p.display().to_string())) { o.insert("label".into(), l.into()); }
+    if let Some(o) = last.as_object_mut() && let Some(p) = Path::new(text::text(o.get("path"))).parent().map(|p| p.display().to_string()) { if let Some(l) = label(&all, &p) { o.insert("label".into(), l.into()); } o.insert("to".into(), p.into()); }
     let job = s.now.lock().map(|n| n.clone()).unwrap_or_default();
     let (auto, next) = (all.remove("auto").unwrap_or_default(), fresh(&door.settings.root, code.as_ref().map(|c| c.made), now()).map(|f| f.2));
     let why = if next.is_some() { s.waits.lock().map(|w| w.0.clone()).unwrap_or_default() } else { String::new() };

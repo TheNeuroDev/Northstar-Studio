@@ -9,10 +9,10 @@ import { D, size, many, dot, come, leave, words, row, there, bar, copy, note, wr
 const TICK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>', FILE = '<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/>', LOCK = '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/>';
 export const day = t => t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
 // A row with a tick: name, a line under it, a size at its right.
-function tick(name, small, side, on, turn) {
+export function tick(name, small, side, on, turn) {
   const b = button('tick-row', '', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', v); turn(v); }), t = el('span'), s = el('small', null, small), e = el('span', 'mv-side', side), i = el('i', 'tick'); i.append(icon(TICK));
   b.setAttribute('role', 'checkbox'); b.setAttribute('aria-checked', !!on); t.append(el('b', null, name), s); s.hidden = !small; b.append(i, t, e);
-  return { row: b, on: () => b.getAttribute('aria-checked') === 'true', say(small, side) { words(s, small || ''); s.hidden = !small; words(e, side || ''); } };
+  return { row: b, on: () => b.getAttribute('aria-checked') === 'true', set(v) { b.setAttribute('aria-checked', !!v); }, say(small, side) { words(s, small || ''); s.hidden = !small; words(e, side || ''); } };
 }
 // One place whose content is of one kind at a time: another kind comes when the one before has gone. The same kind is only told its news.
 export function stage(box) {
@@ -43,6 +43,9 @@ export function came(parts, title) {
   const d = el('div', 'mv-parts'); if (title) d.append(el('b', null, title));
   for (const p of parts) { d.append(row({ name: p.name, note: LINE(p), side: p.bytes ? size(p.bytes) : '' }).row); if (p.left.length) d.append(list(p.key === 'settings' ? 'Unchanged' : 'Skipped', p.left)); } return d;
 }
+
+// The headline is what the numbers say: nothing may be called complete when nothing came, or when something was left out.
+export const ended = (parts, done, none) => { const l = parts || [], n = l.reduce((n, p) => n + p.new + p.beside, 0), out = l.some(p => p.key !== 'settings' && (p.left || []).length); return n ? out ? `${done}. Some items were skipped.` : `${done}.` : `${none}.`; };
 
 export default { id: 'move', title: 'Transfer to another PC', make(body, m, sec) {
   if (!m.info.own) { sec.show(false); return {}; }
@@ -131,8 +134,8 @@ export default { id: 'move', title: 'Transfer to another PC', make(body, m, sec)
     } };
   }
   function done() {
-    const t = el('b', null, 'Import complete.'), l = el('div'), ok = button('btn main', 'Done', () => press(ok, close)), c = card(t, l, note('Some settings apply after a restart. Select the Chat and Code models in Models.'), acts(ok)); t.setAttribute('role', 'status'); let once = '';
-    return { node: c, set(j) { const key = JSON.stringify(j.parts); if (key !== once) { once = key; l.replaceChildren(came(j.parts)); } } };
+    const t = el('b'), l = el('div'), ok = button('btn main', 'Done', () => press(ok, close)), c = card(t, l, note('Some settings apply after a restart. Select the Chat and Code models in Models.'), acts(ok)); t.setAttribute('role', 'status'); let once = '';
+    return { node: c, set(j) { const key = JSON.stringify(j.parts); if (key !== once) { once = key; t.textContent = ended(j.parts, 'Import complete', 'Nothing was imported'); l.replaceChildren(came(j.parts)); } } };
   }
   const again = { out: () => null, in: j => j.state === 'cut' || j.parts ? ['Continue', () => send('look').then(load, async e => { if (e.status !== 404) throw e; await close(); })] : null };
 

@@ -145,7 +145,7 @@ if ($Layer -eq 'fast') {
             'Settings in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
             'Settings > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',
             'Settings: power and cost in any currency, the remote connection step by step to the phone, desktop + phone|manage_power_e2e.js',
-            'Settings, Safety copy and recovery code: the code written down and typed back, a copy, kept fresh by itself, bringing back, the code nowhere afterwards, desktop + phone|manage_safe_e2e.js',
+            'Settings, Backup: the recovery code saved and typed back, a backup, what is in it, Auto Backup, restoring, the code nowhere afterwards, desktop + phone|manage_safe_e2e.js',
             'Settings > Sign-in: on and off, passkeys, devices, locking by itself, files, desktop + phone|manage_login_e2e.js',
             'Settings: Logs: what went wrong in plain words, its folder, a text for a bug report without a name of yours, desktop + phone|manage_logs_e2e.js',
             'Settings: Notifications on your phone: signing up, a test, what you hear about, the three-day trial and its result, desktop + phone|manage_pings_e2e.js',

@@ -13,40 +13,44 @@ async function make(q) { const c = await navigator.credentials.create({ publicKe
 async function show(q) { const c = await navigator.credentials.get({ publicKey: { ...q, challenge: from(q.challenge), allowCredentials: ids(q.allowCredentials) } }); return { id: text(c.rawId), client: text(c.response.clientDataJSON), device: text(c.response.authenticatorData), signature: text(c.response.signature) }; }
 const day = at => { const d = new Date(at), now = new Date(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === now.toDateString() ? `today at ${t}` : d.toDateString() === new Date(now - 864e5).toDateString() ? `yesterday at ${t}` : 'on ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }); };
 
+/* ---------- the window: who are you, a new password ---------- */
+// o: { title, about, first (a new password is typed too), proof (it asks who you are), typed (only the password will do), go: the button, run(proof, new password) }. True when it was done.
+const can = !!window.PublicKeyCredential; let win = null;
+// s: how the sign-in stands (GET login).
+function window_(s, o) {
+  win = win || sheet('signin', '', 'small-sheet'); const f = el('form', 'mg-body'), bad = el('p', 'note bad'), acts = el('div', 'sheet-row'); bad.setAttribute('role', 'alert'); f.autocomplete = 'on';
+  const field = (label, auto) => { const l = el('label', 'lg-field'), i = el('input'); i.type = 'password'; i.autocomplete = auto; i.required = true; i.maxLength = 1000; l.append(el('span', null, label), i); return { l, i }; };
+  const name = el('input', 'sr-only'); Object.assign(name, { type: 'text', autocomplete: 'username', value: 'Northstar', tabIndex: -1, readOnly: true }); name.setAttribute('aria-hidden', 'true');   // password managers keep a name with each password
+  const now = field(o.first ? 'Your password now' : 'Your password', 'current-password'), next = field(o.proof ? 'The new password' : 'A password, at least 8 characters', 'new-password');
+  if (o.about) f.append(note(o.about)); f.append(name); if (o.proof && s.password) f.append(now.l); if (o.first) f.append(next.l);
+  const go = button('btn main', o.go), key = button('btn', o.first ? 'Use a passkey instead of the old one' : 'Use a passkey', () => send(true)); go.type = 'submit'; key.hidden = !(o.proof && !o.typed && can && s.passkeys.some(p => p.here));
+  if (o.proof && key.hidden && !s.password) bad.textContent = 'Your passkey belongs to another address. Open Northstar there to change this.';
+  acts.append(key, go); go.hidden = !!(o.proof && !s.password && !o.first); f.append(bad, acts); win.title.textContent = o.title; win.body.replaceChildren(f);
+  let done = false;
+  async function send(withKey) {
+    if (o.first && next.i.value.normalize('NFC').length < 8) { words(bad, 'Your password needs at least 8 characters.'); return next.i.focus(); }
+    go.disabled = key.disabled = true; words(bad, '');
+    try {
+      let proof; if (o.proof) proof = withKey ? { passkey: await show(await post('login/ask', { for: 'again' })) } : { password: now.i.value.normalize('NFC') };
+      await o.run(proof, next.i.value.normalize('NFC')); done = true; win.close();
+    } catch (e) {
+      words(bad, e.name === 'NotAllowedError' ? 'No passkey was used. Try again.' : (e.data && e.data.error) || e.message);
+      go.disabled = key.disabled = false; if (!withKey && o.proof && e.status === 403) now.i.select();
+    }
+  }
+  f.onsubmit = e => { e.preventDefault(); send(false); };
+  return new Promise(ok => { win.d.addEventListener('close', () => { win.body.replaceChildren(); ok(done); }, { once: true }); win.open(); (o.proof && s.password ? now.i : o.first ? next.i : go.hidden ? key : go).focus(); });
+}
+// For another section: run(proof) once it is clear who is there, or run() at once while no sign-in is on. True when it was done.
+export async function who(o) { const s = await ask('login'); if (s.on) return window_(s, { ...o, proof: true }); await o.run(); return true; }
+
 export default { id: 'login', title: 'Sign-in', make(body, m, sec) {
-  let s = null, can = !!window.PublicKeyCredential; sec.show(!!m.info.own);
+  let s = null; sec.show(!!m.info.own);
   const hold = el('div'), rest = el('div', 'mg-body'); body.append(note('Without a sign-in, anyone at this computer while it is unlocked can open Northstar and read everything in it. With one, every device asks first, this computer too.'), hold);
 
-  /* ---------- the window: who are you, a new password ---------- */
-  // o: { title, about, first (a new password is typed too), proof (it asks who you are), typed (only the password will do), go: the button, run(proof, new password) }. True when it was done.
-  let win = null;
-  function window_(o) {
-    win = win || sheet('signin', '', 'small-sheet'); const f = el('form', 'mg-body'), bad = el('p', 'note bad'), acts = el('div', 'sheet-row'); bad.setAttribute('role', 'alert'); f.autocomplete = 'on';
-    const field = (label, auto) => { const l = el('label', 'lg-field'), i = el('input'); i.type = 'password'; i.autocomplete = auto; i.required = true; i.maxLength = 1000; l.append(el('span', null, label), i); return { l, i }; };
-    const name = el('input', 'sr-only'); Object.assign(name, { type: 'text', autocomplete: 'username', value: 'Northstar', tabIndex: -1, readOnly: true }); name.setAttribute('aria-hidden', 'true');   // password managers keep a name with each password
-    const now = field(o.first ? 'Your password now' : 'Your password', 'current-password'), next = field(o.proof ? 'The new password' : 'A password, at least 8 characters', 'new-password');
-    if (o.about) f.append(note(o.about)); f.append(name); if (o.proof && s.password) f.append(now.l); if (o.first) f.append(next.l);
-    const go = button('btn main', o.go), key = button('btn', o.first ? 'Use a passkey instead of the old one' : 'Use a passkey', () => send(true)); go.type = 'submit'; key.hidden = !(o.proof && !o.typed && can && s.passkeys.some(p => p.here));
-    if (o.proof && key.hidden && !s.password) bad.textContent = 'Your passkey belongs to another address. Open Northstar there to change this.';
-    acts.append(key, go); go.hidden = !!(o.proof && !s.password && !o.first); f.append(bad, acts); win.title.textContent = o.title; win.body.replaceChildren(f);
-    let done = false;
-    async function send(withKey) {
-      if (o.first && next.i.value.normalize('NFC').length < 8) { words(bad, 'Your password needs at least 8 characters.'); return next.i.focus(); }
-      go.disabled = key.disabled = true; words(bad, '');
-      try {
-        let proof; if (o.proof) proof = withKey ? { passkey: await show(await post('login/ask', { for: 'again' })) } : { password: now.i.value.normalize('NFC') };
-        await o.run(proof, next.i.value.normalize('NFC')); done = true; win.close();
-      } catch (e) {
-        words(bad, e.name === 'NotAllowedError' ? 'No passkey was used. Try again.' : (e.data && e.data.error) || e.message);
-        go.disabled = key.disabled = false; if (!withKey && o.proof && e.status === 403) now.i.select();
-      }
-    }
-    f.onsubmit = e => { e.preventDefault(); send(false); };
-    return new Promise(ok => { win.d.addEventListener('close', () => { win.body.replaceChildren(); ok(done); }, { once: true }); win.open(); (o.proof && s.password ? now.i : o.first ? next.i : go.hidden ? key : go).focus(); });
-  }
   // The other pages of this window learn at once that it is on or off (sign-in.js): the frame, and today's page inside it.
   const tell = () => { for (const w of [window, ...Array.from({ length: window.length }, (_, i) => window[i])]) try { w.NorthstarSignIn(s.on, s.after); } catch {} };
-  const proof = (title, about, go, run, typed) => window_({ title, about, go, run, typed, proof: s.on });
+  const proof = (title, about, go, run, typed) => window_(s, { title, about, go, run, typed, proof: s.on });
   const take = v => { s = v; draw(); tell(); };
 
   /* ---------- what you need ---------- */
@@ -64,7 +68,7 @@ export default { id: 'login', title: 'Sign-in', make(body, m, sec) {
     } catch (e) { wrong(e); }
   }
   const password = async about => {
-    const was = s.on, ok = await window_({ title: s.password ? 'Change your password' : 'Set a password', about: about || (was ? 'Every other device is signed out and needs the new one.' + (s.files.on ? ' A copy of Northstar\'s data folder that was made before now still opens with the old one.' : '') : 'Write it down somewhere safe. Your other devices ask for it the next time you open Northstar there.'), first: true, proof: was, go: was ? 'Save' : 'Turn it on', run: async (p, n) => take(await post('login/password', { password: n, proof: p })) });
+    const was = s.on, ok = await window_(s, { title: s.password ? 'Change your password' : 'Set a password', about: about || (was ? 'Every other device is signed out and needs the new one.' + (s.files.on ? ' A copy of Northstar\'s data folder that was made before now still opens with the old one.' : '') : 'Write it down somewhere safe. Your other devices ask for it the next time you open Northstar there.'), first: true, proof: was, go: was ? 'Save' : 'Turn it on', run: async (p, n) => take(await post('login/password', { password: n, proof: p })) });
     if (ok) say(was ? 'The new password counts from now on.' : 'The sign-in is on. This browser is signed in.'); return ok;
   };
   const nameless = () => s.address.open ? `A passkey needs an address with a name. Open ${s.address.open} at this computer and make it there.` : 'A passkey can\'t be made at this address.';
