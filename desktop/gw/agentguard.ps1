@@ -199,6 +199,30 @@ function Test-Access($req) {
     if ($NorthstarCfg['allowOtherWindowsUsers'] -eq $true) { return '' }
     return "another Windows user or program ($($c.name), $($c.sid))"
 }
+# The owner: you at this PC, or your own tailnet account on any device. Somebody you let in (allowedTailnetUsers, "*",
+# allowOtherWindowsUsers) uses Northstar but doesn't own it. A caller that can't be traced counts as you only without
+# tailscale serve's headers, which it puts on everything it hands on.
+function Test-Owner($req) {
+    $d = Get-DoorWord $req
+    if ($d) { $who = $d.who; $login = $d.login }
+    else {
+        $c = Get-CallerInfo $req; $login = [string]$req.Headers['Tailscale-User-Login']
+        $who = if (-not $c -or -not $c.sid) { if ($login -or $req.Headers['X-Forwarded-For']) { 'tailnet' } else { 'owner' } }
+               elseif ($c.sid -eq $OwnSid -or ($c.sid -eq $SystemSid -and $c.name -eq 'sshd')) { 'owner' }
+               elseif ($c.sid -eq $SystemSid -and $c.name -eq 'tailscaled') { 'tailnet' } else { 'other' }
+    }
+    if ($who -eq 'owner') { return $true }
+    $owner = Get-TailnetOwner
+    return [bool]($who -eq 'tailnet' -and $owner -and ([string]$login).Trim().ToLowerInvariant() -eq $owner)
+}
+# Changes that are the owner's alone: models, their downloads, and adding or removing a whole feature. Deleting an engine's
+# own model files is for the owner at this PC (Test-OwnerHere, gw\setup.ps1). '' = go on, otherwise what to answer.
+function Get-OwnersOnly($req, [string]$m, [string]$path) {
+    if ($m -in 'GET', 'HEAD', 'OPTIONS' -or $path -notmatch '^/gw/(models|picker|install|setup/remove)(/|$)') { return '' }
+    if (-not (Test-Owner $req)) { return 'Only the owner of this PC can change models, downloads and features.' }
+    if ($path -eq '/gw/models/engine-delete' -and -not (Test-OwnerHere $req)) { return 'Engine models can only be deleted at the PC that runs Northstar.' }
+    return ''
+}
 # GET /gw/whoami: who this device is to Northstar, so the page (and you) can see what to put in allowedTailnetUsers.
 # At start: who this PC's own tailnet account is, before the first request arrives.
 try { Update-TailnetOwner -Wait } catch { Log "access: could not read this PC's tailnet account: $_" }
