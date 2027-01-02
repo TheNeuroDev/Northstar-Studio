@@ -6,7 +6,7 @@
 use super::{Ask, Said, no, projects::{self, Found, How, Offer, Project, Tested}, renew, signed, swap::{self, Place, Swap, point}, unzip::Zip};
 use crate::{Door, data::{chats::write_whole, now}, engines::{Engines, Need, Stage, keeper::{By, FreeSay, Msg, UPDATE, UseSay}, run, spec}, fetch::net::Net, log, platform};
 use serde_json::{Map, Value, json};
-use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}, time::{Duration, Instant}};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
@@ -24,29 +24,36 @@ impl Item {
 #[derive(Default)]
 struct Run { on: Vec<Item>, checking: bool, works: bool }
 #[derive(Default)]
-pub struct Updates { /// manage\updates.json: { auto, checked, tried, trouble, found, list, history }.
-    kept: Mutex<Option<Map<String, Value>>>, run: Mutex<Run>, /// What each part said its version is, and the file it said that of.
+pub struct Updates { run: Mutex<Run>, /// What each part said its version is, and the file it said that of.
     said: Mutex<HashMap<&'static str, (String, String)>>, told: Mutex<Option<Instant>> }
 
 /* ---------------- what is kept ---------------- */
+/// manage\updates.json: { auto, checked, tried, trouble, found, list, history }. One for each Northstar, and not in `Updates`: the network
+/// mode turns the daily look off and on too, and knows only the folder.
+static KEPT: LazyLock<Mutex<HashMap<PathBuf, Map<String, Value>>>> = LazyLock::new(Mutex::default);
+fn kept<T>(root: &Path, f: impl FnOnce(&mut Map<String, Value>) -> T) -> T {
+    let mut k = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(k.entry(root.to_path_buf()).or_insert_with(|| read(&file(root, "updates.json"))))
+}
+/// "Automatic checks": once a day, by itself.
+pub fn auto(root: &Path) -> bool { kept(root, |m| m.get("auto") == Some(&Value::Bool(true))) }
+pub fn set_auto(root: &Path, on: bool) -> Result<(), String> {
+    kept(root, |m| { let was = m.insert("auto".into(), on.into()); write_whole(&file(root, "updates.json"), Value::Object(m.clone()).to_string().as_bytes()).map_err(|e| { match was { Some(w) => m.insert("auto".into(), w), None => m.remove("auto") }; e.to_string() }) })
+}
 fn file(root: &Path, name: &str) -> PathBuf { swap::dir(root).join(name) }
 fn read(p: &Path) -> Map<String, Value> { std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
 fn save(p: &Path, m: &Map<String, Value>) { if let Err(e) = write_whole(p, Value::Object(m.clone()).to_string().as_bytes()) { log::line(&format!("the updates: {e}")); } }
 /// This version was tried here and didn't work (not: it was cut off). Update All and the dot leave it out, and it can still be tried by hand.
 fn was_bad(m: &Map<String, Value>, key: &str, version: &str) -> bool { m.get("history").and_then(Value::as_array).into_iter().flatten().any(|h| { let t = |k: &str| h.get(k).and_then(Value::as_str).unwrap_or_default(); t("key") == key && t("to") == version && t("how") == "back" && !t("details").is_empty() }) }
 impl Updates {
-    fn kept<T>(&self, root: &Path, f: impl FnOnce(&mut Map<String, Value>) -> T) -> T {
-        let mut k = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        f(k.get_or_insert_with(|| read(&file(root, "updates.json"))))
-    }
-    fn keep<T>(&self, root: &Path, f: impl FnOnce(&mut Map<String, Value>) -> T) -> T { self.kept(root, |m| { let r = f(m); save(&file(root, "updates.json"), m); r }) }
+    fn keep<T>(&self, root: &Path, f: impl FnOnce(&mut Map<String, Value>) -> T) -> T { kept(root, |m| { let r = f(m); save(&file(root, "updates.json"), m); r }) }
     fn run<T>(&self, f: impl FnOnce(&mut Run) -> T) -> T { f(&mut self.run.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) }
-    fn found(&self, root: &Path, key: &str) -> Found { self.kept(root, |m| m.get("found").and_then(|f| f.get(key)).map(Found::read).unwrap_or_default()) }
+    fn found(&self, root: &Path, key: &str) -> Found { kept(root, |m| m.get("found").and_then(|f| f.get(key)).map(Found::read).unwrap_or_default()) }
     /// For the quiet dot: tested versions that are there to be had. An untested one of a project that brings out several a day would never let it go out.
     /// Northstar's own counts while it is newer than this one, also when only the install line can put it in.
     pub fn news(&self, root: &Path) -> usize {
         let here = format!("v{}", crate::VERSION);
-        self.kept(root, |m| m.get("found").and_then(Value::as_object).into_iter().flatten().filter(|(k, f)| {
+        kept(root, |m| m.get("found").and_then(Value::as_object).into_iter().flatten().filter(|(k, f)| {
             let (f, own) = (Found::read(f), *k == "northstar");
             if own && signed::keys().is_empty() { return projects::newer(&f.newest, &here); }
             f.offers.iter().any(|o| o.tested && !was_bad(m, k, &o.version) && (!own || projects::newer(&o.version, &here)))
@@ -105,7 +112,7 @@ async fn list(door: &Arc<Door>, e: &Engines) -> Value {
     let root = &door.settings.root;
     let l = here(door, e).await;
     let u = &door.manage.updates;
-    let (marks, kept) = (marks(root), u.kept(root, |m| m.clone()));
+    let (marks, kept) = (marks(root), kept(root, |m| m.clone()));
     let tested = Tested { ours: Tested::shipped(root), newest: kept.get("list").cloned().unwrap_or_default() };
     let items: Vec<Value> = l.into_iter().map(|(p, now)| {
         let mut f = u.found(root, p.key);
@@ -134,7 +141,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
     let one = || projects::of(a.text("key")).ok_or_else(|| no(400, "Which one?"));
     match a.text("do") {
         "check" => { if start_check(door) { let (d, e, n) = (door.clone(), e.clone(), f.net.clone()); tokio::spawn(async move { check(&d, &e, &n).await; }); } }
-        "auto" => { let on = a.yes("on"); u.keep(root, |m| m.insert("auto".into(), on.into())); }
+        "auto" => { let on = a.yes("on"); set_auto(root, on).map_err(|_| no(500, "The setting could not be saved."))?; }
         "update" => {
             let p = one()?;
             if p.how == How::Own && signed::keys().is_empty() { return Err(no(409, signed::by_line(""))); }
@@ -142,7 +149,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
             let o = match a.text("version") { "" => l.first(), v => l.iter().find(|o| o.version == v) }.cloned().ok_or_else(|| no(409, "That version is no longer available. Check for updates first."))?;
             add(door, p, Do::Update(Box::new(o)))?;
         }
-        "all" => { let mut n = 0; for p in &projects::ALL { if let Some(o) = u.found(root, p.key).offers.into_iter().find(|o| o.tested && !u.kept(root, |m| was_bad(m, p.key, &o.version))) && add(door, p, Do::Update(Box::new(o))).is_ok() { n += 1; } } if n == 0 { return Err(no(409, "No updates are available.")); } }
+        "all" => { let mut n = 0; for p in &projects::ALL { if let Some(o) = u.found(root, p.key).offers.into_iter().find(|o| o.tested && !kept(root, |m| was_bad(m, p.key, &o.version))) && add(door, p, Do::Update(Box::new(o))).is_ok() { n += 1; } } if n == 0 { return Err(no(409, "No updates are available.")); } }
         "back" => { let p = one()?; if !before(root, &e.card, p) { return Err(no(409, "The previous version is no longer available.")); } add(door, p, Do::Back)?; }
         "stop" => {
             let k = one()?.key;
@@ -500,7 +507,7 @@ pub fn begin(door: &Arc<Door>, mended: Option<(Swap, bool)>) {
             let (Some(e), Some(f)) = (&door.engines, &door.fetch) else { return };
             if super::on(&door) {
                 tell(&door, false);
-                let due = door.manage.updates.kept(&door.settings.root, |m| m.get("auto") == Some(&Value::Bool(true)) && now() - m.get("tried").and_then(Value::as_i64).unwrap_or(0) > DAY);
+                let due = kept(&door.settings.root, |m| m.get("auto") == Some(&Value::Bool(true)) && now() - m.get("tried").and_then(Value::as_i64).unwrap_or(0) > DAY);
                 if due && start_check(&door) { check(&door, e, &f.net).await; }
             }
             tokio::time::sleep(Duration::from_secs(600)).await;
