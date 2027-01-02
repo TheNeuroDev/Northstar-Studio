@@ -90,6 +90,8 @@ foreach ($sub in 'media', 'work', 'exports') {
 }
 Get-ChildItem -LiteralPath "$ClipDir\home" -Filter 'status-*.json' -File -ErrorAction SilentlyContinue |
     Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue
+# home\autoclip.db*: the clips' titles from before January 2027 (now each job's database goes with its work files). Nothing reads it.
+# It is the owner's to delete.
 
 function Clip-Installed { return [bool]((Test-Path $ClipPy) -and (Test-Path $ClipRun) -and (Test-Path "$ClipDir\home\config.json")) }
 # A Whisper model in Clip's Hugging Face cache (faster-whisper's models are all named *whisper*), with its files.
