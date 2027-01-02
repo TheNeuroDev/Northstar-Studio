@@ -60,6 +60,13 @@ try {
     for ($i = 0; $i -lt 50; $i++) { Start-Sleep -Milliseconds 200; try { [IO.File]::Open($f, 'Open', 'ReadWrite', 'None').Dispose(); if ((Get-Item $f).Length) { break } } catch {} }; $t = Said
     Check 'the chat engine''s log: nothing of an answer, a prompt or a request, and free once the engine has ended' ($i -lt 50 -and $t -notmatch 'PLANTED')
     foreach ($w in 'loading model', 'cache_reuse is not supported', 'failed to allocate CUDA0', 'failed to load model', "couldn't bind HTTP", 'GGML_ASSERT\(n > 0\) failed', 'invalid argument: --nonsense', 'print_timing') { Check "... and it still says: $w" ($t -match $w) }
+    # An engine that dies while it loads: its last error is in the gateway's log too, where Manage looks for what went wrong.
+    . ([scriptblock]::Create((Take 'gw\engines.ps1' 'Tick-Switch', 'Llm-Why'))); . ([scriptblock]::Create((Take 'gw\health.ps1' 'Tail-Lines')))
+    function Engine-Ready { $false }; function Model-Names { @{ engine = 'llama' } }; $EngineTimeout = @{ llm = 300 }
+    Start-Detached (Quiet-Llm "cmd.exe /c `"(echo 0.00.000.001 I srv  llama_server: initializing ...& echo 0.00.000.002 E srv    load_model: failed to load model, 'a.gguf'& echo 0.00.000.003 I srv    operator: cleaning up) 1>&2`"") $f
+    for ($i = 0; $i -lt 50 -and -not ((Test-Path $f) -and (Get-Item $f).Length); $i++) { Start-Sleep -Milliseconds 200 }
+    $script:Switch = @{ engine = 'llm'; profile = ''; stage = 'wait'; started = (Get-Date).AddSeconds(-301); error = $null }; Tick-Switch; $t = [IO.File]::ReadAllText("$LogDir\gateway.log"); [void](Said)
+    Check 'a chat engine that dies while it loads: why is in the gateway''s log' ($script:Switch.stage -eq 'error' -and $t -match "switch failed: the llm engine did not start in time .*: srv +load_model: failed to load model, 'a\.gguf'"); "       $($t.Trim())"
     # What the engines are started with, and every place that hands an engine's words on.
     $mode = [IO.File]::ReadAllText((Join-Path $desk 'mode.ps1')); Check 'Music is started without its prompts and lyrics in the log' ($mode -match 'LOGURU_LEVEL=WARNING&& set LOGURU_DIAGNOSE=NO&& `"\$AceDir\\\.venv\\Scripts\\python\.exe`" -u -c `"from acestep')
     Check 'the chat engine is started that way' ($mode -match 'Start-Detached \(Quiet-Llm ')
