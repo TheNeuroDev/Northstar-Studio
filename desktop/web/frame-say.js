@@ -15,7 +15,8 @@ export function say(text, { kind = 'ok', action = null, details = '', seconds = 
   m.append(el('i', 'dot'), line, x); if (row.children.length) m.append(row);
   place(); const same = [...box.children].find(s => s.dataset.text === text && !s.inert);   // the same thing twice is one message
   if (same) same.replaceWith(m); else { box.append(m); come(m, FROM); }
-  for (let l; (l = [...box.children].filter(s => !s.inert)).length > 3;) away(l.find(s => !s.classList.contains('error')) || l[0]);
+  // Three at most: the oldest leaves. However fast they come, only one is ever on its way out with them.
+  const all = [...box.children].filter(s => !s.inert); if (all.length > 3) { for (const s of [...box.children]) if (s.inert) s.remove(); away(all[0]); }
   // It waits while you are on it, or while nobody looks.
   if (!bad || !details) (async () => {
     let left = (seconds || (bad ? 9 : SECONDS)) * 1000, at = performance.now();
@@ -39,12 +40,12 @@ heard.addEventListener('over', () => { const d = box.parentNode; if (d.tagName =
 function copyOf(from) {
   const b = button('btn', 'Copy', async () => {
     let ok = true; try { await navigator.clipboard.writeText(from.value ?? from.textContent); } catch { ok = false; if (from.select) { from.focus(); from.select(); } else getSelection().selectAllChildren(from); }
-    word(b.lastChild, ok ? 'Copied' : 'Marked: copy it now'); setTimeout(() => word(b.lastChild, 'Copy'), 2500);
+    word(b.lastChild, ok ? 'Copied' : 'Selected. Press Ctrl+C'); setTimeout(() => word(b.lastChild, 'Copy'), 2500);
   });
   return b;
 }
 const row = (...l) => { const r = el('div', 'sheet-row'); r.append(...l); return r; };
-const why = sheet('why', 'What happened', 'small-sheet'), says = el('p'), raw = el('pre', 'raw');
+const why = sheet('why', 'Error details', 'small-sheet'), says = el('p'), raw = el('pre', 'raw');
 why.body.append(says, raw, row(copyOf(raw), button('btn', 'Report this problem', () => report(says.textContent, raw.textContent))));
 function more(text, details) { says.textContent = text; says.hidden = text === String(details); raw.textContent = String(details).slice(0, 4000); why.open(); }
 
@@ -64,11 +65,11 @@ export function clean(t) {
 const rep = sheet('report', 'Report this problem', 'small-sheet'), words = el('textarea', 'raw'); words.rows = 12; words.setAttribute('aria-label', 'Your report');
 {
   const a = el('a', 'btn main', 'Open GitHub'); a.href = 'https://github.com/TheNeuroDev/Northstar-Studio/issues/new'; a.target = '_blank'; a.rel = 'noopener noreferrer';
-  rep.body.append(el('p', null, 'Everyone can read a report. Folders, addresses and what you wrote are taken out as far as Northstar can tell, so read it through first and change what you like.'), words,
-    row(copyOf(words), a), el('p', 'note', 'Copy it, open GitHub, and paste it there. Northstar itself sends nothing.'));
+  rep.body.append(el('p', null, 'Reports on GitHub are public. Folders, addresses and your own text are removed as far as Northstar can detect them. Review the text before you post it.'), words,
+    row(copyOf(words), a), el('p', 'note', 'Copy the text and paste it into a new issue on GitHub. Northstar sends nothing itself.'));
 }
 async function report(text, details) {
-  const fill = version => { words.value = `${clean(text)}\n\nWhat I did just before:\n\n\nDetails:\n${clean(details)}\n\nNorthstar ${version}, ${/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone or iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'computer'}`; };
+  const fill = version => { words.value = `${clean(text)}\n\nSteps before the error:\n\n\nDetails:\n${clean(details)}\n\nNorthstar ${version}, ${/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone or iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'computer'}`; };
   fill('(version unknown)'); const was = words.value; rep.open(); words.setSelectionRange(0, 0);
   try { const v = await (await fetch('/api/v1/version', { signal: AbortSignal.timeout(3000) })).json(); if (words.value === was) fill(`${v.version} (${v.commit})`); } catch {}
 }
@@ -100,8 +101,8 @@ export function offline(is) {
   if (is === !!gone) return;
   if (!is) { uncover(gone); gone = null; return; }
   const here = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  const b = button('btn main', 'Try again', () => { word(b.lastChild, 'Looking...'); dispatchEvent(new Event('online')); setTimeout(() => word(b.lastChild, 'Try again'), 4000); });
+  const b = button('btn main', 'Try again', () => { word(b.lastChild, 'Connecting...'); dispatchEvent(new Event('online')); setTimeout(() => word(b.lastChild, 'Try again'), 4000); });
   gone = cover(here ? 'Northstar isn\'t running' : 'Can\'t reach your computer',
-    here ? 'Start it again with its shortcut on this computer. This page goes on by itself once it is there.' : 'Is it on, and is this device connected to it (Tailscale)? This page goes on by itself once it answers.', b);
+    here ? 'Start it from its shortcut on this computer. This page reconnects automatically.' : 'The computer must be on, and Tailscale connected on both devices. This page reconnects automatically.', b);
   covers(gone, c => $('#page').append(c));
 }

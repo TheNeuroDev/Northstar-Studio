@@ -5,7 +5,7 @@ use super::{Room, ask::fenced, write::Job};
 use crate::{Door, data::json, engines::answers};
 use axum::http::Method;
 use serde_json::{Map, Value, json};
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, atomic::Ordering::Relaxed}, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 const SEARCHES: usize = 3;
@@ -55,13 +55,15 @@ pub async fn run(j: &mut Job, room: &Arc<Room>, name: &str, args: &str, stop: &C
 }
 /// The gateway does the searching. It may have to start it first.
 async fn gateway(j: &Job, room: &Arc<Room>, path: &str, ask: &Value, stop: &CancellationToken) -> Result<Value, String> {
-    let Some(door) = j.chats.door() else { return Err("Northstar is ending.".into()) };
+    let Some(door) = j.chats.door() else { return Err("Northstar is shutting down.".into()) };
     let end = tokio::time::Instant::now() + START;
     loop {
+        let net = j.chats.data.offline.load(Relaxed);
+        if net != 0 && net != j.net { return Err("Web search was turned off.".into()); }
         let r = tokio::select! { r = door.gateway(path, Some(ask), Duration::from_secs(130)) => r, () = stop.cancelled() => return Err("Stopped.".into()) };
-        let Some((code, v)) = r else { return Err("The private search didn't answer.".into()) };
+        let Some((code, v)) = r else { return Err("The private search did not respond.".into()) };
         if code == 200 { return Ok(v); }
-        if code != 503 || !json::yes(v.get("starting")) || tokio::time::Instant::now() > end { let e = json::text(v.get("error")); return Err(if e.is_empty() { format!("The private search answered {code}.") } else { e.to_string() }); }
+        if code != 503 || !json::yes(v.get("starting")) || tokio::time::Instant::now() > end { let e = json::text(v.get("error")); return Err(if e.is_empty() { format!("The private search returned error {code}.") } else { e.to_string() }); }
         room.step("Starting the private search");
         tokio::select! { () = tokio::time::sleep(Duration::from_secs(if cfg!(debug_assertions) { 1 } else { 2 })) => {}, () = stop.cancelled() => return Err("Stopped.".into()) }
     }
@@ -74,20 +76,20 @@ async fn search(j: &mut Job, room: &Arc<Room>, q: &str, stop: &CancellationToken
     // The model has seen more than this one message: your notes, what was said before, or something that somebody else wrote, which could tell
     // it to carry your chat out in search words. So here they are not its own: another ask, which has seen nothing but your question, makes them.
     if j.foreign.is_some() || !j.only_this {
-        room.step("Choosing the search words");
+        room.step("Selecting search terms");
         let words = tokio::select! { w = words(j) => w, () = stop.cancelled() => None };
-        let Some(w) = words else { j.steps.push(step("", 0, "No search words could be made from your question, so nothing went out.")); return "The search did not take place. Answer with what you have, and say so if it matters.".into(); };
+        let Some(w) = words else { j.steps.push(step("", 0, "No search terms could be derived from your question. Nothing was sent.")); return "The search did not take place. Answer with what you have, and say so if it matters.".into(); };
         q = w;
     }
     if j.web_show {
         let (say, yes) = tokio::sync::oneshot::channel();
         if let Ok(mut y) = room.yes.lock() { *y = Some((j.n, say)); }
-        room.now(|n| { n.asks = Some(q.clone()); n.step = "Waiting for your yes to this search".into(); });
+        room.now(|n| { n.asks = Some(q.clone()); n.step = "Waiting for your approval".into(); });
         room.changed(); // a page that opens the chat now sees it too
         let said = tokio::select! { r = tokio::time::timeout(YES, yes) => r.ok().and_then(Result::ok).flatten(), () = stop.cancelled() => None };
         room.now(|n| n.asks = None);
         room.changed();
-        match said.map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect::<String>()).filter(|s| !s.is_empty()) { Some(s) => q = s, None => { j.steps.push(step(&q, 0, "You didn't let this search go out.")); return "The user did not want this search. Answer with what you know, and say that you did not search.".into(); } }
+        match said.map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect::<String>()).filter(|s| !s.is_empty()) { Some(s) => q = s, None => { j.steps.push(step(&q, 0, "You declined this search.")); return "The user did not want this search. Answer with what you know, and say that you did not search.".into(); } }
     }
     room.step(&format!("Searching for \"{q}\""));
     j.foreign = Some("web");
@@ -96,7 +98,7 @@ async fn search(j: &mut Job, room: &Arc<Room>, q: &str, stop: &CancellationToken
         Err(e) => { j.steps.push(step(&q, 0, &e)); return format!("The search did not work: {e} Answer with what you know, and say plainly that the search failed."); }
     };
     let found: Vec<Map<String, Value>> = v.get("results").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object).filter(|r| json::text(r.get("url")).starts_with("http")).take(6).cloned().collect();
-    j.steps.push(step(&q, found.len(), if found.is_empty() { "Nothing was found." } else { "" }));
+    j.steps.push(step(&q, found.len(), if found.is_empty() { "No results." } else { "" }));
     if found.is_empty() { return "The search found nothing. Say so plainly, and answer with what you know.".into(); }
     // The best ones are read at once: what stands below a link rarely holds the answer.
     let most = j.web.as_ref().filter(|w| w.reads).map_or(0, |w| w.pages).min(ALL_PAGES.saturating_sub(j.reads.1));
@@ -142,7 +144,7 @@ async fn all<F: Future<Output = Result<Value, String>>>(l: Vec<F>) -> Vec<Result
 fn title(t: &str) -> String { t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(TITLE).collect() }
 fn read_step(url: &str, t: &str, why: &str) -> Value { json!({ "do": "read", "url": url, "title": title(t), "ok": why.is_empty(), "why": why }) }
 /// A page's title, and why there is nothing of it to read.
-fn said(r: &Result<Value, String>) -> (&str, &str) { match r { Ok(v) => (json::text(v.get("title")), if json::text(v.get("text")).trim().is_empty() { "There was no text on this page." } else { "" }), Err(e) => ("", e.as_str()) } }
+fn said(r: &Result<Value, String>) -> (&str, &str) { match r { Ok(v) => (json::text(v.get("title")), if json::text(v.get("text")).trim().is_empty() { "The page contains no text." } else { "" }), Err(e) => ("", e.as_str()) } }
 /// Its number in this answer. Once the page was read, it is named after where it really stands: an address can lead to another one.
 fn source(j: &mut Job, url: &str, page: Option<&Value>, name: &str) -> usize {
     let at = page.map(|p| json::text(p.get("final_url"))).filter(|u| u.starts_with("http")).unwrap_or(url);

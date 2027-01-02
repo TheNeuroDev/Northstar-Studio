@@ -5,6 +5,7 @@ import { live, begin, LONG } from 'live';
 import { say, offline, cover, covers, uncover } from 'say';
 import * as activity from 'activity';
 import * as look from 'look';
+import * as sky from 'sky';
 
 const Way = typeof Entrance === 'undefined' ? null : Entrance;   // space.js: how all of this comes in. Without it the page is simply there
 Way?.here(); $('#splash').classList.remove('failed');   // slow, but there
@@ -14,7 +15,9 @@ let old = null, api = null;                                     // the page insi
 let shows = { view: '', part: '', title: '', menu: false, tabs: [], tab: '', acts: [], over: 0, full: false };
 
 /* ---------------- sections ---------------- */
-const NAMES = { chat: 'Chat', studio: 'Studio', code: 'Code', gallery: 'Gallery', manage: 'Manage' };
+const NAMES = { chat: 'Chat', studio: 'Studio', code: 'Code', gallery: 'Gallery', manage: 'Settings' };
+// What stands in the address: the section was called Manage before, and an address that somebody kept still opens it.
+const said = at => at === 'manage' ? 'settings' : at, asks = () => { const h = location.hash.slice(1); return h === 'settings' ? 'manage' : h; };
 const nav = [...$('#sections').querySelectorAll('button')];
 export function go(where, { back = false } = {}) {
   if (look.own.full && FULL.includes(where)) { location.href = '/?full=1#' + (where === 'gallery' ? 'archive' : where); return; }
@@ -22,30 +25,30 @@ export function go(where, { back = false } = {}) {
   if (!api) return void missing();
   const again = steps && steps.at === where;
   api.show(where);
-  if (!back && !again && where !== 'manage') note(where);   // Manage is a window over the section you are in
+  if (!back && !again && where !== 'manage') note(where);   // Settings is a window over the section you are in
 }
 for (const b of nav) b.onclick = () => go(b.dataset.go);
 arrows($('#sections'), () => nav);
 
-// The page inside didn't come (an update that went wrong). Then the ways out are here, not behind Manage.
+// The page inside didn't come (an update that went wrong). Then the ways out are here, not behind Settings.
 let gap = null;
 function missing(is = true) {
   if (!is) { if (gap) uncover(gap); gap = null; return; }
   if (gap || !up) return;
-  gap = cover('Northstar didn\'t open completely', 'Try it once more. If it stays like this, today\'s look still works.', button('btn main', 'Try again', () => location.reload()), button('btn', 'Back to the old look on this device', look.leave));
+  gap = cover('Northstar didn\'t open completely', 'Reload the page. If this happens again, the previous look is still available.', button('btn main', 'Reload', () => location.reload()), button('btn', 'Return to the previous look on this device', look.leave));
   covers(gap, c => page.prepend(c));   // under the words about a computer that doesn't answer
 }
 
 /* ---------------- what the page inside tells ---------------- */
 // Named here before the page inside opens: it looks for this at its start.
 window.NorthstarFrame = {
-  hello(a) { api = a; missing(false); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
+  hello(a) { api = a; missing(false); hears($('#old').contentWindow); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
   ready() { ready(); },
   tell(o) { shows = { ...shows, ...o }; draw(); settle(); },
   // One stream for both pages: what the page inside wants to hear of it (models.js, fit.js), at once and whenever it changes.
   hear(subject, f) { const now = () => { const v = live[subject]; if (v != null) f(v); }; now(); return live.on(kind => { if (kind === subject) now(); }); },
   // The space and the way in are the frame's (space.js). Its parts come in together with those of the page inside.
-  entrance: Way && { ...Way, resting: false, look() {}, come(short) { api?.tell(); Way.come(short); }, color(c) { if (c) { root.dataset.accent = ''; root.style.setProperty('--accent', c); } else { delete root.dataset.accent; root.style.removeProperty('--accent'); } Way.color(c); } },
+  entrance: Way && { ...Way, resting: false, look() {}, come(short) { api?.tell(); Way.come(short); }, color: look.tint },
   ui: uiNow,
   say, status: () => live.up === true && live.status, fly: activity.fly, hint: look.hint, settings: () => look.open(),
 };
@@ -62,12 +65,17 @@ function draw() {
   frame.classList.toggle('whole', !!shows.full);
   if (at && usable) look.hint(at);
 }
-// The sections lie beside each other in the space: what you open comes from its side, and the sky moves along. Manage is a window over a section and comes by itself.
-let was = '';
+// The sections lie in the space as they do on the screen: under each other beside a column, beside each other over a phone's row. What you open comes
+// from its side, and the sky moves along. Settings is a window over a section and comes by itself. Only what you do moves you: where a start puts you
+// (a section from last time, Settings that was open) is simply where you are.
+let was = '', yours = false;
+const press = () => { yours = yours || came; }; function hears(w) { sky.hears(w); for (const k of ['pointerdown', 'keydown']) w.addEventListener(k, press, true); } hears(window);
+let came = false; heard.addEventListener('open', () => { came = true; });
 function move(at) {
-  if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was; was = at; Way?.look(n(at));
-  if (flat || !up || motion() === 'off' || !old?.animate) return;
-  old.animate([{ opacity: 0, transform: motion() === 'full' ? `translateX(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
+  if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was, to = (n(at) - 2) / 2, how = { now: !yours, up: !phone.matches }; was = at;
+  Way?.look(to, how); sky.place(to, how);
+  if (flat || !yours || motion() === 'off' || !old?.animate) return;
+  old.animate([{ opacity: 0, transform: motion() === 'full' ? `translate${how.up ? 'Y' : 'X'}(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
 }
 // Tabs of the page inside (Studio's modes, a Code project's views), here so that they take no row of their own.
 let tabsAre = '';
@@ -105,14 +113,14 @@ $('#menuBtn').onclick = () => api?.menu();
 // st.n: how many were open at this step. It is set right a moment later, when a window has opened or closed for good.
 // st.i: its number, counted from the first,, so that Back is told from Forward.
 let steps = history.state && history.state.n != null ? { i: 0, ...history.state } : null, soon = 0, moving = 0, gaveUp = -1e9, long = 0;
-const open = () => over.length + (shows.over || 0), here = () => shows.part === 'gallery' ? 'gallery' : shows.view;   // Manage is a window over a section
-function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + st.at); long = history.length; }
+const open = () => over.length + (shows.over || 0), here = () => shows.part === 'gallery' ? 'gallery' : shows.view;   // Settings is a window over a section
+function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + said(st.at)); long = history.length; }
 function note(where) { if (!moving) put({ at: where, n: 0 }); }   // while a step is taken back, settle() does it afterwards: two at once can land anywhere
 heard.addEventListener('over', () => settle());
 function settle() { clearTimeout(soon); soon = setTimeout(() => {
   if (moving) return;
   const at = here(); if (!at) return;
-  if (!steps) { steps = { at, n: 0, i: 0 }; history.replaceState(steps, '', '#' + at); }
+  if (!steps) { steps = { at, n: 0, i: 0 }; history.replaceState(steps, '', '#' + said(at)); }
   if (steps.at !== at && !(at === 'gallery' && steps.at === 'studio')) return put({ at, n: open() });   // the page inside went there itself
   const n = open();
   if (n > steps.n) put({ ...steps, n });
@@ -126,8 +134,8 @@ function settle() { clearTimeout(soon); soon = setTimeout(() => {
   }
 }, 60); }
 addEventListener('popstate', e => {
-  const was = steps, own = moving; clearTimeout(moving); moving = 0;
-  steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[location.hash.slice(1)] ? location.hash.slice(1) : shows.view, n: 0 }) };
+  press(); const was = steps, own = moving; clearTimeout(moving); moving = 0;
+  steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[asks()] ? asks() : shows.view, n: 0 }) };
   if (own) return settle();   // the step taken back above. What was opened or chosen meanwhile stays, and gets a step of its own.
   if (open() > steps.n) { for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else api?.back(); } }
   else if (NAMES[steps.at] && steps.at !== here()) go(steps.at, { back: true });
@@ -178,9 +186,9 @@ activity.start({ go, act: k => api?.act(k), inside: () => api });
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
 begin();
 {
-  const asked = location.hash.slice(1), below = asked === 'gallery' ? 'studio' : asked;   // to the page inside the gallery is a part of Studio
-  // Manage is a window over a section, so a reload (an update, too) has to be told that it was open.
-  if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
+  const asked = asks(), below = asked === 'gallery' ? 'studio' : asked === 'manage' ? '' : asked;   // to the page inside the gallery is a part of Studio
+  // Settings is a window over a section, so a reload (an update, too) has to be told that it was open.
+  if (asked === 'manage' || performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
   if (asked === 'gallery') heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
   if (look.own.full && FULL.includes(asked)) location.replace('/?full=1#' + asked);
   old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';

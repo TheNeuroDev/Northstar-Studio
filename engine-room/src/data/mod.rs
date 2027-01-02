@@ -123,6 +123,8 @@ pub struct Data {
     turns: Mutex<chats::Turns>,
     /// The new Chat is on: a save from today's page never takes a message out, it only makes another branch.
     pub branching: std::sync::atomic::AtomicBool,
+    /// 0 in Connected, otherwise which time in Offline first this is. network.rs says which; what Chat's web search is follows it (`web_in`).
+    pub offline: std::sync::atomic::AtomicI64,
     /// Held while this program runs, so that a second one never writes into the same database.
     _mine: Option<File>,
     /// A private chat's store: nothing of it is ever on the disk. Its files, by their names.
@@ -254,7 +256,7 @@ impl Data {
         if let 1.. = version(&c)? && version(&c)? < STEPS.len() { copy_of(&c, &places)?; } // before anything in it is changed
         grow(&mut c)?;
         for n in &notices { log::line(n); }
-        Ok(Data { places, key, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), branching: std::sync::atomic::AtomicBool::new(false), _mine: Some(mine), inside: None })
+        Ok(Data { places, key, db: Mutex::new(c), notices: Mutex::new(notices), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), branching: std::sync::atomic::AtomicBool::new(false), offline: std::sync::atomic::AtomicI64::new(0), _mine: Some(mine), inside: None })
     }
     /// A store that is only in this program's memory, for one private chat. Gone with it.
     pub fn private() -> Res<Data> {
@@ -262,7 +264,7 @@ impl Data {
         c.execute_batch("PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;
         grow(&mut c)?;
         let no = PathBuf::new;
-        Ok(Data { places: Places { data: no(), config: no(), chats: no(), studio: no(), pictures: no(), feed: no(), voices: no() }, key: key::Key::fresh()?, db: Mutex::new(c), notices: Mutex::default(), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), branching: std::sync::atomic::AtomicBool::new(true), _mine: None, inside: Some(Mutex::default()) })
+        Ok(Data { places: Places { data: no(), config: no(), chats: no(), studio: no(), pictures: no(), feed: no(), voices: no() }, key: key::Key::fresh()?, db: Mutex::new(c), notices: Mutex::default(), fed: Mutex::default(), marks: Mutex::default(), writing: Mutex::default(), held: Mutex::default(), turns: Mutex::default(), branching: std::sync::atomic::AtomicBool::new(true), offline: std::sync::atomic::AtomicI64::new(0), _mine: None, inside: Some(Mutex::default()) })
     }
     pub fn is_private(&self) -> bool { self.inside.is_some() }
     /// Before the first answer: what changed in the old files, what was left half done, what is over 30 days old, and the day's copy.

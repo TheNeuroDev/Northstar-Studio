@@ -80,6 +80,7 @@ if ($Layer -eq 'fast') {
     Step 'a computer that used Magnitude goes on with llama.cpp (from_magnitude_test.ps1)' { & $ps 'from_magnitude_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'your data: what the scripts and the front door agree on (data_files_test.ps1)' { & $ps 'data_files_test.ps1' }
+    Step 'The logs hold none of your words, also when something goes wrong (logs_private_test.ps1)' { & $ps 'logs_private_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
     # Voice Control's bridge is standard library only (3.11+ for its test); the Microsoft Store's Python will do if it really runs.
     $vcPy = foreach ($c in @(Get-Command python -All -ErrorAction SilentlyContinue)) { if ((& $c.Source -c 'import tomllib; print(1)' 2>$null) -eq '1') { $c.Source; break } }
@@ -118,6 +119,7 @@ if ($Layer -eq 'fast') {
         Step 'Private web search page: settings, globe button, preview, results (search_page_test.js)' { & node (Join-Path $PSScriptRoot 'search_page_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'Code at this PC without Tailscale: gate sign-in, cookie, other local pages refused, tailnet unchanged (code_gate_local_test.js)' { & node (Join-Path $PSScriptRoot 'code_gate_local_test.js') }
+        Step 'What the page tells the log of an error: its kind, never its words (error_kind_test.js)' { & node (Join-Path $PSScriptRoot 'error_kind_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
         Step 'Model suggestions: an honest label, the size, censored or not, downloads with Pause and Go on (model_picks_test.js)' { & node (Join-Path $PSScriptRoot 'model_picks_test.js') }

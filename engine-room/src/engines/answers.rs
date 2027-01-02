@@ -50,7 +50,7 @@ fn sse(rx: mpsc::Receiver<Bytes>) -> Response<Body> { files::answer(StatusCode::
 /// POST /gw/llm/start?id=<id>, with the page's question.
 pub async fn start(e: &Arc<Engines>, id: String, chat: Option<String>, body: Body, most: usize) -> Response<Body> {
     if !good_id(&id) { return files::problem(400, "bad stream id"); }
-    let b = match Limited::new(body, most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "That request is too big.") };
+    let b = match Limited::new(body, most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "The request is too large.") };
     if b.is_empty() { return files::problem(400, "empty request"); }
     let chat = chat.filter(|c| crate::data::chats::good_id(c)).unwrap_or_default();
     let ok = || files::answer(StatusCode::ACCEPTED, &[(header::CONTENT_TYPE, "application/json; charset=utf-8")], r#"{"ok":true}"#);
@@ -204,7 +204,7 @@ pub async fn relay(at: &At, req: Request<Body>, path: &str, talks: Option<Talkin
 /// What was asked, whole, before it counts as a question: one that is sent slowly, or never to its end, holds nothing up.
 pub async fn whole(req: Request<Body>, most: usize) -> Result<Request<Body>, Response<Body>> {
     let (p, body) = req.into_parts();
-    match Limited::new(body, most).collect().await { Ok(b) => Ok(Request::from_parts(p, Body::from(b.to_bytes()))), Err(_) => Err(files::problem(413, "That request is too big, or it broke off.")) }
+    match Limited::new(body, most).collect().await { Ok(b) => Ok(Request::from_parts(p, Body::from(b.to_bytes()))), Err(_) => Err(files::problem(413, "The request is too large, or it broke off.")) }
 }
 /// The language model that is loaded now, for a request that doesn't wait for one.
 pub fn model_now(e: &Engines) -> Option<At> { let s = e.now(); (s.stage == super::Stage::Ready).then(|| s.at.get("llm").cloned()).flatten() }

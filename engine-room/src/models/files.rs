@@ -8,8 +8,8 @@ use serde_json::{Map, Value, json};
 use std::{collections::{BTreeMap, HashMap, HashSet}, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{Duration, Instant, SystemTime}};
 use tokio::io::AsyncWriteExt;
 
-const COMING: &str = "This model is being downloaded right now. Wait until it is ready, or press Stop at the download first.";
-const IN_USE: &str = "An engine is using this file right now. Free the graphics card (at the top) and try again.";
+const COMING: &str = "This model is still downloading. Wait for it to complete, or cancel the download first.";
+const IN_USE: &str = "This file is in use by an engine. Select Free GPU and retry.";
 /// So much stays free after anything is brought in.
 const SPARE: u64 = 5 << 30;
 type Stamp = (u64, Option<SystemTime>);
@@ -33,19 +33,19 @@ impl Shelf {
 }
 
 pub fn mine(door: &Door, path: &str) -> bool { door.fetch.is_some() && matches!(path.to_ascii_lowercase().as_str(), "/gw/models" | "/gw/models/use" | "/gw/models/rename" | "/gw/models/delete" | "/gw/models/engine-delete" | "/gw/models/upload") }
-pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
+pub async fn serve(door: &Arc<Door>, own: bool, req: Request<Body>) -> Response<Body> {
     let (Some(f), Some(e)) = (door.fetch.clone(), door.engines.clone()) else { return files::problem(404, "not found") };
     let low = req.uri().path().to_ascii_lowercase();
     let (root, card) = (door.settings.root.clone(), e.card.clone());
     match (req.method(), low.as_str()) {
-        (&Method::GET, "/gw/models") => return all(door, &f, root, card).await,
+        (&Method::GET, "/gw/models") => return all(door, own.then_some(&f), root, card).await,
         (&Method::POST, "/gw/models/upload") => return upload(door, &f, &root, req).await,
         (&Method::POST, "/gw/models") | (&Method::GET, _) => return files::problem(405, "method"),
         (&Method::POST, _) => {}
         _ => return files::problem(405, "method"),
     }
-    let Ok(b) = Limited::new(req.into_body(), 1 << 20).collect().await else { return files::problem(413, "That request is too big.") };
-    let Some((Value::Object(a), _)) = json::read(&b.to_bytes()) else { return files::problem(400, "That request can't be read.") };
+    let Ok(b) = Limited::new(req.into_body(), 1 << 20).collect().await else { return files::problem(413, "Request too large.") };
+    let Some((Value::Object(a), _)) = json::read(&b.to_bytes()) else { return files::problem(400, "Invalid request.") };
     if low != "/gw/models/use" {
         let (kind, rels) = if low == "/gw/models/engine-delete" { (json::text(a.get("key")), vec![json::text(a.get("dir")).to_string()]) } else {
             let l: Vec<&str> = match a.get("paths").or(a.get("path")) { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).collect(), Some(Value::String(s)) => vec![s], _ => Vec::new() };
@@ -183,7 +183,7 @@ pub fn for_chat(root: &Path, card: &Card, shelf: &Shelf) -> Vec<Value> {
 fn others(root: &Path) -> [(&'static str, &'static str, PathBuf, &'static str); 4] {
     let hub = std::env::var_os("HF_HOME").map(PathBuf::from).or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join(".cache").join("huggingface"))).unwrap_or_default().join("hub");
     let at = |k| folder(root, k).unwrap_or_default();
-    [("music", "Music engine models", at("music"), "Music"), ("voice", "Voice models", at("voice"), "Voice"), ("voice-shared", "Voice models in the folder that other AI programs share (Hugging Face)", hub, "Voice"), ("clip", "Clip speech-to-text models", root.join("clip").join("hf").join("hub"), "Clip")]
+    [("music", "Music engine models", at("music"), "Music"), ("voice", "Voice models", at("voice"), "Voice"), ("voice-shared", "Voice models in the shared Hugging Face folder", hub, "Voice"), ("clip", "Clip speech-to-text models", root.join("clip").join("hf").join("hub"), "Clip")]
 }
 /// The one of them that its engine loads.
 fn chosen(root: &Path, key: &str) -> String {
@@ -216,7 +216,7 @@ fn sizes(root: &Path, data: &Data) -> (Value, Value) {
     (storage.into(), engines.into())
 }
 /// GET /gw/models
-async fn all(door: &Arc<Door>, f: &Arc<Fetch>, root: PathBuf, card: Card) -> Response<Body> {
+async fn all(door: &Arc<Door>, f: Option<&Arc<Fetch>>, root: PathBuf, card: Card) -> Response<Body> {
     // Two pages that ask at once walk the folders once. A minute later is soon enough to walk them again.
     let _one = door.shelf.walking.lock().await;
     let d = door.clone();
@@ -234,9 +234,10 @@ async fn all(door: &Arc<Door>, f: &Arc<Fetch>, root: PathBuf, card: Card) -> Res
         json!({ "llm": { "dir": at("llm").display().to_string(), "files": shown(&r, "llm", &uses, &d.shelf, room) }, "image": { "dir": at("image").display().to_string(), "folders": folders, "files": shown(&r, "image", &uses, &d.shelf, None) },
             "free": platform::space(&at("llm")).map(|s| s.1), "storage": a, "engines": b })
     }).await;
-    let mut o = match made { Ok(Value::Object(o)) => o, _ => return files::problem(500, "Northstar could not read the model folders.") };
-    o.insert("downloads".into(), f.list().await.ok().and_then(|l| l.get("list").and_then(Value::as_array).map(|l| l.iter().map(as_before).collect())).unwrap_or_default());
-    o.insert("hf_token".into(), f.net.has_token().into());
+    let mut o = match made { Ok(Value::Object(o)) => o, _ => return files::problem(500, "The model folders could not be read.") };
+    let l = match f { Some(f) => f.list().await.ok(), None => None }; // only the owner sees what is downloaded
+    o.insert("downloads".into(), l.and_then(|l| l.get("list").and_then(Value::as_array).map(|l| l.iter().map(as_before).collect())).unwrap_or_default());
+    o.insert("hf_token".into(), f.is_none_or(|f| f.net.has_token()).into());
     say(200, &Value::Object(o))
 }
 /// A download as the page of before knows it, with the new fields beside the old ones.
@@ -245,7 +246,7 @@ fn as_before(d: &Value) -> Value {
     let n = |k: &str| d.get(k).and_then(Value::as_f64);
     let gb = |b: f64| format!("{:.2} GB", b / 1_073_741_824.0);
     let status = match state { "done" => "done", "failed" => "error", "stopped" => "cancelled", _ => "running" };
-    let stage = match state { "getting" => format!("downloading {}{}", gb(n("have").unwrap_or(0.0)), n("bytes").map(|b| format!(" of {}", gb(b))).unwrap_or_default()), "waiting" => "waiting for its turn".into(), "looking" => "starting".into(), "checking" => "checking the file".into(), "finishing" => "setting it up".into(), s => s.to_string() };
+    let stage = match state { "getting" => format!("downloading {}{}", gb(n("have").unwrap_or(0.0)), n("bytes").map(|b| format!(" of {}", gb(b))).unwrap_or_default()), "waiting" => "queued".into(), "looking" => "starting".into(), "checking" => "verifying".into(), "finishing" => "installing".into(), s => s.to_string() };
     let mut o = d.as_object().cloned().unwrap_or_default();
     for (k, v) in [("kind", if matches!(json::text(d.get("feature")), "chat") { "llm" } else { "image" }.into()), ("status", status.into()), ("stage", stage.into()), ("progress", n("bytes").filter(|b| *b > 0.0).map(|b| (100.0 * n("have").unwrap_or(0.0) / b).round()).into()), ("error", d.get("why").filter(|w| *w != "").cloned().unwrap_or_default())] { o.insert(k.into(), v); }
     Value::Object(o)
@@ -256,26 +257,26 @@ fn take(root: &Path, card: &Card, a: &Map<String, Value>) -> Said {
     let rel = json::text(a.get("path"));
     if role == "upscale" { return match config::use_upscaler(root, &rel.replace('\\', "/")) { Ok(name) => (200, json!({ "ok": true, "role": role, "name": name })), Err((c, e)) => no(c, e) }; }
     if !matches!(role, "chat" | "code") { return no(400, "role must be chat, code or upscale."); }
-    if !place(root, "llm", rel).is_some_and(|p| p.is_file()) { return no(404, "There is no such model."); }
+    if !place(root, "llm", rel).is_some_and(|p| p.is_file()) { return no(404, "Model not found."); }
     match config::use_model(root, card, &[role], rel, None) { Ok(name) => (200, json!({ "ok": true, "role": role, "name": name })), Err(e) => no(409, e) }
 }
 fn rename(root: &Path, a: &Map<String, Value>) -> Said {
     let kind = json::text(a.get("kind"));
-    let Some(full) = Some(kind).filter(|k| matches!(*k, "llm" | "image")).and_then(|k| place(root, k, json::text(a.get("path")))).filter(|p| p.is_file()) else { return no(404, "There is no such model.") };
+    let Some(full) = Some(kind).filter(|k| matches!(*k, "llm" | "image")).and_then(|k| place(root, k, json::text(a.get("path")))).filter(|p| p.is_file()) else { return no(404, "Model not found.") };
     let old = full.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let end = full.extension().unwrap_or_default().to_string_lossy().into_owned();
     let mut to = safe_name(json::text(a.get("to")));
     if let Some((s, e)) = to.rsplit_once('.') && e.eq_ignore_ascii_case(&end) { to = s.to_string(); }
     let to = stem(&format!("{to}.x")).trim_matches(['.', ' ']).to_string();
-    if to.is_empty() { return no(400, "Type a new name."); }
+    if to.is_empty() { return no(400, "Enter a new name."); }
     let files = parts(&full);
     let split = gguf::parts(&old).len() > 1;
     let moves: Vec<(PathBuf, PathBuf)> = files.iter().map(|p| { let n = p.file_name().unwrap_or_default().to_string_lossy().into_owned(); let tail = if split { n.get(stem(&old).len()..).unwrap_or_default().to_string() } else { format!(".{end}") }; (p.clone(), p.with_file_name(format!("{to}{tail}"))) }).collect();
-    let Some(new) = moves.first().map(|m| m.1.clone()) else { return no(404, "There is no such model.") };
-    let (Some(was), Some(is)) = (config::rel(root, kind, &full), config::rel(root, kind, &new)) else { return no(400, "That file name can't be used.") };
-    if place(root, kind, &is).is_none() { return no(400, "That file name can't be used."); }
+    let Some(new) = moves.first().map(|m| m.1.clone()) else { return no(404, "Model not found.") };
+    let (Some(was), Some(is)) = (config::rel(root, kind, &full), config::rel(root, kind, &new)) else { return no(400, "Invalid file name.") };
+    if place(root, kind, &is).is_none() { return no(400, "Invalid file name."); }
     if new == full { return (200, json!({ "ok": true, "path": is })); }
-    for (a, b) in &moves { if b.exists() && !same(a, b) { return no(409, format!("There is already a model called {}.", b.file_name().unwrap_or_default().to_string_lossy())); } }
+    for (a, b) in &moves { if b.exists() && !same(a, b) { return no(409, format!("A model named {} already exists.", b.file_name().unwrap_or_default().to_string_lossy())); } }
     // All of them, or none.
     let back = |n: usize| for (a, b) in moves.iter().take(n) { let _ = std::fs::rename(b, a); let _ = std::fs::rename(done(b), done(a)); };
     for (n, (a, b)) in moves.iter().enumerate() {
@@ -288,10 +289,10 @@ fn rename(root: &Path, a: &Map<String, Value>) -> Said {
 }
 fn delete(root: &Path, card: &Card, a: &Map<String, Value>) -> Said {
     let kind = json::text(a.get("kind"));
-    if !matches!(kind, "llm" | "image") { return no(404, "There is no such model."); }
+    if !matches!(kind, "llm" | "image") { return no(404, "Model not found."); }
     let asked: Vec<&str> = match a.get("paths") { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).collect(), Some(Value::String(s)) => vec![s], _ => Vec::new() };
     let items: Vec<(&str, PathBuf)> = asked.into_iter().filter_map(|r| Some((r, place(root, kind, r).filter(|p| p.is_file())?))).collect();
-    if items.is_empty() { return no(404, "There is no such model."); }
+    if items.is_empty() { return no(404, "Model not found."); }
     if !json::yes(a.get("force")) {
         let uses = Uses::read(root, card);
         let used: Vec<Value> = items.iter().map(|(r, p)| (r, uses.of(kind, p, &r.replace('\\', "/")))).filter(|(_, u)| !u.is_empty()).map(|(r, u)| json!({ "path": r, "used": u })).collect();
@@ -308,13 +309,13 @@ fn delete(root: &Path, card: &Card, a: &Map<String, Value>) -> Said {
 /// One part of what an engine keeps for itself.
 fn delete_part(root: &Path, a: &Map<String, Value>, runs: impl Fn(&str) -> bool) -> Said {
     let dir = json::text(a.get("dir"));
-    let Some((key, _, base, used)) = others(root).into_iter().find(|o| o.0 == json::text(a.get("key"))) else { return no(400, "Northstar doesn't know that folder.") };
-    if dir.contains(['/', '\\']) { return no(400, "That name can't be used."); }
-    let Some(full) = files::inside(&base, dir).filter(|p| p.is_dir()) else { return no(404, "There is no such model.") };
+    let Some((key, _, base, used)) = others(root).into_iter().find(|o| o.0 == json::text(a.get("key"))) else { return no(400, "Unknown folder.") };
+    if dir.contains(['/', '\\']) { return no(400, "Invalid name."); }
+    let Some(full) = files::inside(&base, dir).filter(|p| p.is_dir()) else { return no(404, "Model not found.") };
     // A link inside would make the delete reach out of the folder.
     let (mut all, mut link) = (vec![full.clone()], None);
     while let Some(d) = all.pop() { for x in list(&d).unwrap_or_default() { match std::fs::symlink_metadata(&x) { Ok(m) if platform::is_link(&m) && x.is_dir() => link = Some(x), Ok(m) if m.is_dir() => all.push(x), _ => {} } } }
-    if let Some(l) = link { return no(409, format!("This folder contains a link ({}), so it can only be deleted outside Northstar.", l.display())); }
+    if let Some(l) = link { return no(409, format!("This folder contains a symbolic link ({}). Delete it outside Northstar.", l.display())); }
     if !json::yes(a.get("force")) && matches!(used, "Voice" | "Music") && runs(&used.to_lowercase()) { return (409, json!({ "error": "in-use", "used": [{ "path": dir, "used": [used] }] })); }
     match std::fs::remove_dir_all(&full) { Ok(()) => { log::line(&format!("{key} model deleted: {dir}")); (200, json!({ "ok": true, "deleted": [dir], "failed": [] })) } Err(e) => { log::line(&format!("delete {}: {e}", full.display())); (200, json!({ "ok": true, "deleted": [], "failed": [{ "path": dir, "error": IN_USE }] })) } }
 }
@@ -345,37 +346,37 @@ async fn take_in(door: &Arc<Door>, f: &Arc<Fetch>, root: &Path, head: &axum::htt
     let arg = |n: &str| q.split('&').find_map(|p| p.strip_prefix(n)?.strip_prefix('=')).and_then(|v| files::decode(&v.replace('+', " "))).unwrap_or_default();
     let (kind, name, dir) = (arg("kind"), safe_name(&arg("name")), safe_name(&arg("folder")));
     let end = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    if !matches!(kind.as_str(), "llm" | "image") || !ENDS.contains(&end.as_str()) { return Err((400, "Choose a model file (.gguf, .safetensors, .ckpt, .pt, .pth, .bin or .onnx).".into())); }
+    if !matches!(kind.as_str(), "llm" | "image") || !ENDS.contains(&end.as_str()) { return Err((400, "Select a model file (.gguf, .safetensors, .ckpt, .pt, .pth, .bin or .onnx).".into())); }
     let rel = if kind == "image" && !dir.is_empty() { format!("{dir}/{name}") } else { name.clone() };
-    let Some(to) = place(root, &kind, &rel) else { return Err((400, "That file name can't be used.".into())) };
-    let Some(_mine) = Bringing::new(&door.shelf, &to) else { return Err((409, format!("{rel} is being added already. Wait until that is done."))) };
+    let Some(to) = place(root, &kind, &rel) else { return Err((400, "Invalid file name.".into())) };
+    let Some(_mine) = Bringing::new(&door.shelf, &to) else { return Err((409, format!("{rel} is already being added."))) };
     if f.needs(&kind, std::slice::from_ref(&rel)).await { return Err((409, COMING.into())); }
-    if to.exists() || beside(&to, "part").exists() { return Err((409, format!("There is already a model called {rel}. Rename or delete it first."))); }
+    if to.exists() || beside(&to, "part").exists() { return Err((409, format!("A model named {rel} already exists. Rename or delete it first."))); }
     let says: u64 = head.headers.get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
     let owed = f.owed(&kind).await;
     let most = platform::space(&to).map_or(0, |(_, free)| free.saturating_sub(SPARE + owed));
-    if most == 0 || says > most { return Err((507, "Not enough free space on your computer for this file.".into())); }
+    if most == 0 || says > most { return Err((507, "Insufficient disk space for this file.".into())); }
     let half = beside(&to, "upload");
     let r = bring(body, &half, says, most, &name).await;
-    let r = match r { Ok(_) if to.exists() => Err((409, format!("There is already a model called {rel}. Rename or delete it first."))), Ok(n) => tokio::fs::rename(&half, &to).await.and_then(|()| std::fs::File::create(done(&to)).map(|_| n)).map_err(|e| (500, e.to_string())), Err(e) => Err(e) };
+    let r = match r { Ok(_) if to.exists() => Err((409, format!("A model named {rel} already exists. Rename or delete it first."))), Ok(n) => tokio::fs::rename(&half, &to).await.and_then(|()| std::fs::File::create(done(&to)).map(|_| n)).map_err(|e| (500, e.to_string())), Err(e) => Err(e) };
     match r {
         Ok(n) => { log::line(&format!("{kind} model brought in: {rel} ({n} bytes)")); door.shelf.changed(); door.tell("/gw/inside/models", &json!({})).await; Ok(json!({ "ok": true, "bytes": n, "path": rel })) }
         Err((c, t)) => { let _ = tokio::fs::remove_file(&half).await; log::line(&format!("a model that was brought in: {t}")); Err((c, t)) }
     }
 }
 async fn bring(body: &mut Body, half: &Path, says: u64, most: u64, name: &str) -> Result<u64, (u16, String)> {
-    let e = |e: std::io::Error| { let f = crate::fetch::work::disk(half, &e); (if f.code == "space" { 507 } else { 500 }, if f.code == "space" { "Not enough free space on your computer for this file.".into() } else { f.say }) };
+    let e = |e: std::io::Error| { let f = crate::fetch::work::disk(half, &e); (if f.code == "space" { 507 } else { 500 }, if f.code == "space" { "Insufficient disk space for this file.".into() } else { f.say }) };
     if let Some(d) = half.parent() { tokio::fs::create_dir_all(d).await.map_err(e)?; }
     let mut f = tokio::io::BufWriter::with_capacity(4 << 20, tokio::fs::File::create(half).await.map_err(e)?);
     let (mut n, mut head) = (0u64, Vec::new());
     while let Some(b) = body.frame().await {
-        let Ok(b) = b.map_err(|_| (400, "The upload was cut off. Choose the file again.".to_string()))?.into_data() else { continue };
+        let Ok(b) = b.map_err(|_| (400, "The upload was interrupted. Select the file again.".to_string()))?.into_data() else { continue };
         n += b.len() as u64;
-        if n > most { return Err((507, "Not enough free space on your computer for this file.".into())); }
-        if head.len() < 64 { head.extend(b.iter().take(64)); if head.len() >= 64 { looks_right(name, &head).map_err(|_| (400, "That is not a model file, whatever its name says.".to_string()))?; } }
+        if n > most { return Err((507, "Insufficient disk space for this file.".into())); }
+        if head.len() < 64 { head.extend(b.iter().take(64)); if head.len() >= 64 { looks_right(name, &head).map_err(|_| (400, "The file content is not a model file.".to_string()))?; } }
         f.write_all(&b).await.map_err(e)?;
     }
-    if n == 0 || (says > 0 && n != says) || head.len() < 64 { return Err((400, "The upload was cut off. Choose the file again.".into())); }
+    if n == 0 || (says > 0 && n != says) || head.len() < 64 { return Err((400, "The upload was interrupted. Select the file again.".into())); }
     f.flush().await.map_err(e)?;
     f.get_ref().sync_all().await.map_err(e)?;
     Ok(n)

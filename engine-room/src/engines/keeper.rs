@@ -217,7 +217,7 @@ impl Keeper {
                 if self.speech.as_ref().is_some_and(|s| s.at.port == port) { self.speech = None; self.speech_say = ("off", String::new()); return; }
                 let Some(r) = self.running.iter().find(|r| r.at.port == port) else { return };
                 let why = r.why();
-                log::line(&why);
+                log::line(&log::kind(&why));
                 if let Some(t) = &r.tuned { let (e, t, w) = (self.e.clone(), t.clone(), why.clone()); let _ = tokio::task::spawn_blocking(move || launch::remember(&e, &t, &w)).await; }
                 self.trouble = Some(Trouble { need: self.loaded.clone(), why, at: Instant::now() });
                 if self.working.is_none() { self.change(None).await; }
@@ -298,7 +298,7 @@ impl Keeper {
         let job = self.line.iter().find(|j| matches!(j.state, State::Waiting | State::Loading) && !j.need().is_some_and(|n| parts::coming(&self.e.root, &n)));
         let need = job.and_then(Job::need);
         // A job whose need can't be read any more would hold up all the others.
-        if let (Some(j), None) = (job, &need) { let id = j.id.clone(); let _ = self.store(move |d| d.fail_job(&id, "What this needs is not known to this Northstar.")).await; self.look().await; self.publish(); return; }
+        if let (Some(j), None) = (job, &need) { let id = j.id.clone(); let _ = self.store(move |d| d.fail_job(&id, "This version of Northstar doesn't know this job's engine.")).await; self.look().await; self.publish(); return; }
         let mut wants = Vec::new();
         if let (Some(j), Some(n)) = (job, &need) { wants.push((Want { place: j.place, fits: self.fits(n), holder: false, person: false, waits: self.e.talks.busy(None) }, n.clone(), Some(j.id.clone()))); }
         for w in &self.wishes { wants.push((Want { place: w.place, fits: self.fits(&w.need) && self.same_as_set(&w.need), holder: self.holds.contains(&w.by.who), person: w.by.person, waits: self.e.talks.busy(Some(&w.by)) }, w.need.clone(), None)); }
@@ -364,7 +364,7 @@ impl Keeper {
                 // Only Code's workspace did not open: its model is there.
                 if to == Some(Need::Code) && !self.running.is_empty() && self.same_as_set(&Need::Code) { self.loaded.clone_from(&to); }
                 if !off {
-                    log::line(&format!("could not load {}: {why}", to.as_ref().map_or("nothing", Need::engine)));
+                    log::line(&format!("could not load {}: {}", to.as_ref().map_or("nothing", Need::engine), log::kind(&why)));
                     self.trouble = Some(Trouble { need: to.clone(), why: why.clone(), at: Instant::now() });
                     self.wishes.retain(|w| Some(&w.need) != to.as_ref());
                     // The card can't be freed: that is no fault of this job, and the next ones would all fail the same way. The line waits.
@@ -409,7 +409,7 @@ impl Keeper {
                     finish(&e, job, made, &stop).await
                 }
                 Ok(Ok((None, _))) => Done::Stopped { clean: true },
-                Ok(Ok((Some(_), None))) => { let why = "What was asked for can't be read any more."; let (d, i) = (e.data.clone(), id.clone()); let j = tokio::task::spawn_blocking(move || d.fail_job(&i, why)).await; Done::Failed(j.ok().and_then(Result::ok).flatten(), why.into()) }
+                Ok(Ok((Some(_), None))) => { let why = "This job's request can no longer be read."; let (d, i) = (e.data.clone(), id.clone()); let j = tokio::task::spawn_blocking(move || d.fail_job(&i, why)).await; Done::Failed(j.ok().and_then(Result::ok).flatten(), why.into()) }
                 Ok(Err(f)) => Done::NotNow(f.0),
                 Err(_) => Done::NotNow("the store did not answer".into()),
             };
@@ -424,10 +424,10 @@ impl Keeper {
         let d = match d { Done::Hangs(..) if w.stop.is_cancelled() => Done::Stopped { clean: false }, d => d };
         match d {
             Done::Made(j) => self.e.tell(Event::Made(j)),
-            Done::Failed(j, why) => { log::line(&format!("job {id} failed: {why}")); if let Some(j) = j { self.e.tell(Event::Failed(j, why)); } }
+            Done::Failed(j, why) => { log::line(&format!("job {id} failed: {}", log::kind(&why))); if let Some(j) = j { self.e.tell(Event::Failed(j, why)); } }
             Done::Hangs(j, why) => {
                 let why = self.running.iter().find(|r| r.ended.borrow().is_some()).map_or(why, Running::why);
-                log::line(&format!("job {id} failed: {why}"));
+                log::line(&format!("job {id} failed: {}", log::kind(&why)));
                 let (i, t) = (id.clone(), why.clone());
                 match self.store(move |d| d.fail_job(&i, &t)).await { Ok(j2) => if let Some(j) = j2.or(j) { self.e.tell(Event::Failed(j, why)); }, Err(e) => self.not_now(&e) }
                 end = true;

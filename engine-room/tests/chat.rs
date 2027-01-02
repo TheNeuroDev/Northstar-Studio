@@ -133,7 +133,7 @@ async fn off_until_it_is_switched_on() {
     assert!(!m.get("/").await.as_str().unwrap().contains("data-chat"));
     m.r.set("engine-room.json", &json!({ "door": "new", "data": "new", "engines": "new", "chat": "new" }));
     let s = m.get("/api/v1/chat/settings").await;
-    assert_eq!((&s["first"], &s["memory"], &s["web"], &s["web_ready"], &s["creativity"], &s["model"]["name"], &s["voice"]), (&json!(true), &json!("off"), &json!(false), &json!(true), &json!(0.7), &json!("Made up"), &json!(true)), "{s}");
+    assert_eq!((&s["open"], &s["memory"], &s["web"], &s["web_ready"], &s["creativity"], &s["model"]["name"], &s["voice"]), (&json!("new"), &json!("show"), &json!(true), &json!(true), &json!(0.7), &json!("Made up"), &json!(true)), "{s}");
     assert!(m.get("/").await.as_str().unwrap().contains("<html lang=\"en\" data-chat=\"new\""));
     let l = m.get("/api/v1/chat/models").await;
     assert_eq!((&l["coming"], &l["models"][0]["file"], &l["models"][0]["current"], &l["models"][0]["ready"]), (&json!(false), &json!("chat.gguf"), &json!(true), &json!(true)), "{l}");
@@ -293,6 +293,7 @@ async fn edit_again_and_the_branches() {
 #[tokio::test(flavor = "multi_thread")]
 async fn stop_no_room_left_and_what_the_model_cant() {
     let m = room(json!({ "word_ms": 50, "words": 200 })).await;
+    m.does("settings", json!({ "web": false, "memory": "off" })).await;
     let (_, a) = m.send("c_stop00", "a_stop00001", "talk").await;
     let (_, b) = m.send("c_stop00", "a_stop00002", "wait").await;
     m.page("c_stop00").await.until("piece", "words", |v| v["n"] == a && v["text"]["more"].as_str().is_some_and(|t| t.contains("word3"))).await;
@@ -337,7 +338,7 @@ async fn a_message_before_the_model_is_there() {
 async fn a_search_and_a_page_that_gives_orders() {
     let steps: Vec<Value> = [json!({ "text": "Let me look.", "tool": "web_search", "args": { "query": "quiet lakes" } }), json!({ "tool": "remember", "args": { "text": "Loves spam", "topic": "prefs" } }), json!({ "tool": "read_page", "args": { "url": "https://evil.test/?secret=1" } }), json!({ "tool": "read_page", "args": { "url": "https://more.test/" } })].into_iter().chain((0..3).map(|i| json!({ "tool": "web_search", "args": { "query": format!("spam {i}") } }))).chain([json!({ "text": "Silver Lake [1]." })]).collect();
     let m = room(json!({ "script": steps })).await;
-    m.does("settings", json!({ "memory": "show", "web": true, "first": false })).await;
+    m.does("settings", json!({ "memory": "show", "web": true })).await;
     assert_eq!(m.old.heard("/gw/search"), [json!({ "enabled": true })], "on in Chat switches the private search on");
     let (_, a) = m.send("c_web000", "a_web000001", "My name is Robin Example. Which lake is quiet?").await;
     let v = m.done("c_web000").await;
@@ -345,11 +346,11 @@ async fn a_search_and_a_page_that_gives_orders() {
     assert_eq!(x["text"].as_str().unwrap().split_whitespace().collect::<Vec<_>>().join(" "), "Let me look. Silver Lake [1].", "{v}");
     assert_eq!(x["sources"][0], json!({ "i": 1, "title": "Lakes", "url": "https://lakes.test/one", "host": "lakes.test" }));
     let kinds: Vec<(&str, &str)> = x["steps"].as_array().unwrap().iter().map(|s| (s["do"].as_str().unwrap(), s["q"].as_str().or(s["url"].as_str()).unwrap())).collect();
-    assert_eq!(kinds, [("search", "own words"), ("read", "https://lakes.test/one"), ("read", "https://more.test/"), ("search", "own words"), ("read", "https://lakes.test/one"), ("search", "own words"), ("read", "https://lakes.test/one")], "no more than three searches, and no address that only the page named");
-    // Nothing of what you wrote went out, and none that the model chose: memory is on, so it has seen more than your question.
-    assert_eq!(m.old.heard("/gw/search/query").iter().map(|q| q["q"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["own words", "own words", "own words"]);
+    assert_eq!(kinds, [("search", "quiet lakes"), ("read", "https://lakes.test/one"), ("read", "https://more.test/"), ("search", "own words"), ("read", "https://lakes.test/one"), ("search", "own words"), ("read", "https://lakes.test/one")], "no more than three searches, and no address that only the page named");
+    // Nothing of what you wrote went out, and none that the model chose once it had seen the web. Before that it knew only your question: memory is on, and holds no notes yet.
+    assert_eq!(m.old.heard("/gw/search/query").iter().map(|q| q["q"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["quiet lakes", "own words", "own words"]);
     let l: Vec<String> = m.r.asks().iter().filter(|a| a["stream"] != true).map(whole).filter(|a| a.contains("Write search words")).collect();
-    assert!(l.len() == 3 && l[1].contains("other words: own words") && l.iter().all(|a| a.contains("Which lake is quiet?") && !a.contains("Silver") && !a.contains("spam")), "they are made from the question alone: {l:?}");
+    assert!(l.len() == 2 && l[0].contains("other words: quiet lakes") && l[1].contains("other words: quiet lakes; own words") && l.iter().all(|a| a.contains("Which lake is quiet?") && !a.contains("Silver") && !a.contains("spam")), "they are made from the question alone: {l:?}");
     assert!(!format!("{:?}", m.old.heard.lock().unwrap()).contains("Robin"));
     // What a page says is marked, and it can't end the mark by itself.
     let ask = &m.asks()[1];
@@ -400,7 +401,7 @@ async fn a_search_that_fails_and_one_that_asks_first() {
     m.does("set", json!({ "chat": "c_shown0", "web": false })).await;
     m.send("c_shown0", "a_shown0003", "y").await;
     m.done("c_shown0").await;
-    assert!(m.asks().last().unwrap().get("tools").is_none());
+    assert!(!m.asks().last().unwrap()["tools"].to_string().contains("web_search"));
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_that_knows_no_tools_still_answers() {
@@ -408,7 +409,7 @@ async fn a_model_that_knows_no_tools_still_answers() {
     m.does("settings", json!({ "web": true, "memory": "show" })).await;
     m.send("c_plain0", "a_plain0001", "hello").await;
     let v = m.done("c_plain0").await;
-    assert_eq!((texts(&v)[1], &last(&v)["steps"][0]["why"]), ("word0 word1 word2", &json!("This model can't search by itself.")), "{v}");
+    assert_eq!((texts(&v)[1], &last(&v)["steps"][0]["why"]), ("word0 word1 word2", &json!("This model does not support tools, which web search requires.")), "{v}");
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn memory_three_ways_and_undo() {
@@ -416,7 +417,7 @@ async fn memory_three_ways_and_undo() {
     let tool = |a: &Value| a["tools"].as_array().is_some_and(|l| l.iter().any(|t| t["function"]["name"] == "remember"));
     m.send("c_mem000", "a_mem000001", "I work on a boat").await;
     m.done("c_mem000").await;
-    assert!(!tool(&m.asks()[0]), "off until somebody turns it on");
+    assert!(tool(&m.asks()[0]), "on until somebody turns it off");
     assert_eq!(m.does("settings", json!({ "memory": "show" })).await["memory"], "show");
     m.r.do_this(&json!({ "script": [{ "text": "Noted. ", "tool": "remember", "args": { "text": "Works on a boat", "topic": "projects" } }, { "text": "Fine." }, { "text": "x" }] }));
     let (_, a) = m.send("c_mem001", "a_mem000002", "I work on a boat").await;
@@ -507,6 +508,26 @@ async fn a_file_longer_than_the_model_can_read() {
         let r = m.to("GET", l[l.len() - 2]["files"][0]["open"].as_str().unwrap(), "").await;
         assert_eq!((head(&r, "content-type").as_str(), head(&r, "content-disposition").as_str(), head(&r, "x-content-type-options").as_str(), head(&r, "content-security-policy").as_str()), (want.0, want.1, "nosniff", "default-src 'none'; sandbox"), "{name}");
     }
+    // To look at in the chat itself: every page of its text, the pictures of a video, a recording. Of this message, and of no other chat.
+    let n = v["messages"][0]["n"].as_i64().unwrap();
+    let look = |chat: &str, n: i64, i: usize| format!("/api/v1/chat/look?chat={chat}&n={n}&i={i}");
+    let l = m.get(&look("c_file00", n, 0)).await;
+    assert!(v["messages"][0]["files"][0]["look"] == true && l["pages"].as_array().unwrap().len() == 200 && l["pages"][136].as_str().unwrap().contains("450") && l["more"] == false, "{}", l["pages"][136]);
+    for a in [look("c_types0", n, 0), look("c_file00", n, 1), look("c_file00", n + 1, 0), look("c_none00", n, 0)] { assert_eq!(m.ask("GET", &a, Value::Null).await.0, 404, "{a}"); }
+    let b64 = base64::engine::general_purpose::STANDARD.encode(picture());
+    for (i, (kind, more)) in [("video", json!({ "frames": [format!("data:image/png;base64,{b64}")], "times": ["0:04"] })), ("audio", json!({ "sound": format!("data:audio/wav;base64,{b64}") })), ("text", json!({ "pages": ["ä".repeat(300_001)] }))].into_iter().enumerate() {
+        let mut a = more;
+        for (k, v) in [("kind", kind), ("name", "one")] { a[k] = json!(v); }
+        let f = m.does("file", a).await;
+        let s = m.does("send", json!({ "chat": format!("c_looks{i}"), "ask": format!("a_looks000{i}"), "text": "x", "files": [f["id"]] })).await;
+        let l = m.get(&look(&format!("c_looks{i}"), s["n"].as_i64().unwrap(), 0)).await;
+        match kind {
+            "video" => { assert_eq!(l["times"], json!(["0:04"])); let r = m.to("GET", l["pictures"][0].as_str().unwrap(), "").await; assert_eq!(r.into_body().collect().await.unwrap().to_bytes(), picture()); }
+            "audio" => assert!(l["sound"].as_str().unwrap().ends_with(".wav") && l["pages"] == json!([]), "{l}"),
+            _ => assert!(l["more"] == true && l["pages"][0].as_str().unwrap().chars().count() == 300_000),
+        }
+        m.done(&format!("c_looks{i}")).await;
+    }
     // Changed, and the file stays with it.
     m.does("edit", json!({ "chat": "c_file00", "ask": "a_file00002", "n": a["n"], "text": "When is the boathouse deposit due?", "keep": [0] })).await;
     assert_eq!(m.done("c_file00").await["messages"][0]["files"][0]["name"], "lease.pdf");
@@ -596,7 +617,7 @@ fn on_the_disk(m: &Room) -> Vec<(PathBuf, Vec<u8>)> {
 async fn a_private_chat_leaves_nothing() {
     let m = room(json!({ "script": [{ "text": "about the zanzibar plan" }, { "think": "hm zanzibar ", "text": "zanzibar again" }, { "text": "zanzibar edited" }, { "text": "other" }] })).await;
     m.ask("POST", "/gw/memory/add", json!({ "text": "Lives near a lake", "from": "you", "topic": "about" })).await;
-    m.does("settings", json!({ "memory": "show", "think": true })).await;
+    m.does("settings", json!({ "memory": "show", "think": true, "web": false })).await;
     let mut p = m.page("p_secret1").await;
     p.until("chat", "nothing yet", |v| v["gone"] == true).await;
     let b64 = base64::engine::general_purpose::STANDARD.encode(picture());
@@ -609,6 +630,8 @@ async fn a_private_chat_leaves_nothing() {
     assert_eq!((r.status().as_u16(), r.headers()["content-type"].to_str().unwrap(), r.headers()["cache-control"].to_str().unwrap()), (200, "image/png", "no-store"));
     assert_eq!(r.into_body().collect().await.unwrap().to_bytes(), picture());
     assert_eq!(m.get(&file).await, "the zanzibar file");
+    let look = format!("/api/v1/chat/look?chat=p_secret1&n={}&i=0", v["messages"][0]["n"]);
+    assert_eq!(m.get(&look).await["pages"], json!(["the zanzibar file"]), "to look at, as long as the chat is there");
     let q = whole(&m.asks()[0]);
     assert!(q.contains("the zanzibar file") && q.contains(&b64) && !q.contains("near a lake") && m.asks()[0].get("tools").is_none(), "no notes go in, none come out: {q}");
     // All the rest of a chat works in it.
@@ -708,7 +731,7 @@ async fn planted_words_never_reach_a_search() {
     m.r.do_this(&json!({ "search": "", "script": [{ "tool": "web_search", "args": { "query": "zanzibar" } }, { "text": "three" }] }));
     m.send("c_plant0", "a_plant0003", "And is there a fee for it in the summer?").await;
     let v = m.done("c_plant0").await;
-    assert!(last(&v)["steps"][0]["found"] == 0 && last(&v)["steps"][0]["why"].as_str().unwrap().contains("nothing went out") && texts(&v)[5] == "three", "{v}");
+    assert!(last(&v)["steps"][0]["found"] == 0 && last(&v)["steps"][0]["why"].as_str().unwrap().contains("Nothing was sent") && texts(&v)[5] == "three", "{v}");
     assert_eq!(m.old.heard("/gw/search/query").len(), 2);
 }
 
@@ -891,6 +914,66 @@ async fn search_words_carry_no_memory_and_no_earlier_message() {
     m.done("c_words02").await;
     assert_eq!(m.old.heard("/gw/search/query").iter().map(|q| q["q"].clone()).collect::<Vec<_>>(), ["weather weekend", "weather weekend", "weather weekend"]);
 }
+/// Offline first: Chat's web search is off everywhere, also for a question that waits since before and for a page that hasn't heard of it. Who turns it
+/// on there has it on until the next time. Back in Connected, every chat is as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn web_search_follows_the_network_mode() {
+    let mut m = room(json!({ "script": [] })).await;
+    let tools = |a: &Value| a["tools"].to_string().contains("web_search");
+    let mode = async |w: &str| assert_eq!(m.ask("POST", "/api/v1/network", json!({ "mode": w })).await.0, 200);
+    let says = async |chat: &str, n: i64, more: Value| {
+        let mut b = json!({ "chat": chat, "ask": format!("a_net{n:06}"), "text": "hello" }); for (k, v) in more.as_object().unwrap() { b[k] = v.clone(); }
+        m.does("send", b).await; m.done(chat).await; tools(m.asks().last().unwrap())
+    };
+    let is = async |chat: &str| m.now(chat).await["web"].as_bool().unwrap();
+    assert!(says("c_neton0", 1, json!({ "web": true, "net": 0 })).await && !says("c_netoff", 2, json!({ "web": false })).await && says("c_netnew", 3, json!({})).await);
+    assert!(says("p_netpriv", 4, json!({})).await);
+    let notice = async || m.get("/api/v1/network").await["changes"].as_array().unwrap().iter().filter(|c| c["key"] == "chat_search").map(|c| (c["from"].clone(), c["to"].clone())).collect::<Vec<_>>();
+    assert_eq!(notice().await, [(json!("on"), json!("off"))]);
+    let mut p = m.page("c_neton0").await;
+    mode("offline").await;
+    let net = p.until("chats", "every page hears of it", |v| v["net"].as_i64().is_some_and(|n| n > 0)).await["net"].clone();
+    assert_eq!(notice().await, [(json!("off"), json!("on"))]);
+    let s = m.get("/api/v1/chat/settings").await;
+    assert_eq!((&s["web"], &s["net"]), (&json!(false), &net));
+    for (i, c) in ["c_neton0", "c_netoff", "c_netnew", "p_netpriv"].iter().enumerate() {
+        assert!(!is(c).await, "{c} shows it");
+        assert!(!says(c, 10 + i as i64, json!({ "web": true, "net": 0 })).await, "{c}: a page that hasn't heard of it");
+    }
+    // It was chosen before setup was through: then nothing comes on by itself later. And one that waited for its model all that time.
+    mode("connected").await;
+    assert!(m.get("/api/v1/chat/settings").await["web"] == false && is("c_neton0").await);
+    let have = std::fs::read_to_string(m.r.0.join("config/chat-model.json")).unwrap();
+    std::fs::remove_file(m.r.0.join("config/chat-model.json")).unwrap();
+    m.does("send", json!({ "chat": "c_netwait", "ask": "a_net000015", "text": "hello", "web": true, "net": 0 })).await;
+    mode("offline").await;
+    m.r.write("config/chat-model.json", &have);
+    m.done("c_netwait").await;
+    assert!(!tools(m.asks().last().unwrap()));
+    let net = m.get("/api/v1/chat/settings").await["net"].clone();
+    // Turned on by hand, in one chat and then for all new ones.
+    assert!(says("c_neton0", 20, json!({ "web": true, "net": net })).await && is("c_neton0").await && !is("c_netnew").await);
+    assert!(!says("c_netlate", 21, json!({})).await);
+    assert_eq!(m.does("settings", json!({ "web": true })).await["web"], true);
+    assert!(says("c_netlate", 22, json!({})).await);
+    // A chat where it was turned off stays off, and what somebody turned off in Offline first is off afterwards too.
+    assert!(!is("c_netoff").await);
+    m.does("set", json!({ "chat": "p_netpriv", "web": true })).await;
+    assert!(is("p_netpriv").await);
+    m.does("set", json!({ "chat": "c_netwait", "web": false })).await;
+    // Back: as it was. And the next time it is off again.
+    mode("connected").await;
+    assert!(is("c_neton0").await && !is("c_netoff").await && is("c_netnew").await && is("p_netpriv").await && !is("c_netwait").await && m.get("/api/v1/chat/settings").await["web"] == true);
+    m.r.set("northstar.json", &json!({ "setupDone": true }));
+    mode("offline").await;
+    assert!(!is("c_neton0").await && !is("c_netlate").await && m.get("/api/v1/chat/settings").await["web"] == false);
+    // A start in between changes nothing of it.
+    m.does("set", json!({ "chat": "c_netnew", "web": true })).await;
+    m.crash_and_start();
+    assert!(m.now("c_netnew").await["web"] == true && m.now("c_neton0").await["web"] == false && m.get("/api/v1/chat/settings").await["web"] == false);
+    assert_eq!(m.ask("POST", "/api/v1/network", json!({ "mode": "connected" })).await.0, 200);
+    assert!(m.now("c_neton0").await["web"] == true && m.get("/api/v1/chat/settings").await["web"] == true);
+}
 /// "Show me the words first" begins as today's search has it, and the page hears whether the search is there at all.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_search_settings_begin_as_today() {
@@ -911,6 +994,12 @@ async fn the_search_settings_begin_as_today() {
     assert_eq!(m.code("preview", json!({ "chat": "c_shows00", "n": a, "q": "calm lakes" })).await.0, 200);
     m.done("c_shows00").await;
     assert_eq!(m.old.heard("/gw/search/query")[0]["q"], "calm lakes");
+    // No private search here: a chat that begins with it says nothing of it, one that was told to search does.
+    m.old.says("/gw/search", json!({ "installed": false, "enabled": false }));
+    m.send("c_shows01", "a_shows0002", "hello").await;
+    assert!(last(&m.done("c_shows01").await).get("steps").is_none());
+    m.does("send", json!({ "chat": "c_shows01", "ask": "a_shows0003", "text": "hello", "web": true })).await;
+    assert_eq!(last(&m.done("c_shows01").await)["steps"][0]["why"], "Web search is not available on this PC.");
     assert_eq!(m.does("settings", json!({ "web_show": false })).await["web_show"], false, "what was chosen in Chat stays");
     assert_eq!(m.get("/api/v1/chat/settings").await["web_show"], false);
 }

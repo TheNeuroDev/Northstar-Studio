@@ -10,10 +10,10 @@ use std::{sync::{Arc, atomic::Ordering::Relaxed}, time::Duration};
 fn no(code: u16, word: &str, why: &str) -> Response<Body> { say(code, &json!({ "error": why, "code": word })) }
 fn trouble(e: &Fault) -> Response<Body> {
     log::line(&format!("chat: {e}"));
-    if disk_is_full(e) { no(507, "full", "Your computer's disk is full, so this could not be saved. What was saved before is safe.") } else { no(500, "store", "Northstar could not save or read this. What was saved before is safe. The log (front-door.log) says more.") }
+    if disk_is_full(e) { no(507, "full", "The disk is full, so this could not be saved. Previously saved data is intact.") } else { no(500, "store", "Northstar could not save or read this. Previously saved data is intact. Details are in front-door.log.") }
 }
 fn yes<T>(r: Told<T>, f: impl FnOnce(T) -> Value) -> Response<Body> { match r { Ok(Ok(t)) => say(200, &f(t)), Ok(Err(No(code, word, why))) => no(code, word, why), Err(e) => trouble(&e) } }
-fn ended() -> Response<Body> { no(410, "gone", "This private chat has ended. Nothing of it was kept.") }
+fn ended() -> Response<Body> { no(410, "gone", "This private chat has ended. Nothing was saved.") }
 fn good_ask(a: &str) -> bool { a.strip_prefix("a_").is_some_and(|r| (8..=40).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
 fn list(v: Option<&Value>) -> Vec<String> { v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() }
 fn places(v: Option<&Value>) -> Vec<usize> { v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64).map(|n| n as usize).collect() }
@@ -27,7 +27,8 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
     if get {
         return match path.as_str() {
             "list" => match c.store(|d| d.talks()).await { Ok(mut l) => { let w = c.writing(); for t in &mut l { if let Some(o) = t.as_object_mut() { let is = w.iter().any(|w| o.get("id").is_some_and(|i| i == w)); o.insert("writing".into(), is.into()); } } packed(&req, &json!({ "sync": c.sync.load(Relaxed), "chats": l })) } Err(e) => trouble(&e) },
-            "before" => { let (id, n) = (arg("chat"), arg("n").parse::<i64>().unwrap_or(0)); match c.of(&id.clone(), move |d| d.window(&id, Some(n), crate::data::tree::WINDOW)).await { Ok(Some(v)) => packed(&req, &v), Ok(None) => no(404, "gone", "This chat is not there any more."), Err(e) => trouble(&e) } }
+            "before" => { let (id, n) = (arg("chat"), arg("n").parse::<i64>().unwrap_or(0)); match c.of(&id.clone(), move |d| d.window(&id, Some(n), crate::data::tree::WINDOW)).await { Ok(Some(v)) => packed(&req, &v), Ok(None) => no(404, "gone", "This chat no longer exists."), Err(e) => trouble(&e) } }
+            "look" => { let (id, n, i) = (arg("chat"), arg("n").parse::<i64>().unwrap_or(0), arg("i").parse::<usize>().unwrap_or(usize::MAX)); match c.of(&id.clone(), move |d| d.look(&id, n, i)).await { Ok(Some(v)) => packed(&req, &v), Ok(None) => no(404, "gone", "This file no longer exists."), Err(e) => trouble(&e) } }
             "find" => { let q = arg("q"); match c.store(move |d| d.find(&q)).await { Ok(l) => say(200, &json!({ "found": l })), Err(e) => trouble(&e) } }
             "export" => export(&c, arg("chat")).await,
             "settings" => settings(door, &c).await,
@@ -52,25 +53,29 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
     }
     if req.method() != Method::POST { return files::problem(405, "method"); }
     let most = door.settings.body_most();
-    let b = match Limited::new(req.into_body(), most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return no(413, "big", "That is too big for one message.") };
-    let Some((Value::Object(a), _)) = json::read(&b) else { return no(400, "bad", "That request can't be read.") };
+    let b = match Limited::new(req.into_body(), most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return no(413, "big", "The message is too large.") };
+    let Some((Value::Object(a), _)) = json::read(&b) else { return no(400, "bad", "The request could not be read.") };
     drop(b);
     let id = json::text(a.get("chat")).to_string();
     let n = a.get("n").and_then(Value::as_i64);
     let ask = json::text(a.get("ask")).to_string();
-    if !(matches!(path.as_str(), "settings" | "file" | "longer") || path == "draft" && id.is_empty()) && !good_id(&id) { return no(400, "bad", "That is no chat."); }
+    if !(matches!(path.as_str(), "settings" | "file" | "longer") || path == "draft" && id.is_empty()) && !good_id(&id) { return no(400, "bad", "The chat is not valid."); }
     // What is meant for a private chat never falls back to what is kept: not with a name that is none, and not once the chat has ended.
-    if matches!(path.as_str(), "file" | "draft") && !id.is_empty() && !good_id(&id) { return no(400, "bad", "That is no chat."); }
+    if matches!(path.as_str(), "file" | "draft") && !id.is_empty() && !good_id(&id) { return no(400, "bad", "The chat is not valid."); }
     if private_id(&id) && !matches!(path.as_str(), "stop" | "delete") && c.has_ended(&id) { return ended(); }
-    if matches!(path.as_str(), "send" | "edit" | "again") && !good_ask(&ask) { return no(400, "bad", "That request can't be read."); }
-    let how: Map<String, Value> = ["web", "think"].iter().filter_map(|k| Some(((*k).to_string(), Value::Bool(json::yes(Some(a.get(*k)?)))))).collect();
+    if matches!(path.as_str(), "send" | "edit" | "again") && !good_ask(&ask) { return no(400, "bad", "The request could not be read."); }
+    let net = c.data.offline.load(std::sync::atomic::Ordering::Relaxed);
+    let mut how: Map<String, Value> = ["web", "think"].iter().filter_map(|k| Some(((*k).to_string(), Value::Bool(json::yes(Some(a.get(*k)?)))))).collect();
+    // A page that hasn't heard of the other network mode yet: what it says of the web is from before.
+    if a.get("net").and_then(Value::as_i64).is_some_and(|n| n != net) { how.shift_remove("web"); }
     let ok = |()| json!({ "ok": true });
     let begun = |s: Said| json!({ "ok": true, "n": s.n, "answer": s.answer });
     match path.as_str() {
         "send" | "edit" => {
-            if path == "edit" && n.is_none() { return no(400, "bad", "Which message?"); }
-            let s = Say { chat: id.clone(), ask, text: json::text(a.get("text")).to_string(), images: list(a.get("images")), files: list(a.get("files")), keep: (list(a.get("keep")), places(a.get("keep"))), beside: if path == "edit" { n } else { None }, after: a.get("after").and_then(Value::as_i64), how: how.clone() };
-            let set = how;
+            if path == "edit" && n.is_none() { return no(400, "bad", "No message was specified."); }
+            let s = Say { chat: id.clone(), ask, text: json::text(a.get("text")).to_string(), images: list(a.get("images")), files: list(a.get("files")), keep: (list(a.get("keep")), places(a.get("keep"))), beside: if path == "edit" { n } else { None }, after: a.get("after").and_then(Value::as_i64), how: { let mut h = how.clone(); if h.contains_key("web") { h.insert("net".into(), net.into()); } h } };
+            let mut set = how;
+            if !set.is_empty() { set.insert("sent".into(), true.into()); }
             let i = id.clone();
             let d = match c.begun_in(&id) { Ok(Some(d)) => d, Ok(None) => return ended(), Err(e) => return trouble(&e) };
             let r = on(d, move |d| { let r = d.say(s)?; if r.is_ok() && !set.is_empty() { let _ = d.set_talk(&i, &set, true)?; } Ok(r) }).await;
@@ -78,15 +83,15 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
             yes(r, begun)
         }
         "again" => {
-            let Some(n) = n else { return no(400, "bad", "Which answer?") };
+            let Some(n) = n else { return no(400, "bad", "No answer was specified.") };
             let i = id.clone();
             let r = c.of(&id, move |d| d.say_again(&i, &ask, n, &how)).await;
             if let Ok(Ok(s)) = &r { replaced(&c, &id, n, s).await; moved(&c, &id); }
             yes(r, begun)
         }
-        "go-on" => { let Some(n) = n else { return no(400, "bad", "Which answer?") }; let i = id.clone(); let r = c.of(&id, move |d| d.go_on(&i, n)).await; if matches!(r, Ok(Ok(()))) { moved(&c, &id); } yes(r, ok) }
+        "go-on" => { let Some(n) = n else { return no(400, "bad", "No answer was specified.") }; let i = id.clone(); let r = c.of(&id, move |d| d.go_on(&i, n)).await; if matches!(r, Ok(Ok(()))) { moved(&c, &id); } yes(r, ok) }
         "stop" => match c.stop(&id, n).await { Ok(()) => say(200, &ok(())), Err(e) => trouble(&e) },
-        "show" => { let (Some(n), i) = (n, id.clone()) else { return no(400, "bad", "Which message?") }; let step = a.get("step").and_then(Value::as_i64).unwrap_or(0); let r = c.of(&id, move |d| d.show_branch(&i, n, step)).await; c.room(&id).changed(); c.told(); yes(r, ok) }
+        "show" => { let (Some(n), i) = (n, id.clone()) else { return no(400, "bad", "No message was specified.") }; let step = a.get("step").and_then(Value::as_i64).unwrap_or(0); let r = c.of(&id, move |d| d.show_branch(&i, n, step)).await; c.room(&id).changed(); c.told(); yes(r, ok) }
         "set" => { let i = id.clone(); let r = c.of(&id, move |d| d.set_talk(&i, &a, true)).await; c.room(&id).changed(); c.told(); yes(r, ok) }
         "draft" => if private_id(&id) { say(200, &ok(())) } else { yes(c.store(move |d| d.set_draft(&id, &a)).await, ok) },
         "delete" => {
@@ -98,17 +103,17 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
             c.told();
             match r { Ok(()) => say(200, &ok(())), Err(e) => trouble(&e) }
         }
-        "note" => { let (Some(n), Some(i)) = (n, a.get("i").and_then(Value::as_u64)) else { return no(400, "bad", "Which note?") }; let r = note(&c, &id, n, i as usize, json::text(a.get("do")).to_string()).await; c.room(&id).changed(); yes(r, ok) }
-        "preview" => { let Some(n) = n else { return no(400, "bad", "Which search?") }; let q = a.get("q").and_then(Value::as_str).map(str::to_string); if c.answered(&id, n, q) { say(200, &ok(())) } else { no(409, "late", "This search doesn't wait any more.") } }
+        "note" => { let (Some(n), Some(i)) = (n, a.get("i").and_then(Value::as_u64)) else { return no(400, "bad", "No note was specified.") }; let r = note(&c, &id, n, i as usize, json::text(a.get("do")).to_string()).await; c.room(&id).changed(); yes(r, ok) }
+        "preview" => { let Some(n) = n else { return no(400, "bad", "No search was specified.") }; let q = a.get("q").and_then(Value::as_str).map(str::to_string); if c.answered(&id, n, q) { say(200, &ok(())) } else { no(409, "late", "This search is no longer waiting for approval.") } }
         "file" => file(&c, a).await,
         "longer" => {
-            if !c.writing().is_empty() || c.engines.talks.now() > 0 { return no(409, "busy", "An answer is still being written. Stop it or let it finish, then try again."); }
-            let Some(ctx) = a.get("ctx").and_then(Value::as_u64) else { return no(400, "bad", "Which length?") };
+            if !c.writing().is_empty() || c.engines.talks.now() > 0 { return no(409, "busy", "An answer is still being generated. Stop it or wait for it to finish, then try again."); }
+            let Some(ctx) = a.get("ctx").and_then(Value::as_u64) else { return no(400, "bad", "No context length was specified.") };
             let e = c.engines.clone();
             match tokio::task::spawn_blocking(move || papers::lengthen(&e.root, &e.card, ctx)).await {
                 Ok(Ok(())) => { door.shelf.changed(); door.tell("/gw/inside/models", &json!({})).await; let _ = c.engines.want(Need::Chat, false, By::person("chat")).await; say(200, &ok(())) }
                 Ok(Err(e)) => no(409, "longer", &e),
-                Err(_) => no(500, "store", "That did not work. Try again."),
+                Err(_) => no(500, "store", "The action failed. Try again."),
             }
         }
         "settings" => {
@@ -116,7 +121,7 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
             if a.get("web").is_some_and(|v| json::yes(Some(v))) { let _ = door.gateway("/gw/search", Some(&json!({ "enabled": true })), Duration::from_secs(5)).await; }
             let s = c.clone();
             let notes = a.contains_key("memory");
-            match tokio::task::spawn_blocking(move || s.set(&a)).await { Ok(Ok(Ok(()))) => { if notes { c.notes_changed(); } settings(door, &c).await } Ok(Ok(Err(e))) => no(400, "bad", &e), Ok(Err(e)) => trouble(&e), Err(_) => no(500, "store", "That did not work. Try again.") }
+            match tokio::task::spawn_blocking(move || s.set(&a)).await { Ok(Ok(Ok(()))) => { if notes { c.notes_changed(); } settings(door, &c).await } Ok(Ok(Err(e))) => no(400, "bad", &e), Ok(Err(e)) => trouble(&e), Err(_) => no(500, "store", "The action failed. Try again.") }
         }
         _ => files::problem(404, "not found"),
     }
@@ -152,7 +157,7 @@ fn packed(req: &Request<Body>, v: &Value) -> Response<Body> {
 
 /// Undo, Keep and No on a note that an answer wanted to save.
 async fn note(c: &Chats, id: &str, n: i64, i: usize, what: String) -> Told<()> {
-    let gone = || Ok(Err(No(404, "gone", "This note is not there any more.")));
+    let gone = || Ok(Err(No(404, "gone", "This note no longer exists.")));
     let chat = id.to_string();
     let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let did = changed.clone();
@@ -190,19 +195,19 @@ async fn file(c: &Arc<Chats>, a: Map<String, Value>) -> Response<Body> {
 async fn settings(door: &Arc<Door>, c: &Arc<Chats>) -> Response<Body> {
     let me = c.clone();
     let e = c.engines.clone();
-    let (s, m, voice, draft) = match tokio::task::spawn_blocking(move || -> Res<_> { Ok((me.settings()?, spec::model(&e.root, &e.card, "chat").ok(), spec::speech(&e.root).is_ok(), me.data.draft("")?)) }).await { Ok(Ok(x)) => x, Ok(Err(e)) => return trouble(&e), Err(_) => return no(500, "store", "That did not work. Try again.") };
+    let (s, m, voice, draft) = match tokio::task::spawn_blocking(move || -> Res<_> { Ok((me.settings()?, spec::model(&e.root, &e.card, "chat").ok(), spec::speech(&e.root).is_ok(), me.data.draft("")?)) }).await { Ok(Ok(x)) => x, Ok(Err(e)) => return trouble(&e), Err(_) => return no(500, "store", "The action failed. Try again.") };
     let at = answers::model_now(&c.engines).filter(|_| c.engines.now().loaded == Some(Need::Chat));
     let (p, web) = tokio::join!(async { match &at { Some(at) => ask::props(at).await, None => ask::Props::default() } }, tools::web(door));
     let sees = p.sees.or_else(|| m.as_ref().map(|m| m.mmproj.is_some()));
     let ctx = if p.ctx > 0 { p.ctx as i64 } else { m.as_ref().map_or(0, |m| m.ctx) };
-    let mut v = json!({ "first": s.first, "open": s.open, "memory": s.memory, "web": s.web, "web_ready": web.is_some(), "online": web.is_some(), "web_show": s.web_show.unwrap_or_else(|| web.as_ref().is_none_or(|w| w.shows)), "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "aloud": s.aloud, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice });
+    let mut v = json!({ "open": s.open, "memory": s.memory, "web": s.web, "net": c.data.offline.load(std::sync::atomic::Ordering::Relaxed), "web_ready": web.is_some(), "online": web.is_some(), "web_show": s.web_show.unwrap_or_else(|| web.as_ref().is_none_or(|w| w.shows)), "think": s.think, "persona": s.persona, "creativity": s.creativity, "longest": s.longest, "frames": s.frames, "sound_secs": s.sound_secs, "aloud": s.aloud, "model": { "name": m.map_or(String::new(), |m| m.name), "vision": sees, "audio": p.hears, "ctx": ctx }, "voice": voice });
     if let (Some(o), Some(d)) = (v.as_object_mut(), draft) { o.insert("draft".into(), d); }
     say(200, &v)
 }
 /// The branch that shows, as a text that any program can read.
 async fn export(c: &Chats, id: String) -> Response<Body> {
     // A private chat leaves nothing behind, so none of it is saved as a file either.
-    let w = match c.store(move |d| d.window(&id, None, usize::MAX)).await { Ok(Some(w)) => w, Ok(None) => return no(404, "gone", "This chat is not there any more."), Err(e) => return trouble(&e) };
+    let w = match c.store(move |d| d.window(&id, None, usize::MAX)).await { Ok(Some(w)) => w, Ok(None) => return no(404, "gone", "This chat no longer exists."), Err(e) => return trouble(&e) };
     let title = json::text(w.get("title")).to_string();
     let mut t = format!("# {title}\n");
     for m in w.get("messages").and_then(Value::as_array).into_iter().flatten() {
