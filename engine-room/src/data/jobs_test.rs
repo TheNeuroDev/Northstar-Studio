@@ -162,6 +162,32 @@ fn what_ended_is_forgotten_after_a_while_and_what_waits_never_is() {
     assert_eq!((old(6), old(8), old(31)), ((3, 1), (1, 1), (0, 1)));
 }
 #[test]
+fn what_failed_stays_in_view_until_it_is_put_away() {
+    let h = home();
+    let d = h.open();
+    for n in 1..=4 { ask(&d, n); }
+    d.fail_job("j_00000001", "x").unwrap();
+    d.move_job("j_00000002", State::Stopped, |_| {}).unwrap();
+    d.job_done("j_00000003", &[]).unwrap();
+    assert_eq!(d.ended_lately().unwrap().len(), 3);
+    d.db().unwrap().execute("UPDATE jobs SET changed = ?1", [now() - 2 * 86_400_000]).unwrap();
+    assert_eq!(d.ended_lately().unwrap().iter().map(|j| j.id.clone()).collect::<Vec<_>>(), ["j_00000001"]);
+    assert_eq!((d.clear_failed().unwrap(), d.clear_failed().unwrap(), d.ended_lately().unwrap().len(), ids(&d).len()), (1, 0, 0, 1));
+}
+#[test]
+fn what_failed_can_be_asked_for_once_more() {
+    let h = home();
+    let d = h.open();
+    for n in 1..=3 { ask(&d, n); }
+    let asked = d.job_ask("j_00000001").unwrap();
+    assert!(d.job_again("j_00000001").unwrap().is_none(), "it still waits");
+    d.fail_job("j_00000001", "x").unwrap();
+    let j = d.job_again("j_00000001").unwrap().unwrap();
+    assert!(good_id(&j.id) && j.id != "j_00000001" && j.state == State::Waiting && j.text("why").is_empty(), "{j:?}");
+    assert_eq!((d.job_ask(&j.id).unwrap(), d.line().unwrap().last().map(|l| l.id.clone())), (asked, Some(j.id)), "the same again, behind the others");
+    assert!(d.job_again("j_00000001").unwrap().is_none() && d.ended_lately().unwrap().is_empty(), "a second press makes no second one");
+}
+#[test]
 fn the_way_back_finishes_a_picture_that_was_just_being_saved() {
     let h = home();
     {

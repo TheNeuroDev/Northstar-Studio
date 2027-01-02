@@ -5,7 +5,7 @@ use axum::{Router, body::{Body, Bytes}, extract::{Request, State}, response::Res
 use http_body_util::BodyExt;
 use hyper_util::{client::legacy::Client, rt::TokioExecutor};
 use serde_json::{Value, json};
-use std::{io::Read, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{io::Read, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering::SeqCst}}, time::{Duration, Instant}};
 
 #[path = "../src/engines/made_up.rs"]
 mod made_up;
@@ -16,13 +16,13 @@ use open::seal;
 
 /// The old gateway, as far as it is needed: its part of the status, and a list of what it was told.
 #[derive(Clone, Default)]
-struct Old { heard: Arc<Mutex<Vec<String>>>, slow: Arc<Mutex<Duration>> }
+struct Old { heard: Arc<Mutex<Vec<String>>>, slow: Arc<Mutex<Duration>>, asked: Arc<AtomicUsize> }
 async fn old(State(o): State<Old>, r: Request) -> Response<Body> {
     let (path, by) = (r.uri().path().to_string(), r.headers().contains_key("x-northstar-door"));
     let b = r.into_body().collect().await.unwrap().to_bytes();
     let wait = *o.slow.lock().unwrap();
     tokio::time::sleep(wait).await;
-    if path != "/gw/status" { o.heard.lock().unwrap().push(format!("{path} {} {by}", String::from_utf8_lossy(&b))); }
+    if path == "/gw/status" { o.asked.fetch_add(1, SeqCst); } else { o.heard.lock().unwrap().push(format!("{path} {} {by}", String::from_utf8_lossy(&b))); }
     let v = if path == "/gw/status" { json!({ "engine": "off", "ready": false, "ws": true, "busy": 1, "installed": { "image": true }, "install": { "parts": [{ "key": "cad", "state": "running", "done": 5, "total": 9 }], "ready": 2 }, "running": [{ "id": "clip_1", "kind": "clip", "title": "a clip" }], "chat_model": "Made up" }) } else { json!({ "old": path }) };
     Response::builder().header("content-type", "application/json").body(Body::from(v.to_string())).unwrap()
 }
@@ -136,6 +136,59 @@ async fn todays_page_makes_everything_without_asking_twice() {
     let l = m.get("/api/v1/jobs").await.1;
     assert_eq!((l["jobs"].as_array().unwrap().len(), l["ended"].as_array().unwrap().len()), (0, 4));
     assert!(!l.to_string().contains("hello"), "what a finished job asked for is not kept: {l}");
+}
+/// The stream of a page: what it hears of one subject, until that is as it should be.
+struct Page { body: hyper::body::Incoming, had: String }
+impl Page {
+    async fn until(&mut self, subject: &str, what: &str, f: impl Fn(&Value) -> bool) -> Value {
+        let (end, mut last) = (Instant::now() + Duration::from_secs(20), String::new());
+        loop {
+            while let Some((one, rest)) = self.had.split_once("\n\n") {
+                let (kind, data) = (one.lines().find_map(|l| l.strip_prefix("event: ")).unwrap_or_default().to_string(), one.lines().find_map(|l| l.strip_prefix("data: ")).unwrap_or_default().to_string());
+                self.had = rest.to_string();
+                if kind == subject { let v = serde_json::from_str(&data).unwrap(); if f(&v) { return v; } last = data; }
+            }
+            let f = tokio::time::timeout(end.saturating_duration_since(Instant::now()), self.body.frame()).await.unwrap_or_else(|_| panic!("never: {what}: {last}")).unwrap().unwrap();
+            if let Ok(b) = f.into_data() { self.had.push_str(std::str::from_utf8(&b).unwrap()); }
+        }
+    }
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_hears_what_moves_and_asks_nothing() {
+    let m = room(json!({ "job_ms": 1500 })).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let n = m.old.asked.load(SeqCst);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(m.old.asked.load(SeqCst), n, "nobody looks, so nobody is asked");
+    let r = m.to(m.port, "GET", "/api/v1/live", &[], "").await;
+    assert_eq!(r.headers()["content-type"], "text/event-stream; charset=utf-8");
+    let mut page = Page { body: r.into_body(), had: String::new() };
+    page.until("jobs", "an empty list", |v| v["jobs"] == json!([]) && v["stopped"] == false).await;
+    page.until("status", "nothing is loaded", |v| v["engine"] == "off" && v["chat_model"] == "Made up").await;
+    let a = m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-meta", r#"{"model":"FINE","mode":"create","profile":"fine","parent":null}"#)], picture("made up")).await.1;
+    let id = a["id"].as_str().unwrap().to_string();
+    let of = |v: &Value| v["jobs"].as_array().unwrap().iter().find(|j| j["id"] == json!(id)).cloned().unwrap_or_default();
+    let v = page.until("jobs", "the job is under way", |v| of(v)["state"] == "running").await;
+    assert!(of(&v)["title"] == "made up" && of(&v).get("body").is_none() && of(&v)["progress"].is_object(), "{v}");
+    page.until("status", "the engine that makes it", |v| v["engine"] == "image" && v["running"].as_array().unwrap().iter().any(|j| j["id"] == json!(id))).await;
+    page.until("jobs", "it is made", |v| v["ended"].as_array().unwrap().iter().any(|j| j["id"] == json!(id) && j["state"] == "done")).await;
+    // What failed stays until it is put away.
+    assert_eq!(m.post("/api/v1/jobs/clear", json!({})).await, (200, json!({ "ok": true, "cleared": 0 })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_failed_can_be_tried_again() {
+    let m = room(json!({ "job_ms": 300, "fail": "made-up trouble" })).await;
+    let a = m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000001"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("made up")).await;
+    assert_eq!(a.0, 202, "{a:?}");
+    let failed = |v: &Value, id: &str| v["ended"].as_array().unwrap().iter().any(|j| j["id"] == json!(id) && j["state"] == "failed");
+    m.until("/api/v1/jobs", "it fails", |v| failed(v, "j_00000001")).await;
+    let (c, a) = m.post("/api/v1/jobs/j_00000001/again", json!({})).await;
+    let id = a["id"].as_str().unwrap_or_default().to_string();
+    assert!(c == 200 && !id.is_empty(), "{c} {a}");
+    let v = m.until("/api/v1/jobs", "the same is made once more", |v| failed(v, &id)).await;
+    assert!(!failed(&v, "j_00000001"), "only one of them is on the list: {v}");
+    assert_eq!(m.post("/api/v1/jobs/j_00000001/again", json!({})).await.0, 404);
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn what_cant_be_made_is_said_at_once() {

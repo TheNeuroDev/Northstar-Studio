@@ -76,6 +76,30 @@ impl Data {
         let mut q = c.prepare_cached(&format!("SELECT {FIELDS} FROM jobs WHERE owner = ?1 AND state IN ('done', 'failed', 'stopped') AND changed >= ?2 ORDER BY changed DESC, n DESC LIMIT 200"))?;
         Ok(q.query_map((ME, since), job)?.collect::<Result<_, _>>()?)
     }
+    /// For the page: what was made in the last day, and what failed until you put it away. Nothing is kept longer than `prune_jobs` says.
+    pub fn ended_lately(&self) -> Res<Vec<Job>> {
+        let day = now() - DAY;
+        let mut l = self.ended_jobs(now() - 7 * DAY)?;
+        l.retain(|j| j.state == State::Failed || j.changed >= day);
+        Ok(l)
+    }
+    /// Puts the failed ones away. How many there were.
+    pub fn clear_failed(&self) -> Res<usize> { Ok(self.db()?.execute("DELETE FROM jobs WHERE owner = ?1 AND state = 'failed'", [ME])?) }
+    /// One that failed goes to the end of the line once more, asked for as before. It gets a new name, because pages are done with the old
+    /// one. None: it isn't there as a failed one (any more).
+    pub fn job_again(&self, id: &str) -> Res<Option<Job>> {
+        let mut b = [0u8; 10];
+        getrandom::fill(&mut b).map_err(|e| Fault(format!("no name for a job: {e}")))?;
+        let new = format!("j_{}", b.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        let mut c = self.db()?;
+        let t = c.transaction()?;
+        let Some(mut j) = one(&t, id)?.filter(|j| j.state == State::Failed) else { return Ok(None) };
+        for k in ["why", "tries", "started", "files", "entries"] { j.body.remove(k); }
+        t.execute("UPDATE jobs SET id = ?2, state = 'waiting', asked = ?3, changed = ?3, body = ?4, place = (SELECT coalesce(max(place), 0) + 1 FROM jobs) WHERE n = ?1", (j.n, &new, now(), json::write(&Value::Object(j.body))))?;
+        let j = one(&t, &new)?;
+        t.commit()?;
+        Ok(j)
+    }
     /// Moves an open job on. One that has ended stays as it ended: a late word never brings it back. None then.
     pub fn move_job(&self, id: &str, to: State, change: impl FnOnce(&mut Job)) -> Res<Option<Job>> {
         let mut c = self.db()?;

@@ -8,8 +8,9 @@ use serde_json::Value;
 use std::{collections::BTreeMap, convert::Infallible, pin::Pin, sync::{Arc, Mutex}, task::{Context, Poll}, time::Duration};
 use tokio::sync::watch;
 
-/// How often a page hears that the stream still lives.
-const HERE: Duration = Duration::from_millis(if cfg!(test) { 150 } else { 20_000 });
+/// How often a page hears that the stream still lives. Short: a connection that dies without a word (a phone that leaves the Wi-Fi) is
+/// noticed only by the silence (frame-live.js, QUIET).
+const HERE: Duration = Duration::from_millis(if cfg!(test) { 150 } else { 3_000 });
 
 /// Subjects that only the owner hears.
 const OWNERS: [&str; 1] = ["downloads"];

@@ -46,6 +46,8 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, who: &crate::Caller, req: 
         (true, p) if p.starts_with("/sdcpp/v1/jobs/") && p.ends_with("/cancel") => return stop(&e, last("/sdcpp/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/')).await,
         (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/stop") => return stop(&e, last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/')).await,
         (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/now") => return match e.job_now(last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/').to_string()).await { Ok(true) => say(200, &json!({ "ok": true })), Ok(false) => files::problem(404, "This job is no longer waiting."), Err(f) => no(&f) },
+        (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/again") => return match e.again(last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/').to_string()).await { Ok(Some(j)) => say(200, &json!({ "ok": true, "id": j.id })), Ok(None) => files::problem(404, "This job is no longer in the list."), Err(f) => no(&f) },
+        (true, "/api/v1/jobs/clear") => { let d = e.data.clone(); return match tokio::task::spawn_blocking(move || d.clear_failed()).await { Ok(Ok(n)) => say(200, &json!({ "ok": true, "cleared": n })), Ok(Err(f)) => no(&f), Err(_) => files::problem(500, "Northstar could not change the list.") }; }
         (true, "/api/v1/jobs/go-on") => { e.send(super::Msg::Look); return say(200, &json!({ "ok": true })); }
         (true, "/gw/use" | "/gw/unload" | "/gw/upscale" | "/gw/voice/tts" | "/gw/music" | "/gw/llm/stop" | "/gw/task/cancel" | "/gw/energy/rate" | "/sdcpp/v1/img_gen" | "/sdcpp/v1/vid_gen") => {}
         _ => return files::problem(404, "not found"),
@@ -195,13 +197,26 @@ fn row(j: &Job) -> Value {
     if let Some(o) = o.as_object_mut() { for k in ["need", "body", "why", "made", "started", "agent"] { if let Some(v) = j.body.get(k) { o.insert(k.into(), v.clone()); } } }
     o
 }
-async fn list(e: &Engines) -> Response<Body> {
+async fn list(e: &Engines) -> Response<Body> { match jobs_now(e).await { Ok(v) => say(200, &v), Err(f) => no(&f) } }
+/// The waiting list, and what ended lately.
+pub async fn jobs_now(e: &Engines) -> Result<Value, Fault> {
     let d = e.data.clone();
-    match tokio::task::spawn_blocking(move || Ok::<_, Fault>((d.line()?, d.ended_jobs(now() - 86_400_000)?))).await {
-        Ok(Ok((line, ended))) => say(200, &json!({ "jobs": line.iter().map(row).collect::<Vec<_>>(), "ended": ended.iter().map(row).collect::<Vec<_>>(), "stopped": e.now().stopped })),
-        Ok(Err(f)) => no(&f),
-        Err(_) => files::problem(500, "Northstar could not read the waiting list."),
+    let (line, ended) = tokio::task::spawn_blocking(move || Ok::<_, Fault>((d.line()?, d.ended_lately()?))).await.map_err(|_| Fault("Northstar could not read the waiting list.".into()))??;
+    Ok(json!({ "jobs": line.iter().map(row).collect::<Vec<_>>(), "ended": ended.iter().map(row).collect::<Vec<_>>(), "stopped": e.now().stopped }))
+}
+/// The same for the stream, which says it again whenever something moves: with how far the working one is, and without what is long
+/// and doesn't change (a picture that was handed in, the picture so far).
+pub async fn jobs_told(e: &Engines) -> Result<Value, Fault> {
+    let mut v = jobs_now(e).await?;
+    let working = e.now().working.as_ref().map(|w| w.0.clone());
+    let far: Map<String, Value> = e.progress.lock().map(|p| p.iter().filter(|(k, _)| matches!(k.as_str(), "progress" | "text" | "stage")).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    for l in ["jobs", "ended"] {
+        for j in v.get_mut(l).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+            j.remove("body");
+            if working.is_some() && j.get("id").and_then(Value::as_str) == working.as_deref() { j.insert("progress".into(), Value::Object(far.clone())); }
+        }
     }
+    Ok(v)
 }
 
 /// How long the old gateway may take for its part of the status. It has one loop, and the page asks every second.
