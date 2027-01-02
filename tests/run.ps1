@@ -71,6 +71,7 @@ if ($Layer -eq 'fast') {
     Step 'A model is switched on however long its download takes (long_download_test.ps1)' { & $ps 'long_download_test.ps1' }
     Step 'Music and Voice picks: their engine''s own models, planner and language, what a pick writes, install route (picker_audio_test.ps1)' { & $ps 'picker_audio_test.ps1' }
     Step 'what the page may count on from any gateway, checked on the real one: files, guards, status, chats, memory, Code files, settings (contract_test.ps1)' { & $ps 'contract_test.ps1' @("$node" | Where-Object { $_ }) }
+    Step 'Only the owner changes models, downloads and features: every address, as four people (owner_only_test.ps1)' { & $ps 'owner_only_test.ps1' }
     Step 'Code: a project is deleted and renamed while Code has it loaded, stays while the agent works, says who holds it (code_delete_test.ps1)' { & $ps 'code_delete_test.ps1' }
     Step 'The measuring kit sees Northstar''s own programs from a window without administrator rights (northstar_processes_test.ps1)' { & $ps 'northstar_processes_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
