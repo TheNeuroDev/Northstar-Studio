@@ -93,9 +93,9 @@ export default { id: 'login', title: 'App lock', make(body, m, sec) {
   });
   const lockCard = el('div', 'card'), why = note(''); lockCard.append(files); const timeCard = el('div', 'card pad'); timeCard.append(times, rested);
   const locks = el('div', 'mg-acts'); locks.append(button('btn main', 'Lock now', () => out(false)), button('btn', 'Sign out all devices', () => out(true)));
-  async function out(all) { try { if (all) return void await proof('Sign out all devices?', 'Every device, including this one, has to sign in again.', 'Sign out', p => gone({ all, proof: p })); await gone({ all }); } catch (e) { wrong(e); } }
-  // The kept page goes too. Its store may be busy keeping it at that moment, and the way out never waits for that: it is deleted as soon as the store is free, and cleared again when Northstar opens next (sw.js).
-  async function gone(b) { await post('login/lock', b); try { await Promise.race([caches.delete('northstar-page'), new Promise(r => setTimeout(r, 1000))]); } catch {} location.replace('/login?to=' + encodeURIComponent('/#settings')); }
+  async function out(all) { try { if (all) return void await proof('Sign out all devices?', 'Every device, including this one, has to sign in again.', 'Sign out', async p => { await gone({ all, proof: p }); await new Promise(() => {}); }); await gone({ all }); } catch (e) { wrong(e); } }
+  // Its window stays until the sign-in page is there: closing it takes a step back in the history, and that would call the way there off.
+  async function gone(b) { await post('login/lock', b); try { await caches.delete('northstar-page'); } catch {} location.replace('/login?to=' + encodeURIComponent('/#settings')); }
   const head = el('h3', null, 'Signed-in devices'), devices = el('div', 'card');
   const deviceRows = list(devices, d => d.id, d => {
     const r = row(), b = button('small', 'Sign out', async () => { try { if (!await proof('Sign out this device?', `${d.name} has to sign in again.`, 'Sign out', async p => take(await post('login/device', { id: d.id, proof: p })))) load(); } catch (e) { wrong(e); } }); b.setAttribute('aria-label', `Sign out ${d.name}`); if (!d.this) r.press(b);
