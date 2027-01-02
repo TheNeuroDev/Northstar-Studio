@@ -46,6 +46,8 @@ if (window.visualViewport) {
     q = 0;
     const se = document.scrollingElement || root, max = Math.max(0, se.scrollHeight - innerHeight);
     if (scrollY < 0 || scrollY > max + 1) return;
+    const flying = rail.getAnimations ? rail.getAnimations()[0] : null;   // coming in from the star (space.js): measured once it stands
+    if (flying) { flying.finished.then(later, later); return; }
     const typing = document.activeElement && document.activeElement.matches('input, textarea, select, [contenteditable="true"]');
     let gap = 0;
     if (matchMedia(PHONE).matches && !typing && vv.scale < 1.01) gap = Math.round(vv.offsetTop + vv.height - (rail.getBoundingClientRect().bottom - shift));
@@ -64,6 +66,7 @@ function applyView(v) {
   if (location.hash !== hash && !(v === 'studio' && location.hash === '#archive')) history.replaceState(null, '', location.pathname + location.search + hash);
   store.set('view', v);
   requestAnimationFrame(setTopH);
+  if (typeof Entrance !== 'undefined') Entrance.look(VIEWS.indexOf(v));   // the sections lie beside each other in the space: you move sideways
   if (v === 'chat') V.data = Chat.show();   // V.data: the view's own list is in (main.js waits for it before the loading screen goes)
   if (v === 'code') { V.data = Code.load(); VoiceControl.tick(); }
   if (v === 'studio') { layoutStage(); window.scrollTo({ top: 0 }); }

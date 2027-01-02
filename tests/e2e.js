@@ -111,7 +111,7 @@ const JOBS = {
 async function shots(browser) {
   for (const [name, opts] of [['desk', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 14']]]) {
     const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
-    const page = await ctx.newPage();
+    const page = await require('./arrive')(ctx.newPage());
     page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
     await page.goto(URL, { waitUntil: 'load', timeout: 60000 }); await page.waitForTimeout(2000);
     for (const t of ['Image', 'Edit', 'Voice', 'Music']) {
@@ -146,7 +146,7 @@ async function shots(browser) {
     if (SHOTS) await shots(browser);
     if (run.length) {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
-      const page = await ctx.newPage();
+      const page = await require('./arrive')(ctx.newPage());
       page.on('pageerror', e => errors.push(e.message));
       page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
       await page.goto(URL, { waitUntil: 'load', timeout: 60000 }); await page.waitForTimeout(2000);

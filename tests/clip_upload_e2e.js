@@ -28,7 +28,7 @@ async function waitBoot(page, label, timeout = 300000) {
   const errs = [];
   try {
     const ctx = await browser.newContext({ ...devices['iPhone 14'], colorScheme: 'dark' });
-    const page = await ctx.newPage();
+    const page = await require('./arrive')(ctx.newPage());
     page.on('pageerror', e => errs.push(`pageerror: ${e}`));
     page.on('console', m => { if (m.type() === 'error' && !/favicon/.test(m.text())) errs.push(`console: ${m.text()}`); });
     const shot = s => page.screenshot({ path: path.join(OUT, `clipupload-${s}.png`) });

@@ -42,7 +42,7 @@ function gateway(S) {
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
     const S = { sent: [], rate: { price_c: 20, enabled: true, count: 'work', utility: 'Your electric utility', town: '' } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
-    const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
+    const page = await require('./arrive')(ctx.newPage()), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
     const shot = async n => {
       const o = await page.evaluate(() => { const s = document.querySelector('#costSheet .sheet-body'); return s.scrollWidth - s.clientWidth; });
       ok(o <= 1, `${sz}: ${n}: nothing sticks out sideways (${o}px)`);

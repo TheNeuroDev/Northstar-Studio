@@ -343,7 +343,7 @@ const Models = (() => {
   // open({ add: 'llm' }) (setup's More ways to add a model): Add a model for that kind, its suggestions open, scrolled to.
   function open(opts = {}) {
     if (opts.add) kind = opts.add;
-    syncAdd(); Engine.reset(); const loaded = load(); sheet.showModal();
+    syncAdd(); Engine.reset(); const loaded = load(); Setup.icons($('#mdIcons')); sheet.showModal();
     if (!opts.add) return;
     const f = $('#mdFitBox'), to = () => { if (sheet.open) $('#modelsSheet .md-add').scrollIntoView({ block: 'start' }); };
     if (kind === 'llm' && !f.open) f.open = true;
