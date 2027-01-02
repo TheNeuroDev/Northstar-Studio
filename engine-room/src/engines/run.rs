@@ -5,7 +5,7 @@ use crate::{log, platform};
 use axum::{body::{Body, Bytes}, http::{Method, Request, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
 use hyper_util::client::legacy::{Client, connect::HttpConnector};
-use std::{fs::File, net::{Ipv4Addr, SocketAddr}, path::{Path, PathBuf}, sync::Arc, time::{Duration, Instant}};
+use std::{fs::File, net::{Ipv4Addr, SocketAddr}, path::{Path, PathBuf}, sync::{Arc, LazyLock, atomic::{AtomicU32, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tokio::{net::TcpListener, sync::watch};
 use tokio_util::sync::CancellationToken;
 
@@ -17,12 +17,11 @@ const LET_GO: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 90 });
 pub const STAYS: &str = "doesn't end, so the graphics card is not free";
 
 pub fn key() -> String { let mut b = [0u8; 24]; if getrandom::fill(&mut b).is_err() { return String::new(); } b.iter().map(|b| format!("{b:02x}")).collect() }
-/// A port that nobody listens on. The low ones are for programs with a fixed one, and from 49152 up Windows hands them out itself.
-pub async fn free_port(not: &[u16]) -> Option<u16> {
-    let mut b = [0u8; 2];
-    let _ = getrandom::fill(&mut b);
-    let from = u16::from_le_bytes(b) % 900;
-    for p in (0..900).map(|i| 18100 + (from + i) % 900).filter(|p| !not.contains(p)) { if TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, p))).await.is_ok() { return Some(p); } }
+/// A port that nobody listens on, and none that it gave lately: an engine takes a moment to listen, and until then its port looks free.
+/// The low ones are for programs with a fixed one, and from 49152 up Windows hands them out itself.
+pub async fn free_port() -> Option<u16> {
+    static NEXT: LazyLock<AtomicU32> = LazyLock::new(|| { let mut b = [0u8; 2]; let _ = getrandom::fill(&mut b); AtomicU32::new(u16::from_le_bytes(b).into()) });
+    for _ in 0..900 { let p = 18100 + (NEXT.fetch_add(1, Relaxed) % 900) as u16; if TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, p))).await.is_ok() { return Some(p); } }
     None
 }
 
@@ -58,18 +57,18 @@ impl Drop for Running { fn drop(&mut self) { self.group.end(); } }
 
 /// Starts it and waits until it can work. Err: the reason, in a sentence for the person.
 pub async fn start(s: &Spec, http: &Http, stop: &CancellationToken) -> Result<Running, String> {
-    let mut used = Vec::new();
+    let mut again = false;
     loop {
-        match attempt(s, http, stop, &used).await {
+        match attempt(s, http, stop).await {
             // Another program took the port in the moment between looking and starting: once more, with another one.
-            Err((port, why)) if used.is_empty() && port_was_taken(&tail(&s.log)) => { log::line(&format!("{}: port {port} was taken meanwhile ({why})", s.name)); used.push(port); }
+            Err((port, why)) if !again && port_was_taken(&tail(&s.log)) => { log::line(&format!("{}: port {port} was taken meanwhile ({why})", s.name)); again = true; }
             r => return r.map_err(|e| e.1),
         }
     }
 }
-async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken, not: &[u16]) -> Result<Running, (u16, String)> {
+async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken) -> Result<Running, (u16, String)> {
     let begun = Instant::now();
-    let port = free_port(not).await.ok_or((0, "No free port on this computer for the engine.".to_string()))?;
+    let port = free_port().await.ok_or((0, "No free port on this computer for the engine.".to_string()))?;
     let no = |t: String| (port, t);
     let key = key();
     if key.is_empty() { return Err(no("Windows returned no random number for the engine's key.".into())); }
