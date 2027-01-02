@@ -81,9 +81,12 @@ impl Room {
         loop { let v = self.get(section).await.1; if is(&v) { return v; } assert!(Instant::now() < end, "never: {v}"); tokio::time::sleep(Duration::from_millis(50)).await; }
     }
     /// What the open pages hear, for as long as `f` runs: every state of "manage".
-    pub async fn hear<T>(&self, f: impl Future<Output = T>) -> (T, Vec<Value>) {
+    pub async fn hear<T>(&self, f: impl Future<Output = T>) -> (T, Vec<Value>) { self.hear_as(&[], f).await }
+    pub async fn hear_as<T>(&self, more: &[(&str, &str)], f: impl Future<Output = T>) -> (T, Vec<Value>) {
         let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
-        let mut b = c.request(Request::builder().uri(format!("http://127.0.0.1:{}/api/v1/live", self.port)).body(Body::empty()).unwrap()).await.unwrap().into_body();
+        let mut q = Request::builder().uri(format!("http://127.0.0.1:{}/api/v1/live", self.port));
+        for (k, v) in more { q = q.header(*k, *v); }
+        let mut b = c.request(q.body(Body::empty()).unwrap()).await.unwrap().into_body();
         let text = Arc::new(Mutex::new(String::new()));
         let t = text.clone();
         let reads = tokio::spawn(async move { while let Some(Ok(f)) = b.frame().await { if let Some(d) = f.data_ref() { t.lock().unwrap().push_str(&String::from_utf8_lossy(d)); } } });
