@@ -60,7 +60,6 @@ foreach ($pair in @(@('diffusion_model','--diffusion-model'), @('vae','--vae'), 
 $ImgArgs += "--cfg-scale 1.0 --listen-ip 127.0.0.1 --listen-port $ImgPort --offload-to-cpu --flash-attn off,diffusion=on " +
             "--completed-ttl-seconds 1800"
 
-$Uv        = "$root\tools\uv\uv.exe"
 $VoiceDir  = "$root\audio\voice"
 $VoicePy   = "$VoiceDir\.venv\Scripts\python.exe"
 $VoicePort = 8002
@@ -241,6 +240,17 @@ function Start-Magnitude($role, $cfg, $sig, $keep = '') {
     }
     return 'started'
 }
+# llama-server's own log repeats text of the user's: the end of an answer it couldn't read, pieces of a prompt, a broken request. Its levels
+# (-lv) don't help, those lines are warnings and errors like the ones that say why it didn't start. So Windows' own findstr (no second
+# program of Northstar's, next to no memory) lets only known lines through to the file: what it reports as information, trouble
+# while loading, a crash. The level in front of each line is asked for at the start; a line without one belongs to a text.
+# findstr writes in blocks of a few KB: the newest lines are in the file once the engine has ended.
+function Quiet-Llm($cmdline) {
+    $at = '[0-9]*\.[0-9][0-9]\.[0-9][0-9][0-9]\.[0-9][0-9][0-9]'
+    $keep = @("$at I ", "$at E srv  *start: couldn't bind") + @('W', 'E' | ForEach-Object { foreach ($f in 'srv  *load_model: ', 'llama_', 'load: ', 'load_', 'ggml_', 'gguf_', 'clip_', 'common_init_') { "$at $_ $f" } }) +
+        @('.*\.c[pu]*:[0-9]*: GGML_ASSERT(.*) failed$', 'error: invalid argument: ', 'error while handling argument ')
+    return $cmdline + ' 2>&1 | "' + $env:SystemRoot + '\System32\findstr.exe" /R /B /C:"' + ($keep -join '" /C:"') + '"'
+}
 # llama-server for Chat ('chat') or Code ('code'). Keeps the running one when its settings already match
 # (then only the active role changes); otherwise stops every engine (but $keep) and starts it with this role's model.
 # $cfg: settings to use instead of the role's own (Talk mode passes the Chat model with llama.cpp's own placement).
@@ -263,7 +273,7 @@ function Start-Llm($role, $keep = '', $cfg = $null) {
     $other = Get-LlmCfg $(if ($role -eq 'chat') { 'code' } else { 'chat' })
     $aliases = if ((Get-LlmSig $other) -eq $sig) { 'northstar-chat,northstar-code' } else { "northstar-$role" }
     $launched = Get-Date
-    Start-Detached "`"$($cfg.server)`" $(Get-LlmArgs $cfg $aliases $LlmPort)" "$logs\llama-server.log"
+    Start-Detached (Quiet-Llm "`"$($cfg.server)`" --log-prefix --log-timestamps $(Get-LlmArgs $cfg $aliases $LlmPort)") "$logs\llama-server.log"
     $p = $null
     for ($i = 0; $i -lt 20 -and -not $p; $i++) {
         Start-Sleep -Milliseconds 500
@@ -679,6 +689,7 @@ function Start-OpenCode {
     $plain = [ordered]@{}
     # Private by default: no model list, update check or free cloud models from opencode.ai.
     $plain['OPENCODE_DISABLE_MODELS_FETCH'] = '1'; $plain['OPENCODE_DISABLE_AUTOUPDATE'] = '1'; $plain['OPENCODE_DISABLE_FREE_MODELS'] = '1'
+    $plain['OPENCODE_LOG_LEVEL'] = 'ERROR'   # its own log: no list of your folders, and least of what a model or an add-on answered
     $plain['OPENCODE_DISABLE_CLAUDE_CODE_SKILLS'] = '1'   # only Northstar's and your skills (above), not ~\.claude's
     if ($OcDirs.data) { $plain['XDG_CONFIG_HOME'] = $OcDirs.config; $plain['XDG_DATA_HOME'] = $OcDirs.data; $plain['XDG_STATE_HOME'] = $OcDirs.state; $plain['XDG_CACHE_HOME'] = $OcDirs.cache }
     if ($how -eq 'direct') {
@@ -798,8 +809,8 @@ switch ($Mode) {
         Ensure 'music' $AcePort {
             if (-not (Test-Path "$AceDir\.venv")) { Fail "the music engine is not installed yet (run $root\tools\setup-audio.ps1)" }
         } {
-            $env:UV_PYTHON_INSTALL_DIR = "$root\tools\python"; $env:UV_CACHE_DIR = "$root\tools\uv-cache"
-            Start-Detached "set UV_PYTHON_INSTALL_DIR=$root\tools\python&& set UV_CACHE_DIR=$root\tools\uv-cache&& `"$Uv`" run --no-sync acestep-api --host 127.0.0.1 --port $AcePort" "$logs\music-server.log" $AceDir
+            # Not through acestep-api.exe, which uv made on this computer: Windows' Smart App Control blocks such a file.
+            Start-Detached "set LOGURU_LEVEL=WARNING&& set LOGURU_DIAGNOSE=NO&& `"$AceDir\.venv\Scripts\python.exe`" -u -c `"from acestep.api_server import main; main()`" --host 127.0.0.1 --port $AcePort" "$logs\music-server.log" $AceDir
         }
     }
 }

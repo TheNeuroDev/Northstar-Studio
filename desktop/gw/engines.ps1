@@ -170,7 +170,7 @@ function Installed {
     $v['llm'] = [bool](((Get-LlmEngine).engine -eq 'magnitude' -or (Test-Path -LiteralPath (Get-LlmCfg 'chat').server)) -and -not (Install-Pending 'llm'))   # Chat's program: Code, Clip and 3D CAD use it too
     # A part being installed has its folder long before it works (gw\install.ps1).
     if (Install-Pending 'image') { $v['image_engine'] = $false }
-    foreach ($k in 'voice', 'music', 'clip', 'cad', 'code') { if (Install-Pending $k) { $v[$k] = $false; if ($k -eq 'voice') { $v['speech'] = $false }; if ($k -eq 'code') { $InstalledCache.wall = '' } } }
+    foreach ($k in 'voice', 'music', 'clip', 'cad', 'code') { if ((Install-Pending $k) -or (Install-Old $k)) { $v[$k] = $false; if ($k -eq 'voice') { $v['speech'] = $false }; if ($k -eq 'code') { $InstalledCache.wall = '' } } }
     $InstalledCache.value = $v; $InstalledCache.at = Get-Date
     return $v
 }
@@ -237,6 +237,12 @@ function Start-ProfileLoad {
     $script:Switch.task = $Http.PostAsync("$Sd/sdcpp/v1/models/load", (JsonBody @{ recipe = $prof.recipe; models = $models }))
     $script:Switch.stage = 'load'; $script:Switch.loadAt = Get-Date
 }
+# Why llama-server didn't come up: the last error in its log (mode.ps1 lets no text of the user's into it, and starts it anew each time).
+function Llm-Why($engine) {
+    if ($engine -notin 'llm', 'code' -or (Model-Names).engine -eq 'magnitude') { return '' }
+    $l = Tail-Lines "$LogDir\llama-server.log" 64KB | Where-Object { $_ -match '^[\d.]+ E |^error|GGML_ASSERT' } | Select-Object -Last 1
+    return $(if ($l) { ': ' + ($l -replace '^[\d.]+ E ', '') } else { '' })
+}
 function Tick-Switch {
     # Note: inside a switch statement $switch is PowerShell's automatic enumerator (names are
     # case-insensitive), so the script's $Switch state must not be referenced by that name in here.
@@ -260,7 +266,7 @@ function Tick-Switch {
                 if ($cur.engine -eq 'image' -and $cur.profile -and (Image-Profile) -ne $cur.profile) { Start-ProfileLoad }
                 else { $cur.stage = 'done'; Log "switch done: $($cur.engine) $($cur.profile) in $([int]$age)s" }
             } elseif ($age -gt $(if ($cur.engine -in 'llm', 'code' -and (Model-Names).engine -eq 'magnitude') { [Math]::Max($EngineTimeout[$cur.engine], (Get-LlmEngine).loadTimeoutSec) } else { $EngineTimeout[$cur.engine] })) {
-                $cur.stage = 'error'; $cur.error = "the $($cur.engine) engine did not start in time (see $Root\logs)"
+                $cur.stage = 'error'; $cur.error = "the $($cur.engine) engine did not start in time (see $Root\logs)"; Log "switch failed: $($cur.error)$(Llm-Why $cur.engine)"
             }
         }
         'load' {
@@ -289,8 +295,8 @@ function Tick-Switch {
                 $msg = try { ($Json.DeserializeObject($body))['error'] } catch { $body }
                 # stable-diffusion.cpp dropped models/load (and upscale) on 2026-11-24: scripts\install.ps1 pins the last release that has them.
                 if ($code -eq 404 -and -not $msg) { $msg = "this image engine is too new for Northstar. Delete the folder $Root\sd and paste the install line from the Northstar GitHub page again: it gets the version that works" }
-                $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed ($code): $body"
-            } catch { $cur.stage = 'error'; $cur.error = "model load failed: $($_.Exception.InnerException.Message)" }
+                $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed, HTTP $code, $msg"
+            } catch { $cur.stage = 'error'; $cur.error = "model load failed: $($_.Exception.InnerException.Message)"; Log "switch failed: $(Error-Kind $cur.error)" }
         }
     }
 }

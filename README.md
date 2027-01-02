@@ -108,7 +108,7 @@ Windows 10 or 11 with an NVIDIA GPU. The page is there in seconds. How long the 
    ```
 
 3. Click **Yes** when Windows asks for permission. After a few seconds Northstar opens in your browser and the window closes. Nothing else has been downloaded yet.
-4. Follow the welcome screen in your browser. Tick the features you want: each one says how much it downloads. They are fetched when you press **Next**, and installed while you go on. Chat (0.8 GB) is ticked for you. Next time, open Northstar from its shortcut on your Desktop or in the Start menu.
+4. Follow the welcome screen in your browser. Tick the features you want: each one says how much it downloads. They are fetched when you press **Next**, and installed while you go on. Chat (0.8 GB) is ticked for you. The same step asks whether you want an icon on your Desktop and in the Start menu, to open Northstar next time.
 
 The line downloads Northstar from this page, checks every file against GitHub's list and starts the installer. You can [read it first](get.ps1), and [what the check is worth](docs/INSTALL.md#the-install-line) is in the guide. Only paste lines like this from a page you trust.
 
@@ -172,6 +172,7 @@ This repo is a **template**: it holds the code only. You bring your own models, 
 | `desktop/tools/` | Setup and download scripts, Code sign-in gate. |
 | `desktop/config/` | Model settings + `*.example.json` templates. |
 | `get.ps1` | The install line: downloads Northstar, checks it and starts `Install.cmd`. |
+| `files.sha256` | Every file that reaches a person's PC, with its SHA-256, for that check (`scripts/file-list.py` writes it). |
 | `Install.cmd`, `Uninstall.cmd` | Install or update Northstar, and remove it (`scripts/install.ps1`, `desktop/tools/uninstall.ps1`). |
 | `scripts/` | The installer, deploy, login change and `check-before-push.ps1` (run before every push). Backup to a second PC: `scripts/extras/`. |
 | `tests/` | `tests\run.ps1 fast` runs the checks that need no running host computer; `smoke` and `live` run against your host computer. |

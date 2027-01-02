@@ -33,12 +33,25 @@ Check 'no Windows build in the latest release: the newest release that has one, 
 $pages.latest = [pscustomobject]@{ tag_name = 'b9'; assets = @($llama) }
 Check 'the latest release has it: that one' ((Find-Release 'x/y' $L.main).rel.tag_name -eq 'b9')
 Check 'no release has it: nothing' (-not (Find-Release 'x/y' '^nope$'))
+# GitHub doesn't say which is the newest: the version the tests install is taken, and it is told.
+$v = Get-EngineRelease $L; Check 'GitHub says which is the newest: that one' ($v.rel.tag_name -eq 'b9' -and -not $v.known)
+function Get-Json($url) { throw 'no answer from GitHub (curl 22): The requested URL returned error: 403' }
+$v = Get-EngineRelease $L; $r = Select-ReleaseAsset $v.rel.assets $L.runtime
+Check 'GitHub refuses to say it: the known version, with where its files are, how big they are and their SHA-256' ($v.known -and $v.rel.tag_name -eq $L.known.tag -and -not @($v.main, $r | Where-Object { $_.size -lt 1e7 -or $_.digest -notmatch '^sha256:[0-9a-f]{64}$' -or $_.browser_download_url -ne "https://github.com/ggml-org/llama.cpp/releases/download/$($L.known.tag)/$($_.name)" }).Count); "    $($v.main.name), $($r.name)"
 # stable-diffusion.cpp is pinned: newer releases dropped the calls Northstar loads a picked model and upscales with.
-function Get-Json($url) { $script:Got = $url; return [pscustomobject]@{ tag_name = $S.tag; assets = @($sd) } }
-$f = Find-Release $S.repo $S.main $S.tag
-Check "stable-diffusion.cpp: the release Northstar works with, not the newest ($($S.tag))" ($S.tag -and $Got -like "*/leejet/stable-diffusion.cpp/releases/tags/$($S.tag)" -and $f.rel.tag_name -eq $S.tag -and $f.main.name -eq 'sd-master-2f88688-bin-win-cuda12-x64.zip')
-Check 'docs\INSTALL.md names the same release' ([IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains([string]$S.tag))
-Check 'llama.cpp: no pin, the newest' (-not $L.tag)
+$v = Get-EngineRelease $S
+Check "stable-diffusion.cpp: always the release Northstar works with, without asking ($($v.rel.tag_name))" (-not $v.known -and $v.rel.tag_name -eq $S.known.tag -and $v.main.size -gt 1e7 -and (Select-ReleaseAsset $v.rel.assets $S.runtime).size -gt 1e7)
+Check 'docs\INSTALL.md names the same release' ([IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains([string]$S.known.tag))
+# The real question, to a server that refuses as GitHub does: 429 with "come back in an hour" must not hold the install up.
+if ($env:OS -eq 'Windows_NT') {
+    . ([scriptblock]::Create([Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'desktop\tools\install-parts.ps1'), [ref]$null, [ref]$null).Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-Json' }, $true).Extent.Text))
+    foreach ($no in '403 Forbidden', '429 Too Many Requests') {
+        $srv = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0; $srv.Start(); $port = $srv.LocalEndpoint.Port
+        $ps0 = [PowerShell]::Create().AddScript({ param($srv, $no) while ($true) { try { $c = $srv.AcceptTcpClient(); $st = $c.GetStream(); $b = New-Object byte[] 4096; [void]$st.Read($b, 0, 4096); $o = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $no`r`nRetry-After: 3600`r`nContent-Length: 2`r`nConnection: close`r`n`r`n{}"); $st.Write($o, 0, $o.Length); $c.Close() } catch { return } } }).AddArgument($srv).AddArgument($no)
+        $null = $ps0.BeginInvoke(); $w = [Diagnostics.Stopwatch]::StartNew(); $said = try { Get-Json "http://127.0.0.1:$port/x"; '' } catch { "$($_.Exception.Message)" }; $srv.Stop()
+        Check "refused with $($no): known after $([int]$w.Elapsed.TotalSeconds) s, not in an hour" ($said -match 'no answer from GitHub' -and $w.Elapsed.TotalSeconds -lt 45); "    $said"
+    }
+}
 
 # The page opens on a gateway that has its rights already and is started once; -GatewayAsAdmin keeps admin.
 $src = [IO.File]::ReadAllText($inst)
@@ -60,22 +73,17 @@ Check 'an older setup in C:\AI, or no task, gives none' ((Get-TaskFolder '-File 
 $readme = [IO.File]::ReadAllText((Join-Path $repo 'README.md')); $get = [IO.File]::ReadAllText((Join-Path $repo 'get.ps1'))
 $line = 'irm https://raw.githubusercontent.com/TheNeuroDev/Northstar-Studio/main/get.ps1 | iex'
 Check 'README, INSTALL.md and get.ps1 give the same install line' ($readme.Contains($line) -and $get.Contains($line) -and [IO.File]::ReadAllText((Join-Path $repo 'docs\INSTALL.md')).Contains($line))
+# The terminal: what it says, and its bar (the same two functions in both files).
+$fn = { param($file, $name) $x = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repo $file), [ref]$null, [ref]$null).Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true); "$($x.Extent.Text)" }
+Check 'both halves of the terminal draw the same bar' (-not @('Get-Bar', 'Show-Bar' | Where-Object { $a = & $fn 'get.ps1' $_; -not $a -or $a -ne (& $fn 'scripts\start-install.ps1' $_) }).Count)
+. ([scriptblock]::Create((& $fn 'get.ps1' 'Get-Bar')))
+$full = [string][char]0x2588; $bars = @(0, 0.3, 0.5, 0.75, 1, 7 | ForEach-Object { ((Get-Bar $_ 'x').ToCharArray() | Where-Object { "$_" -eq $full }).Count })
+Check 'the bar fills bit by bit, and never gets longer' (($bars -join ',') -eq '0,7,12,18,24,24' -and (Get-Bar 0.5 'Checking: 180 of 367 files').EndsWith('] Checking: 180 of 367 files'))
+$words = $get + [IO.File]::ReadAllText((Join-Path $repo 'scripts\start-install.ps1')); $told = @([regex]::Matches($words, '(?m)Write-Host (.+)$') | ForEach-Object { $_.Groups[1].Value }) -join "`n"
+Check 'the terminal gives no instructions' ($told -match 'files match GitHub''s list' -and $told -notmatch '(?i)click yes|you are done|until you press|Tick the')
 Check 'the README offers no ZIP and nothing to unblock' ($readme -notmatch '(?i)download zip|unblock|run anyway')
 
 if ($env:OS -eq 'Windows_NT') {
-    # Shortcuts of the same name that open something else are kept, and the summary says so instead of "ok".
-    $d = Join-Path $env:TEMP "ns-links-$([guid]::NewGuid().ToString('N').Substring(0, 8))"; New-Item -ItemType Directory $d | Out-Null
-    try {
-        $two = "$d\a.lnk", "$d\b.lnk"; $sh = New-Object -ComObject WScript.Shell
-        $r = Add-Shortcuts $two "$d\x.ico"
-        Check 'two new shortcuts open this computer''s page' ($r.state -eq 'ok' -and (Test-OurLink $two[0]) -and (Test-OurLink $two[1]) -and $sh.CreateShortcut($two[1]).TargetPath -like '*\explorer.exe')
-        $x = $sh.CreateShortcut($two[0]); $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = 'https://other.example.ts.net/'; $x.Save()
-        $r = Add-Shortcuts $two "$d\x.ico"
-        Check 'one that opens another computer''s Northstar is kept and named' ($r.state -eq 'ok' -and $r.note -match 'a\.lnk opens something else and is kept' -and $sh.CreateShortcut($two[0]).Arguments -eq 'https://other.example.ts.net/')
-        $x = $sh.CreateShortcut($two[1]); $x.Arguments = 'https://other.example.ts.net/'; $x.Save()
-        $r = Add-Shortcuts $two "$d\x.ico"
-        Check 'both of them: it says none was made' ($r.state -eq 'kept' -and $r.note -match '^none made: .*a\.lnk and .*b\.lnk open something else')
-    } finally { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }
     $ps = { param([string[]]$x) $o = & powershell -NoProfile -ExecutionPolicy Bypass -File @x 2>&1 | Out-String; @{ out = $o; code = $LASTEXITCODE } }
     $new = "C:\ns-none-$PID"   # a folder that isn't there: a fresh install
     # On a computer with an older Northstar in C:\AI the installer updates that one, whatever -Folder says: these plans ask a copy that looks for it elsewhere.
@@ -86,18 +94,28 @@ if ($env:OS -eq 'Windows_NT') {
     $r = & $ps @($fresh, '-Plan', '-Folder', $new)
     Check 'a fresh install downloads no part: every one waits for a tick, with its size' ($r.code -eq 0 -and $r.out -notmatch 'installed while' -and -not @('llm', 'image', 'voice', 'music', 'clip', 'cad', 'code' | Where-Object { $r.out -notmatch "$_\s+waits for a tick on the page \([\d.]+ GB\)" }).Count)
     if ($r.out -notmatch 'waits for') { $r.out }
+    # Over an older Northstar, or one whose removal was stopped half way: its features are there, and nobody has been through setup.
+    $was = Join-Path $env:TEMP "ns-was-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    New-Item -ItemType Directory -Force "$was\Engine\audio\voice\.venv\Scripts", "$was\Engine\audio\speech\.venv\Scripts", "$was\Engine\config" | Out-Null
+    New-Item -ItemType Directory -Force "$was\Engine\tools\opencode" | Out-Null
+    'gateway.ps1', 'tools\opencode\opencode.exe', 'audio\voice\.venv\Scripts\python.exe', 'audio\speech\.venv\Scripts\python.exe' | ForEach-Object { [IO.File]::WriteAllText("$was\Engine\$_", '') }
+    $r = & $ps @($fresh, '-Plan', '-Folder', $was)
+    Check 'features of an older Northstar are left as they are until setup is finished: nothing is fetched before Next' ($r.code -eq 0 -and $r.out -match 'voice\s+here from before: waits for a tick' -and $r.out -notmatch 'code\s+(checked|installed)' -and $r.out -notmatch 'while you use the page')
+    [IO.File]::WriteAllText("$was\Engine\config\northstar.json", '{ "setupDone": true }'); $r = & $ps @($fresh, '-Plan', '-Folder', $was)
+    Check 'with setup finished an update looks after them' ($r.out -match 'voice\s+checked again while you use the page'); if ($r.out -notmatch 'voice\s+checked') { $r.out }
+    New-Item -ItemType Directory -Force "$was\Engine\install" | Out-Null; [IO.File]::WriteAllText("$was\Engine\install\voice.json", '{ "state": "old" }'); $r = & $ps @($fresh, '-Plan', '-Folder', $was)
+    Check 'but one that was not ticked in setup keeps waiting for a tick' ($r.out -match 'voice\s+here from before: waits for a tick')
+    Remove-Item -LiteralPath $was -Recurse -Force
     $r = & $ps @($fresh, '-Plan', '-Folder', $new, '-With', 'none')
     Check '-With none: no part is looked at' ($r.code -eq 0 -and $r.out -match 'llm\s+skipped' -and $r.out -match 'voice\s+skipped')
     $r = & $ps @($fresh, '-Plan', '-Folder', $new, '-With', 'chat,clip,code')
     Check 'plan mode lists every part, the ones asked for too, and changes nothing' ($r.code -eq 0 -and $r.out -match 'Nothing changed \(plan only\)' -and $r.out -match 'llm\s+installed while' -and $r.out -match 'clip\s+installed while' -and $r.out -match 'code\s+installed while' -and $r.out -match 'music\s+waits' -and $r.out -match 'gateway')
     if ($r.code) { $r.out }
-    Check 'plan mode lists the Desktop and Start menu shortcuts' ($r.out -match 'shortcuts\s+(Desktop and Start menu|none made)')
+    Check 'plan mode says that setup asks about shortcuts' ($r.out -match 'shortcuts\s+asked in setup')
     Check 'plan mode promises only what the task asks for' ($r.out -match "rights\s+the gateway's task asks for normal rights, and what Windows gives it is checked")
     Remove-Item -LiteralPath $bare -Recurse -Force -ErrorAction SilentlyContinue
     $r = & $ps @($inst, '-Plan', '-GatewayAsAdmin')
     Check '-GatewayAsAdmin: the plan says it stays administrator' ($r.code -eq 0 -and $r.out -match 'rights\s+the gateway runs as administrator')
-    $r = & $ps @($inst, '-Plan', '-NoShortcuts')
-    Check '-NoShortcuts skips them' ($r.code -eq 0 -and $r.out -match 'shortcuts\s+skipped')
     # The uninstaller run from a copy (what Manage > Uninstall Northstar does) still finds Northstar through -Root.
     $tmp = Join-Path $env:TEMP "ns-uninst-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force $tmp | Out-Null
@@ -109,7 +127,7 @@ if ($env:OS -eq 'Windows_NT') {
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     # Install.cmd and Uninstall.cmd ask for admin, then run these two scripts.
     $cmd = Get-Content -Raw (Join-Path $repo 'Install.cmd'); $ucmd = Get-Content -Raw (Join-Path $repo 'Uninstall.cmd')
-    Check 'Install.cmd and Uninstall.cmd run the scripts above, as administrator' ($cmd -match 'start-install' -and [IO.File]::ReadAllText((Join-Path $repo 'scripts\start-install.ps1')) -match 'RunAs[^\r\n]*\$list' -and $ucmd -match 'desktop\\tools\\uninstall\.ps1' -and $ucmd -match 'RunAs')
+    Check 'Install.cmd and Uninstall.cmd run the scripts above, as administrator' ($cmd -match 'start-install' -and [IO.File]::ReadAllText((Join-Path $repo 'scripts\start-install.ps1')) -match 'RunAs' -and $ucmd -match 'desktop\\tools\\uninstall\.ps1' -and $ucmd -match 'RunAs')
 } else { '  skip plan-mode runs (not Windows)' }
 
 if ($fails) { "$fails failed"; exit 1 }

@@ -16,7 +16,7 @@ buildComposer(); buildFilters(); layoutStage();
 // clip-ai.js (Clip > Instructions for AI) builds on these
 window.NorthstarKit = { $, el, svg, IC, store, toast, copyText, itemTitle, fmtDur, renderClips, post, ensure, isReady, needFor };
 const Way = typeof Entrance === 'undefined' ? null : Entrance;   // space.js didn't come: the page then shows without it
-const filesIn = performance.now(); if (Way) Way.start("Asking your computer what's running");
+const filesIn = performance.now(); if (Way) Way.start('Checking engine status');
 const setup = UI.setup && Setup.open();   // first start (gw\setup.ps1)
 // The loading screen (#splash) stays until this page shows your own things: the first status answer, then what the open
 // view lists, and has its styles (stylesAgain, index.html). A gateway that is off or slow doesn't hold it: the page says so itself, and it never waits past 8 s from opening the page.
@@ -25,7 +25,7 @@ const setup = UI.setup && Setup.open();   // first start (gw\setup.ps1)
   await inTime(tickStatus());
   while (!S.st && !S.downN && performance.now() < until) await sleep(100);   // opened in the background: status is asked once it shows
   if (Way) Way.step(.85);
-  const lists = [['Getting setup ready', setup], [V.view === 'code' ? 'Opening your projects' : 'Opening your chats', V.data], ['Opening your gallery', S.galleryIn], ...stylesAgain.map(s => ['Loading the design', s])].filter(x => x[1]);
+  const lists = [['Preparing setup', setup], [V.view === 'code' ? 'Opening projects' : 'Opening chats', V.data], ['Opening gallery', S.galleryIn], ...stylesAgain.map(s => ['Loading styles', s])].filter(x => x[1]);
   if (Way) Way.wait(lists);
   await inTime(Promise.all(lists.map(x => x[1])));
   // How long opening took, from asking for the page until your own things are in it: the mark tests\measure.js reads. Then

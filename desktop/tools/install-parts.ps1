@@ -16,33 +16,34 @@ $Log = "$Root\logs\install-$Kind.log"
 function Select-ReleaseAsset($assets, [string]$pattern) {
     @($assets | Where-Object { $_.name -match $pattern } | Sort-Object { $_.name.Length }) | Select-Object -First 1
 }
-# Engines Northstar downloads, Windows x64, CUDA 12 (CUDA 13 builds need a newer driver): the newest release, or the one in
-# 'tag'. stable-diffusion.cpp has a tag because later releases (from 2026-11-24) have no /sdcpp/v1/models/load and
-# /sdcpp/v1/upscale, which Northstar uses for every picked model and for Upscale. Move it only together with gw\engines.ps1.
+# Engines Northstar downloads, Windows x64, CUDA 12 (CUDA 13 builds need a newer driver): the newest release, and the one in
+# 'known' (name, bytes, SHA-256 of its files, as GitHub lists them) when GitHub doesn't say which is the newest: it answers
+# only so many questions an hour for everyone behind one internet address. The tests install the known one: move it when a
+# newer one has been tried. 'pinned' takes the known one always, without asking. stable-diffusion.cpp is pinned because
+# later releases (from 2026-11-24) have no /sdcpp/v1/models/load and /sdcpp/v1/upscale, which Northstar uses for every
+# picked model and for Upscale. Move it only together with gw\engines.ps1.
 $Engines = @(
     [ordered]@{ key = 'llm'; name = 'llama.cpp'; repo = 'ggml-org/llama.cpp'; dir = 'llama.cpp'; exe = 'llama-server.exe'; check = '--version'
+                known = @{ tag = 'b13893'; files = @(@('llama-b13893-bin-win-cuda-12.4-x64.zip', 394642923, '8a340bae4b7ea95479e48589e78eb62eef196ed95821f7b794573a35a8a173ea'),
+                    @('cudart-llama-bin-win-cuda-12.4-x64.zip', 391443627, '8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6')) }
                 main = '^llama-.*-bin-win-cuda-?12[\d.]*-x64\.zip$'; runtime = '^cudart-llama-bin-win-cuda-?12[\d.]*-x64\.zip$' },
-    [ordered]@{ key = 'image'; name = 'stable-diffusion.cpp'; repo = 'leejet/stable-diffusion.cpp'; dir = 'sd'; exe = 'sd-server.exe'; check = '--help'; tag = 'master-1117-0d71f96'
+    [ordered]@{ key = 'image'; name = 'stable-diffusion.cpp'; repo = 'leejet/stable-diffusion.cpp'; dir = 'sd'; exe = 'sd-server.exe'; check = '--help'; pinned = $true
+                known = @{ tag = 'master-1117-0d71f96'; files = @(@('sd-master-0d71f96-bin-win-cuda12-x64.zip', 413016565, 'b2db431b50e5c5b87c25b6b52006627eae866193634112f68c57daf7c1c8cb0d'),
+                    @('cudart-sd-bin-win-cu12-x64.zip', 563452046, 'fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d')) }
                 main = '^sd-.*-bin-win-cuda-?12[\d.]*-x64\.zip$'; runtime = '^cudart-sd-bin-win-cu(da-?)?12[\d.]*-x64\.zip$' }
 )
 # Runs a program. Windows PowerShell turns a program's error output into an error, which 'Stop' would end this script
 # on (llama-server prints its version there): inside here it is plain text, and $LASTEXITCODE says how it went.
 function Native([scriptblock]$run) { $ErrorActionPreference = 'Continue'; & $run }
+# One question to GitHub, asked once: there is a version to fall back on. No --retry: GitHub can say "come back in an hour".
 function Get-Json($url) {
-    $t = Native { & curl.exe -fsSL --connect-timeout 30 --retry 3 -H 'Accept: application/vnd.github+json' -H 'User-Agent: northstar-install' $url 2>&1 }
-    if ($LASTEXITCODE -eq 22) { throw 'GitHub did not say which version is the newest: it may have had too many questions from your network. Try again in an hour.' }
-    if ($LASTEXITCODE) { throw "GitHub could not be reached. Check this computer's internet connection, then try again. (curl $LASTEXITCODE)" }
+    $t = Native { & curl.exe -fsSL --connect-timeout 15 --max-time 30 -H 'Accept: application/vnd.github+json' -H 'User-Agent: northstar-install' $url 2>&1 }
+    if ($LASTEXITCODE) { throw "no answer from GitHub (curl $LASTEXITCODE): $(@($t)[-1])" }
     return (($t -join "`n") | ConvertFrom-Json)
 }
 # The newest release of $repo with an asset that matches $pattern: @{ rel; main }, or $null. GitHub's "latest" alone is
 # not enough: llama.cpp's is a version number (v1.2.0) without Windows builds, which are on its numbered builds (b12939).
-# With $tag: that release and no other.
-function Find-Release([string]$repo, [string]$pattern, [string]$tag = '') {
-    if ($tag) {
-        $rel = Get-Json "https://api.github.com/repos/$repo/releases/tags/$tag"
-        $main = Select-ReleaseAsset $rel.assets $pattern
-        return $(if ($main) { @{ rel = $rel; main = $main } } else { $null })
-    }
+function Find-Release([string]$repo, [string]$pattern) {
     $rel = Get-Json "https://api.github.com/repos/$repo/releases/latest"
     $main = Select-ReleaseAsset $rel.assets $pattern
     if ($main) { return @{ rel = $rel; main = $main } }
@@ -52,6 +53,15 @@ function Find-Release([string]$repo, [string]$pattern, [string]$tag = '') {
         if ($main) { return @{ rel = $r; main = $main } }
     }
     return $null
+}
+# Which release of an engine to install: @{ rel; main; known }, known = $true when GitHub gave no newest one to take.
+function Get-EngineRelease($e) {
+    $why = ''; $found = $null
+    if (-not $e.pinned) { try { $found = Find-Release $e.repo $e.main; if (-not $found) { $why = 'its last releases have no Windows CUDA 12 build' } } catch { $why = "$($_.Exception.Message)" } }
+    if ($found) { $found.known = $false; return $found }
+    if ($why) { Write-Host "$($e.name): $why. The known version is used: $($e.known.tag)" }
+    $files = @($e.known.files | ForEach-Object { [pscustomobject]@{ name = $_[0]; size = [long]$_[1]; digest = "sha256:$($_[2])"; browser_download_url = "https://github.com/$($e.repo)/releases/download/$($e.known.tag)/$($_[0])" } })
+    return @{ rel = [pscustomobject]@{ tag_name = $e.known.tag; assets = $files }; main = (Select-ReleaseAsset $files $e.main); known = [bool]$why }
 }
 # Downloads one release asset and checks it against the SHA-256 GitHub lists for it (newer releases list one).
 function Get-Asset($asset, $dest, $text) {
@@ -63,10 +73,9 @@ function Get-Asset($asset, $dest, $text) {
 function Install-Engine($e) {
     $dir = "$Root\$($e.dir)"; $dl = "$InstallDir\download"; $tmp = "$dl\$($e.dir)"
     Say-Install "looking up $($e.name)"
-    $found = Find-Release $e.repo $e.main $e.tag
-    if (-not $found) { throw "$($e.name)$(if ($e.tag) { " $($e.tag) has" } else { "'s last releases have" }) no Windows CUDA 12 build. docs\INSTALL.md step 4 says how to add one by hand." }
+    $found = Get-EngineRelease $e
     $main = $found.main; $rt = Select-ReleaseAsset $found.rel.assets $e.runtime
-    Get-Asset $main "$dl\$($main.name)" "$($e.name) $($found.rel.tag_name)"
+    Get-Asset $main "$dl\$($main.name)" "$($e.name) $($found.rel.tag_name)$(if ($found.known) { ' (a tested version: GitHub can''t name the newest right now)' })"
     if ($rt) { Get-Asset $rt "$dl\$($rt.name)" 'the CUDA files it needs' }
     Say-Install "unpacking $($e.name)"
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
@@ -134,7 +143,7 @@ while ($true) {
         if (-not (Test-InstallPart $key)) { throw "Something is missing after its set-up. More in $Log" }
         if ($key -in 'voice', 'music', 'clip', 'cad') { Say-Install 'tidying up'; Clear-SetupCache }
         Set-InstallPart $key 'ok'; Write-Output "$key is in after $([int]((Get-Date) - $t).TotalSeconds) s"
-    } catch { Set-InstallPart $key 'failed' '' 0 0 $_.Exception.Message; Write-Output "$key FAILED after $([int]((Get-Date) - $t).TotalSeconds) s: $($_.Exception.Message) ($($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber))" }
+    } catch { Set-InstallPart $key 'failed' '' 0 0 "$($_.Exception.Message)$(if (Test-SmartAppControl) { ' Smart App Control is on in Windows and may have blocked it.' })"; Write-Output "$key FAILED after $([int]((Get-Date) - $t).TotalSeconds) s: $($_.Exception.Message) ($($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber))" }
 }
 try { Stop-Transcript | Out-Null } catch {}
 $lock.ReleaseMutex(); $lock.Dispose()
