@@ -174,6 +174,9 @@ function Tick-Music($t) {
             $bytes = $r.Content.ReadAsByteArrayAsync().Result
             $ext = 'mp3'; if ($t.audioUrl -match '\.(\w{3,4})(?:$|&)') { $ext = $Matches[1].ToLower() }
             $rel = Save-Bytes $bytes 'song' $ext
+            # The engine's own copy of the song. What it still holds goes when the engine stops (llm-config.ps1 Clear-MusicLeftovers).
+            $own = [IO.Path]::GetFileName([Uri]::UnescapeDataString($t.audioUrl))
+            Remove-Item -LiteralPath "$Root\audio\ace-step\.cache\acestep\tmp\api_audio\$own" -Force -ErrorAction SilentlyContinue
             $res = $t.result; $metas = $res['metas']; if (-not $metas) { $metas = @{} }
             $entry = [ordered]@{
                 id = (NewId 'song'); kind = 'music'; file = $rel; mime = $(if ($ext -eq 'mp3') { 'audio/mpeg' } else { "audio/$ext" })

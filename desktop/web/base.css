@@ -102,6 +102,7 @@ html.away *, html.away *::before, html.away *::after { animation-play-state: pau
 .final.instant { opacity: 1; animation: none; }
 .bar { position: absolute; left: 0; top: 0; height: 3px; width: 0; z-index: 3; background: var(--grad); box-shadow: 0 0 16px color-mix(in srgb, var(--rose) 80%, transparent); transition: width .5s var(--ease), opacity .4s; opacity: 0; }
 .bar.on { opacity: 1; }
+.bar.any { animation: inst-any 1.7s ease-in-out infinite; }   /* works, and says nothing about how far it is */
 /* Progress pill. Centred with left/right + auto margins (not left:50% + translate) so its width is capped by the
    canvas: long engine messages end in "…" inside the pill instead of running off both edges of a phone. */
 .hud {
@@ -238,8 +239,6 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; bord
   text-shadow: 0 1px 2px rgba(0,0,0,.25);
 }
 .go:hover { background-position: 100% 0; box-shadow: 0 1px 0 rgba(255,255,255,.35) inset, 0 22px 50px -12px rgba(141,107,255,.8); }
-.go-why { display: block; margin: 8px 0 -8px; text-align: center; font-size: 11px; color: var(--faint); }
-.go-why[hidden] { display: none; }
 .go:active { transform: scale(.985); }
 .go::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.35) 50%, transparent 65%); transform: translateX(-120%); }
 .go:hover::after { transform: translateX(120%); transition: transform .9s var(--ease); }
