@@ -96,7 +96,8 @@ Check 'and with no list at all nothing is installed' ($out -match 'Nothing was i
 function Only { @(Get-ChildItem (Split-Path $setup)).Count -eq 1 -and (Hashes "$setup\Install.cmd") -eq $was }
 Paste "$spoilt -Version $Commit -Plan" 'powershell' "function Tamper(`$z) { `$d = (Split-Path `$z) + '\files\Northstar-Studio-$Commit\desktop'; [void](New-Item -ItemType Directory `$d); icacls.exe `$d /deny '*S-1-1-0:(WD)' | Out-Null }"
 Check 'a file that is refused on this PC: its name, and that nothing changed' ($out -match "Nothing was installed or changed\. This PC blocked one of Northstar's files: desktop/[^\s:]+\. Most likely that was your antivirus" -and $out -notmatch 'Access to the path|Northstar install: plan' -and (Only))
-Paste "$(With $more '$got = @(' 'Remove-Item "$new\files\*\desktop\gateway.ps1"; $got = @(') -Version $Commit -Plan"
+$taken = With $more '$got = @(' 'Remove-Item "$new\files\*\desktop\gateway.ps1"; $got = @('
+Paste "$taken -Version $Commit -Plan"
 Check 'a file that is taken away again: the same' ($out -match "Nothing was installed or changed\. One of Northstar's files is gone right after it arrived: desktop/gateway\.ps1\. Most likely that was your antivirus" -and $out -notmatch 'Northstar install: plan' -and (Only))
 # What was blocked last time can't be deleted yet.
 [void](New-Item -ItemType Directory "$setup-new"); $hold = [IO.File]::Open("$setup-new\held", 'Create', 'ReadWrite', 'None')
