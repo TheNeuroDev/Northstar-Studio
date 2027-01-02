@@ -15,7 +15,8 @@ const CHECK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>';
 
 const features = { id: 'features', title: 'Features', make(body, m) {
   const card = el('div', 'card'), foot = el('div', 'mg-foot'), room = el('p', 'note'), go = button('btn main', 'Add features', add), who = el('p', 'note'), says = el('div', 'sr-only'), ticked = new Set(), told = new Set(), ends = new Set(), { own, here } = m.info;   // ends: what is still being removed after its answer
-  let parts = null, free = null, busy = '', adding = false; room.setAttribute('role', 'status'); foot.hidden = who.hidden = true; foot.append(room, go); says.setAttribute('role', 'status'); body.append(card, foot, who, says);
+  let parts = null, free = null, busy = '', adding = false; room.setAttribute('role', 'status'); foot.hidden = who.hidden = true; foot.append(room, go); says.setAttribute('role', 'status'); body.append(card, ...(m.setup ? [] : [foot, who]), says);   // in setup, Next is what adds (setup-new.js)
+  for (const k of (m.setup && m.setup.ticked) || []) ticked.add(k);
   who.textContent = !own ? 'Only the owner of this PC can add or remove features.' : here ? 'Removing a feature keeps your files and models.'
     : 'Features can be added from this device. Removing one requires the PC itself.';
 
@@ -45,12 +46,13 @@ const features = { id: 'features', title: 'Features', make(body, m) {
     foot.hidden = !own || !parts.some(p => !p.in && !p.state); room.classList.toggle('bad', short);
     words(room, short ? `Insufficient disk space: ${size(get - free)} more required.` : free != null ? `${size(free)} available. Downloads start after Add.` : 'Downloads start after Add.');
     words(go.lastChild, adding ? 'Adding' : l.length ? `Add ${many(l.length, 'feature')}${get ? `, ${some ? 'at least ' : ''}${size(get)}` : ''}` : 'Add features'); go.disabled = adding || !l.length || short;
+    if (m.setup) m.setup.changed({ n: l.length, get, some, short, free, adding, parts });
     return l;
   }
   async function add() {
-    const l = sum(); if (go.disabled) return; adding = true; sum();
-    for (const p of l) try { await post('parts', { key: p.key, do: 'add' }); ticked.delete(p.key); p.state = p.state || { state: 'waiting', text: '' }; draw(); } catch (e) { wrong(e, `${p.name} could not be installed.`); break; }
-    adding = false; await load();
+    const l = sum(); if (go.disabled) return false; adding = true; sum(); let all = true;
+    for (const p of l) try { await post('parts', { key: p.key, do: 'add' }); ticked.delete(p.key); p.state = p.state || { state: 'waiting', text: '' }; draw(); } catch (e) { all = false; wrong(e, `${p.name} could not be installed.`); break; }
+    adding = false; await load(); return all;
   }
 
   /* ---------------- one feature ---------------- */
@@ -83,6 +85,6 @@ const features = { id: 'features', title: 'Features', make(body, m) {
       },
     };
   }
-  return { show: load, live(kind) { if (kind === 'manage') news(); else if (kind === 'downloads' && parts && parts.some(p => p.in && p.model === 'needs')) rows.set(parts); } };
+  return { add, show: load, live(kind) { if (kind === 'manage') news(); else if (kind === 'downloads' && parts && parts.some(p => p.in && p.model === 'needs')) rows.set(parts); } };
 } };
 export default [downloads, features];

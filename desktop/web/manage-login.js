@@ -118,7 +118,7 @@ export default { id: 'login', title: 'App lock', make(body, m, sec) {
     for (const b of line.children) b.setAttribute('aria-pressed', b.dataset.k === is());
     const may = s.on || s.here; there(what, may, () => card.prepend(what));
     words(says, !may ? 'App lock can be turned on only on the PC that runs Northstar.' : !s.on ? 'A forgotten password can be reset only on this PC.' : 'Sessions expire after 30 days. Code uses a separate sign-in.');
-    there(rest, s.on, () => hold.append(rest)); if (!s.on) return;
+    there(rest, s.on && !m.setup, () => hold.append(rest)); if (!s.on || m.setup) return;
     pass.say('note', s.password ? 'Valid at every address.' : 'Not set. Serves as a fallback for the passkey.'); words(change.querySelector('span'), s.password ? 'Change' : 'Set'); keyRows.set(s.passkeys);
     add.hidden = !can || !s.address.name || s.passkeys.some(k => k.here); words(where, s.address.name ? 'Each device registers its own passkey, valid only at the address where it was added. Sign in on that device once with the password, or use "Add a device" for a one-time code.' : nameless());
     for (const b of timeRow.children) b.setAttribute('aria-pressed', +b.dataset.m === s.after); words(rested, s.after ? 'Signs a device out after this time without input. Running jobs continue.' : 'Devices stay signed in until locked or for 30 days.');
