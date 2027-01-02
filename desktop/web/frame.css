@@ -169,6 +169,9 @@ textarea.raw { display: block; font-size: 1rem; width: 100%; max-height: none; b
 .job-t b { font-weight: 600; overflow-wrap: anywhere; }
 .job-of { color: var(--muted); font-size: .875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .job-t small { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+.job-t .pace { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-variant-numeric: tabular-nums; }   /* a download: how long it takes, and standing back how much and how fast */
+.job-t .pace span { color: var(--text); }
+.job-t .pace i { font-style: normal; }
 .job-t .meter { margin-top: 6px; }
 .choice { margin: 0; padding: 0; border: 0; min-width: 0; }
 .choice legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
