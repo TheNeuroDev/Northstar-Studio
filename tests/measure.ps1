@@ -67,7 +67,7 @@ if ($Phone) {   # The page writes one line each time it opens (main.js): "... op
         $s = Get-Json '/gw/status'; $again = if ($s.engine -ne 'off' -or -not (Idle $s)) { Free-Gpu; "opening the pages had loaded a model ($($s.engine)), so the GPU was freed again" } else { '' }
         Write-Host "At rest: $RestMinutes minutes. Leave every Northstar page closed."; Start-Sleep -Seconds 10
         $port = ([Uri]$Base).Port; $mem = @(); $use = @(); $gmem = @(); $guse = @(); $looks = 0; $blind = 0; $from = @{}; $last = @{}; $lastT = 0L; $who = @{}; $end = (Get-Date).AddMinutes($RestMinutes); $every = [Math]::Min(5, $RestMinutes * 60 / 6)
-        while ((Get-Date) -lt $end) {
+        while ((Get-Date) -lt $end -or ($mem.Count -lt 2 -and $looks -lt 6)) {   # how busy the processor is needs two looks, and on a slow computer one can take longer than all of the time
             $looks++; $pids = Get-NorthstarPids $Root $me; $u = Get-NorthstarUse $pids
             if (-not $u.n -or -not $u.ticks.ContainsKey($me)) { $blind++; Start-Sleep -Milliseconds ([int]($every * 1000)); continue }   # not seen is not the same as nothing used
             $mem += $u.mb; $who = $u.who

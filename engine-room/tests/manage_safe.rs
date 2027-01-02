@@ -1,4 +1,4 @@
-//! "Safety copy and recovery code" with the real program: a copy on another drive that only the code from the paper opens, what happens
+//! "Backup" (its small part: chats, memory, settings) with the real program: a copy on another drive that only the code from the paper opens, what happens
 //! when it is cut off or the drive is full, bringing back, and the copies that Northstar makes by itself.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 #[path = "manage_room/mod.rs"]
@@ -11,7 +11,7 @@ use manage_room::{Room, room};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::{Path, PathBuf}, time::{Duration, Instant}};
 
-const MARK: &str = "northstar-safety-copy.json";
+const MARK: &str = "northstar-backup.json";
 fn picture(n: u64) -> String { format!("data:image/png;base64,{}", B64.encode((0..4000u64).map(|i| (i * i + n * 7) as u8).collect::<Vec<_>>())) }
 fn chat(id: &str, n: u64) -> Value { json!({ "id": id, "title": format!("About {n}"), "created": 1, "updated": 1000 + n, "messages": [{ "id": "u1", "role": "user", "text": format!("Hello {n}"), "images": [picture(n % 4)] }, { "id": "a1", "role": "assistant", "text": "Hi" }] }) }
 fn files(d: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -36,6 +36,7 @@ async fn pc(chats: u64) -> Pc {
     std::fs::create_dir_all(&stick).unwrap();
     let mut p = Pc { m, stick };
     p.again(&[]);
+    assert_eq!(p.post("safe/pick", json!({ "pick": { "store": true } })).await.0, 200);
     for n in 0..chats { p.save(chat(&format!("c_chat{n:04}"), n)).await; }
     if chats > 0 { for t in ["Likes tea", "Works in the morning"] { assert_eq!(p.ask_as(&[], "POST", "/gw/memory/add", json!({ "text": t })).await.0, 200); } }
     p
@@ -87,7 +88,7 @@ async fn no_copy_without_a_code_that_was_typed_back() {
     let b = pc(0).await;
     let g = a.get("safe").await.1;
     assert_eq!((&g["here"], &g["recovery"], &g["ways"]["paper"], &g["last"], &g["job"]), (&json!(true), &json!({ "is": "none", "made": null, "name": "" }), &json!(false), &json!(null), &json!(null)), "{g}");
-    assert_eq!((&g["holds"]["chats"], &g["holds"]["memory"], &g["auto"]), (&json!(3), &json!(2), &json!({ "on": false, "every": "week", "to": "", "next": null, "why": "" })), "{g}");
+    assert_eq!((&g["holds"]["chats"], &g["holds"]["memory"], &g["auto"]), (&json!(3), &json!(2), &json!({ "on": false, "every": "week", "to": "", "label": null, "away": false, "next": null, "why": "" })), "{g}");
     let copy = || a.post("safe/copy", json!({ "to": a.stick }));
     assert_eq!(copy().await.0, 409);
     assert_eq!(a.post("safe/auto", json!({ "on": true, "every": "day", "to": a.stick })).await.0, 409);
@@ -107,7 +108,7 @@ async fn no_copy_without_a_code_that_was_typed_back() {
     // A newer one that was shown, and the older paper typed: that would take the new one away again.
     let (_, v) = a.post("safe/code", json!({})).await;
     let (code, t) = a.post("safe/confirm", json!({ "code": first })).await;
-    assert!(code == 403 && t["error"].as_str().unwrap().contains(&format!("your older code, {name}")), "{t}");
+    assert!(code == 403 && t["error"].as_str().unwrap().contains(&format!("the previous code, {name}")), "{t}");
     assert_eq!(a.get("safe").await.1["recovery"]["name"], name.as_str(), "the older one counts until then");
     assert_eq!(a.post("safe/confirm", json!({ "code": v["code"] })).await.0, 200);
     assert_eq!(a.get("safe").await.1["recovery"]["name"], v["name"]);
@@ -124,7 +125,7 @@ async fn a_copy_opens_with_its_paper_and_brings_back_what_is_missing() {
     assert_eq!(names(&dir), ["Data", "READ ME.txt", MARK]);
     let v = mark(&dir);
     assert!(v["name"] == name.as_str() && v["chats"] == 12 && v["memory"] == 2 && v["pictures"] == 4 && v["alone"] == false, "{v}");
-    assert!(std::fs::read_to_string(dir.join("READ ME.txt")).unwrap().contains(&format!("The recovery code named {name} that you made on 20")));
+    assert!(std::fs::read_to_string(dir.join("READ ME.txt")).unwrap().contains(&format!("recovery code {name} created on 20")));
     // Only the paper opens it, and nothing of a person can be read in it.
     for k in ["Data/northstar.key", "Data/backups/northstar.key"] { let v: Value = serde_json::from_slice(&std::fs::read(dir.join(k)).unwrap()).unwrap(); let l = v["locks"].as_array().unwrap(); assert!(l.len() == 1 && l[0]["kind"] == "recovery", "{v}"); }
     for (n, b) in files(&dir) { for t in ["Hello 3", "Likes tea", "About 3"] { assert!(!b.windows(t.len()).any(|w| w == t.as_bytes()), "{t} is in {n}"); } }
@@ -138,7 +139,7 @@ async fn a_copy_opens_with_its_paper_and_brings_back_what_is_missing() {
     assert!(second != dir && mark(&second)["name"] == new_name.as_str() && dir.join(MARK).is_file(), "always a folder of its own");
     let before = files(&dir);
     let (c, e) = a.look(&dir, &new).await;
-    assert!(c == 403 && e["error"].as_str().unwrap().contains(&format!("recovery code named {name} that you made on")), "{e}");
+    assert!(c == 403 && e["error"].as_str().unwrap().contains(&format!("recovery code {name} created on")), "{e}");
     let l = a.get("safe/places").await.1["places"][0]["copies"].clone();
     assert_eq!(l.as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["ours"].as_bool().unwrap(), c["alone"].as_bool().unwrap())).collect::<Vec<_>>(), [(new_name.as_str(), true, false), (name.as_str(), true, false)], "the newest first: {l}");
 
@@ -162,7 +163,7 @@ async fn a_copy_opens_with_its_paper_and_brings_back_what_is_missing() {
     let now = b.chats().await;
     for (id, c) in &was { assert_eq!(&now[id], c, "{id} of B was changed"); }
     for (id, c) in a.chats().await { assert!(now.get(&id) == Some(&c) || ["c_chat0002", "c_chat0005"].contains(&id.as_str()), "{id} did not come back as it was"); }
-    assert!(now.values().any(|c| c["title"] == "About 2 (from a safety copy)") && !now.contains_key("c_chat0005"));
+    assert!(now.values().any(|c| c["title"] == "About 2 (from a backup)") && !now.contains_key("c_chat0005"));
     assert_eq!(files(&dir), before, "nothing was written into the copy");
     assert!(!b.to.join("from-a-copy").exists(), "and it is closed again");
     // Once more: nothing is new.
@@ -255,7 +256,7 @@ async fn cut_off_at_any_moment() {
         a.again(&[]);
         let (g, l) = (a.get("safe").await.1, a.whole());
         if at == "safe-named" { assert!(g["job"].is_null() && l.iter().any(|p| p != &good && g["last"]["path"] == p.to_str().unwrap()), "it got its name in time, so it counts: {g}"); }
-        else { assert!(g["job"]["state"] == "failed" && g["job"]["error"].as_str().unwrap().contains("Make the copy again") && g["last"]["path"] == good.to_str().unwrap(), "{at}: {g}"); }
+        else { assert!(g["job"]["state"] == "failed" && g["job"]["error"].as_str().unwrap().contains("Start the backup again") && g["last"]["path"] == good.to_str().unwrap(), "{at}: {g}"); }
         assert!(names(&a.stick).iter().all(|n| !n.ends_with(".half")), "{at}: {:?}", names(&a.stick));
         for p in l { assert_eq!(mark(&p)["chats"], 10); }
     }
@@ -295,12 +296,12 @@ async fn a_full_drive_and_a_copy_that_went_wrong() {
     // Not enough room: nothing is begun.
     a.again(&[("NORTHSTAR_TEST_FREE", "20980000")]);
     let (c, v) = a.post("safe/copy", json!({ "to": a.stick })).await;
-    assert!(c == 507 && v["error"].as_str().unwrap().contains("not enough room"), "{v}");
+    assert!(c == 507 && v["error"].as_str().unwrap().contains("Insufficient space"), "{v}");
     // It looked like enough, and ran full at any file.
     for n in [0, 3000, 5000, 9000, 14_000, 17_000, 40_000, 100_000] {
         a.again(&[("NORTHSTAR_TEST_FULL", &n.to_string())]);
         let j = a.copy().await;
-        assert!(j["state"] == "failed" && j["error"] == "That drive is full. Your data is as it was, and no half copy counts.", "{n}: {j}");
+        assert!(j["state"] == "failed" && j["error"] == "The destination drive is full. No data was changed, and the incomplete backup was removed.", "{n}: {j}");
         assert_eq!(names(&a.stick).len(), 1, "{n}: {:?}", names(&a.stick));
     }
     // Damaged between writing and looking at it: it doesn't count.
@@ -322,18 +323,18 @@ async fn links_and_other_peoples_folders() {
     a.code().await;
     let good = a.good_copy().await;
     // Somebody has put links there that look like copies, whole and half, and lead to a real one elsewhere.
-    let far = a.to.parent().unwrap().join("Far/Northstar safety copy 2020-01-01 0000");
+    let far = a.to.parent().unwrap().join("Far/Northstar backup 2020-01-01 0000");
     std::fs::create_dir_all(&far).unwrap();
     for (n, b) in files(&good) { let p = far.join(n); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, b).unwrap(); }
     let was = files(&far);
-    let (link, half) = (a.stick.join("Northstar safety copy 2020-01-01 0000"), a.stick.join("Northstar safety copy 2020-01-02 0000.half"));
+    let (link, half) = (a.stick.join("Northstar backup 2020-01-01 0000"), a.stick.join("Northstar backup 2020-01-02 0000.half"));
     symlink(&far, &link).unwrap();
     symlink(&far, &half).unwrap();
     // Half a copy that another computer is writing right now, and a folder that isn't Northstar's.
-    let theirs = a.stick.join("Northstar safety copy 2020-01-03 0000.half");
+    let theirs = a.stick.join("Northstar backup 2020-01-03 0000.half");
     std::fs::create_dir(&theirs).unwrap();
     std::fs::write(theirs.join(MARK), r#"{"northstar":"safety copy","whole":false,"store":"somebody else"}"#).unwrap();
-    let other = a.stick.join("Northstar safety copy of my holiday");
+    let other = a.stick.join("Northstar backup of my holiday");
     std::fs::create_dir(&other).unwrap();
     std::fs::write(other.join("beach.jpg"), "sand").unwrap();
     assert_eq!(a.get("safe/places").await.1["places"][0]["copies"].as_array().unwrap().len(), 1);
@@ -345,7 +346,7 @@ async fn links_and_other_peoples_folders() {
     symlink(&far, good.join("Data/attachments")).unwrap();
     std::fs::write(good.join("mine.txt"), "mine").unwrap();
     let (c, v) = a.post("safe/drop", json!({ "path": good })).await;
-    assert!(c == 409 && v["error"].as_str().unwrap().contains("other files in that folder") && good.join("Data/northstar.db").is_file(), "{v}");
+    assert!(c == 409 && v["error"].as_str().unwrap().contains("contains other files") && good.join("Data/northstar.db").is_file(), "{v}");
     std::fs::remove_file(good.join("mine.txt")).unwrap();
     assert_eq!(a.post("safe/drop", json!({ "path": good })).await.0, 200);
     assert!(!good.exists() && files(&far) == was);
@@ -368,7 +369,7 @@ async fn from_afar_only_once_more_to_the_same_place() {
     let own = [("tailscale-user-login", "me@example.test"), ("x-forwarded-for", "100.64.0.0")];
     let (c, v) = a.ask_as(&own, "GET", "/api/v1/manage/safe", Value::Null).await;
     assert!(c == 200 && v["here"] == false, "{c} {v}");
-    for s in ["code", "confirm", "place", "auto", "look", "back", "drop"] { assert_eq!(a.ask_as(&own, "POST", &format!("/api/v1/manage/safe/{s}"), json!({ "path": a.stick, "to": a.stick })).await.0, 403, "{s}"); }
+    for s in ["code", "confirm", "pick", "place", "auto", "look", "back", "drop"] { assert_eq!(a.ask_as(&own, "POST", &format!("/api/v1/manage/safe/{s}"), json!({ "path": a.stick, "to": a.stick })).await.0, 403, "{s}"); }
     assert_eq!(a.ask_as(&own, "GET", "/api/v1/manage/safe/places", Value::Null).await.0, 403);
     assert_eq!(a.ask_as(&own, "POST", "/api/v1/manage/safe/copy", json!({ "to": a.stick })).await.0, 409, "no place was set here yet");
     let first = a.good_copy().await;
@@ -398,12 +399,12 @@ async fn kept_fresh_by_itself() {
     let j = a.job().await; // asked once: between two asks it can have ended
     assert!(j.is_null() || j["alone"] == true, "nobody has to close anything: {j}");
     // One that says it was made so, and isn't in this Northstar's list. And one in the list whose folder says that somebody pressed for it.
-    let strange = a.stick.join("Northstar safety copy 2020-05-05 0000");
+    let strange = a.stick.join("Northstar backup 2020-05-05 0000");
     std::fs::create_dir(&strange).unwrap();
     let mut v = mark(&pressed);
     (v["alone"], v["made"]) = (json!(true), json!(5));
     std::fs::write(strange.join(MARK), v.to_string()).unwrap();
-    let begun = a.stick.join("Northstar safety copy 2020-05-06 0000");
+    let begun = a.stick.join("Northstar backup 2020-05-06 0000");
     std::fs::create_dir(&begun).unwrap();
     (v["alone"], v["made"]) = (json!(false), json!(6));
     std::fs::write(begun.join(MARK), v.to_string()).unwrap();
@@ -430,13 +431,13 @@ async fn kept_fresh_by_itself() {
     a.old.say("GET /gw/status", 200, json!({ "busy": 1 }));
     a.post("safe/auto", json!({ "on": true })).await;
     let why = async |w: &str| a.until("safe", |v| v["auto"]["why"].as_str().unwrap().contains(w)).await;
-    why("making or answering something").await;
+    why("Waiting for the current job to finish.").await;
     assert_eq!(alone(&a), l);
     // The drive is pulled out: no error, only a line on the page, and it goes on when it is back.
     let away = a.stick.with_file_name("Away");
     moved(&a.stick, &away);
     a.old.say("GET /gw/status", 200, json!({}));
-    let g = why("isn't there right now").await;
+    let g = why("Drive not connected.").await;
     assert!(g["job"].is_null() && g["auto"]["next"].as_i64().is_some(), "{g}");
     assert!(!a.stick.exists());
     // Its days can be changed meanwhile.
@@ -454,7 +455,7 @@ async fn by_itself_and_gone_wrong() {
     a.code().await;
     a.post("safe/auto", json!({ "on": true, "every": "month", "to": a.stick })).await;
     a.again(&[("NORTHSTAR_TEST_DAY", "3600000"), ("NORTHSTAR_TEST_FULL", "9000")]);
-    let g = a.until("safe", |v| v["auto"]["why"].as_str().unwrap().contains("That drive is full")).await;
+    let g = a.until("safe", |v| v["auto"]["why"].as_str().unwrap().contains("The destination drive is full")).await;
     assert!(g["job"].is_null() && names(&a.stick).is_empty(), "{g} {:?}", names(&a.stick));
     for at in ["safe-database", "safe-named"] {
         a.m.kill();
@@ -469,4 +470,79 @@ async fn by_itself_and_gone_wrong() {
     // That one got its name in the last moment: it counts, and it is in the list of those that may be cleared away.
     let note: Value = serde_json::from_slice(&std::fs::read(a.r.0.join("manage/safe.json")).unwrap()).unwrap();
     assert!(note["alone"].as_array().unwrap().len() == 1 && note["auto"]["made"] == note["last"]["at"] && note.get("going").is_none(), "{note}");
+}
+
+/// What is written beside a backup, for everybody to read, is believed only when it was Northstar that wrote it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_backup_says_of_itself() {
+    let a = pc(3).await;
+    let (code, _) = a.code().await;
+    let d = a.good_copy().await;
+    let (c, v) = a.look(&d, &code).await;
+    assert!(c == 200 && v["made"] == mark(&d)["made"] && v["computer"] == mark(&d)["computer"] && v["left"] == json!([]), "{v}");
+    for (k, to) in [("made", json!(4_102_444_800_000u64)), ("computer", json!("SOMEBODY-ELSE")), ("seal", Value::Null)] {
+        let was = std::fs::read(d.join(MARK)).unwrap();
+        let mut m = mark(&d);
+        m[k] = to;
+        std::fs::write(d.join(MARK), m.to_string()).unwrap();
+        let (c, v) = a.look(&d, &code).await;
+        assert_eq!((c, &v["state"], &v["made"], &v["computer"]), (200, &json!("looked"), &Value::Null, &Value::Null), "{k}: {v}");
+        assert_eq!(v["left"], json!(["The date and PC name of this backup were changed after it was made. Its contents are verified separately."]), "{k}");
+        std::fs::write(d.join(MARK), was).unwrap();
+    }
+}
+/// A picture of a chat is damaged in the backup, and the chat is here, whole: it doesn't come in once more without its picture.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_picture_makes_no_second_chat() {
+    let a = pc(3).await;
+    let (code, _) = a.code().await;
+    let d = a.good_copy().await;
+    for p in files(&d).into_keys().filter(|n| n.starts_with("Data/attachments/")) { let p = d.join(p); let mut x = std::fs::read(&p).unwrap(); x[20] ^= 1; std::fs::write(&p, x).unwrap(); }
+    // One is gone here, one has gone on since, and one is as it was.
+    a.ask_as(&[], "POST", "/gw/chats/delete", json!({ "ids": ["c_chat0000"], "forever": true })).await;
+    let mut on = a.chats().await["c_chat0001"].clone();
+    on["messages"].as_array_mut().unwrap().push(json!({ "id": "u9", "role": "user", "text": "And then?" }));
+    on["updated"] = json!(9000);
+    a.save(on).await;
+    let was = a.chats().await;
+    let (c, v) = a.look(&d, &code).await;
+    assert!(c == 200 && parts(&v, "chats")[3] == 0, "{v}");
+    a.post("safe/back", json!({})).await;
+    let j = a.over().await;
+    assert_eq!((&j["state"], parts(&j, "chats")[3]), (&json!("done"), 0), "{j}");
+    let now = a.chats().await;
+    for (id, c) in &was { assert_eq!(&now[id], c, "{id}"); }
+    assert!(now.keys().filter(|k| !was.contains_key(*k)).all(|k| k == "c_chat0000"), "{:?}", now.keys());
+}
+/// Another drive at the same letter. Nobody finds their backup on it, and somebody else finds this PC's name.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_drive_at_the_same_place() {
+    let mut a = pc(3).await;
+    a.code().await;
+    std::fs::write(a.stick.join(".number"), "1111").unwrap();
+    assert_eq!(a.post("safe/auto", json!({ "on": true, "every": "day", "to": a.stick })).await.0, 200);
+    a.good_copy().await;
+    let away = a.stick.with_file_name("His");
+    moved(&a.stick, &away);
+    std::fs::create_dir_all(&a.stick).unwrap();
+    std::fs::write(a.stick.join(".number"), "2222").unwrap();
+    const OTHER: &str = "A different drive is connected here. Connect the backup drive, or select this one as the new destination.";
+    let (c, v) = a.post("safe/copy", json!({ "to": a.stick })).await;
+    assert_eq!((c, v["error"].as_str().unwrap()), (409, OTHER));
+    // By itself neither: it waits and says why.
+    a.again(&[("NORTHSTAR_TEST_DAY", "200")]);
+    let end = Instant::now() + Duration::from_secs(20);
+    loop { let v = a.get("safe").await.1; if v["auto"]["why"] == OTHER { break; } assert!(Instant::now() < end, "{}", v["auto"]); tokio::time::sleep(Duration::from_millis(50)).await; }
+    assert_eq!(names(&a.stick), [".number"]);
+    a.again(&[]);
+    // His own again.
+    std::fs::remove_dir_all(&a.stick).unwrap();
+    moved(&away, &a.stick);
+    a.good_copy().await;
+    // Or this one from now on, because he picked it.
+    std::fs::write(a.stick.join(".number"), "3333").unwrap();
+    assert_eq!(a.post("safe/auto", json!({ "on": true, "every": "day", "to": a.stick })).await.0, 200, "the switch alone picks nothing");
+    assert_eq!(a.post("safe/copy", json!({ "to": a.stick })).await.0, 409);
+    assert_eq!(a.post("safe/auto", json!({ "on": true, "every": "day", "to": a.stick, "picked": true })).await.0, 200);
+    a.good_copy().await;
 }

@@ -146,7 +146,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
     if door.login.on() {
         // With the cookie: the page's word is worked out from it, before it is cut out of the request.
         let raw = if matches!(path.as_str(), "/" | "/index.html") { door.login.raw_of(req.headers()) } else { String::new() };
-        match door.login.gate(&door.settings, &who, &rules, &method, &path, req.headers_mut()).await { Ok(s) => *seat = s, Err(r) => { finish(req.into_body()).await; return r } }
+        match door.login.gate(&door.settings, &who, &rules, &method, &path, req.headers_mut()).await { Ok(mut s) => { if let Some(b) = s.browser.take() { req.extensions_mut().insert(b); } *seat = s; } Err(r) => { finish(req.into_body()).await; return r } }
         if let Ok(v) = HeaderValue::from_str(&raw) { req.headers_mut().insert(page::RAW_WORD, v); }
         if let Some(p) = seat.path.take() {
             let to = match req.uri().query() { Some(q) => format!("{p}?{q}"), None => p.clone() };

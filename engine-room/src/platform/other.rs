@@ -85,6 +85,10 @@ pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
 }
 /// The disk itself that a folder is on. Two of them here can still be two parts of one disk: a Mac doesn't say.
 pub fn pieces(folder: &std::path::Path) -> Vec<String> { if cfg!(target_os = "macos") { Vec::new() } else { disk(folder).map(|d| d.0).into_iter().collect() } }
+/// The biggest file that a folder's drive can hold. Here nobody is asked: a file that is too big ends with the system's own error.
+pub fn largest_file(_: &std::path::Path) -> Option<u64> { None }
+/// Every file takes whole blocks of this size on a folder's drive.
+pub fn block(folder: &std::path::Path) -> Option<u64> { Some(std::os::unix::fs::MetadataExt::blksize(&std::fs::metadata(folder).ok()?)) }
 /// Only Windows asks for a disk.
 pub fn no_windows() {}
 /// What is plugged in: a Mac shows each in a folder of its own.
@@ -92,6 +96,9 @@ pub fn drives() -> Vec<super::Drive> {
     let own = disk(std::path::Path::new("/")).map(|d| d.0);
     std::fs::read_dir("/Volumes").into_iter().flatten().flatten().filter_map(|e| { let (id, free, total) = disk(&e.path())?; (Some(id) != own).then(|| super::Drive { path: e.path(), name: e.file_name().to_string_lossy().into_owned(), free, total }) }).collect()
 }
+/// Only Windows is asked for the number of a drive.
+pub fn volume(_: &std::path::Path) -> Option<String> { None }
+pub fn connected(folder: &std::path::Path) -> bool { folder.is_dir() }
 /// A file that was unpacked may be run.
 pub fn runnable(p: &std::path::Path) { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)); }
 /// Starts a program that goes on when this one and everything it belongs to is ended.

@@ -31,6 +31,7 @@ fn begin(r: &Root, old: u16, port: u16, beside: bool) -> Child {
     let mut c = Command::new(env!("CARGO_BIN_EXE_northstar"));
     c.args(["serve", "--root"]).arg(&r.0).args(["--port", &port.to_string(), "--beside", &old.to_string(), "--data"]).arg(up.join("Copy")).env("NORTHSTAR_TEST_TAILSCALE", up.join("ts").join(format!("tailscale{}", std::env::consts::EXE_SUFFIX))).env("NORTHSTAR_TEST_FILES", "1").stdout(Stdio::piped());
     if beside { c.env("NORTHSTAR_TEST_BESIDE", "1"); }
+    if std::fs::read_to_string(r.0.join("config/engine-room.json")).is_ok_and(|t| t.contains("engines")) { c.args(["--engines", "new", "--downloads", "new"]); } // Settings needs both
     c.spawn().unwrap()
 }
 fn line(c: &mut Child) -> String { let (mut out, mut b) = (String::new(), [0u8; 1]); while !out.ends_with('\n') { if c.stdout.as_mut().unwrap().read(&mut b).unwrap() == 0 { break; } out.push(b[0] as char); } out.trim().to_string() }
@@ -602,6 +603,57 @@ async fn locked_files_wait_for_the_password() {
     soon("open without a sign-in", async || m.get(DESK, "/gw/chats/c_made0001", "").await.v()["title"] == "Kept").await;
     m.again();
     assert_eq!(m.get(DESK, "/gw/chats/c_made0001", "").await.code, 200, "and by itself from then on");
+}
+
+/// A page that was left open can't make a recovery code, and a code that nobody typed back turns nothing off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recovery_code_asks_who_you_are() {
+    let mut m = room().await;
+    m.r.set("engine-room.json", &json!({ "frame": "new", "manage": "new", "engines": "new" }));
+    m.r.do_this(&json!({}));
+    m.again();
+    // Without a sign-in there is nothing to ask for.
+    let code = async |m: &Room, c: &str, b: Value| m.post(DESK, "/api/v1/manage/safe/code", c, b).await;
+    let confirm = async |m: &Room, c: &str, b: Value| m.post(DESK, "/api/v1/manage/safe/confirm", c, b).await;
+    let recover = async |m: &Room, t: &Value| m.post(DESK, "/api/v1/login/recover", "", json!({ "code": t })).await;
+    let notes = async |m: &Room, c: &str| m.get(DESK, "/api/v1/manage/safe", c).await.v()["notices"].to_string();
+    let a = code(&m, "", json!({})).await;
+    assert_eq!(a.code, 200, "{}", a.text);
+    let paper = a.v()["code"].clone();
+    assert_eq!(confirm(&m, "", json!({ "code": paper })).await.code, 200);
+    assert!(!notes(&m, "").await.contains("recovery code"), "the first one replaces nothing");
+    let c = m.signed(DESK).await;
+    let proof = json!({ "password": WORD });
+    for b in [json!({}), json!({ "proof": {} }), json!({ "proof": { "password": "seven blue heron" } })] { let a = code(&m, &c, b).await; assert!(a.code == 403 && a.v().get("code").is_none(), "{}", a.text); }
+    // Made with the password, and the page closed before it was typed back: it turns nothing off, and the paper still counts.
+    let a = code(&m, &c, json!({ "proof": proof })).await;
+    assert_eq!(a.code, 200, "{}", a.text);
+    let new = a.v()["code"].clone();
+    assert_eq!(recover(&m, &new).await.code, 403);
+    assert_eq!(m.get(DESK, "/gw/status", "").await.code, 401, "still on");
+    // Another browser of this computer that is signed in has to show who it is too, and so has this one after a restart.
+    let other = m.signed(DESK).await;
+    assert_eq!(confirm(&m, &other, json!({ "code": new })).await.code, 403);
+    m.again();
+    assert_eq!(confirm(&m, &c, json!({ "code": new })).await.code, 403);
+    assert_eq!(confirm(&m, &c, json!({ "code": new, "proof": proof })).await.code, 200);
+    assert!(notes(&m, &c).await.contains("new recovery code"), "every page says it: {}", notes(&m, &c).await);
+    assert_eq!(recover(&m, &paper).await.code, 403, "the old one is over");
+    // The browser that has just shown it needn't once more for what it made.
+    let last = code(&m, &c, json!({ "proof": proof })).await.v()["code"].clone();
+    let a = confirm(&m, &c, json!({ "code": last })).await;
+    assert_eq!(a.code, 200, "{}", a.text);
+    // And the same while the password locks the files.
+    let a = m.post(DESK, "/api/v1/manage/login/files", &c, json!({ "on": true, "proof": proof })).await;
+    assert_eq!(a.code, 200, "{}", a.text);
+    let a = code(&m, &c, json!({ "proof": proof })).await;
+    assert_eq!(a.code, 200, "{}", a.text);
+    let locked = a.v()["code"].clone();
+    assert_eq!(confirm(&m, &c, json!({ "code": locked })).await.code, 200);
+    m.again();
+    assert_eq!(m.get(DESK, "/api/v1/health", "").await.v()["locked"], true, "still only the password or the code");
+    assert_eq!((recover(&m, &last).await.code, recover(&m, &locked).await.code), (403, 200));
+    soon("open without a sign-in", async || m.get(DESK, "/gw/status", "").await.code == 200).await;
 }
 
 /// A store that can't be opened: without the sign-in the old gateway answers from the old files, as ever. With it nobody does. The program runs

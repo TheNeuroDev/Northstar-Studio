@@ -67,7 +67,8 @@ struct Question { bytes: [u8; 32], what: What, name: String, who: String, at: i6
 struct State { keys: Option<Keys>, /// login.json is there and can't be read: nobody comes in.
     broken: bool, devices: Vec<Device>, tries: Tries, asked: Vec<Question>,
     invite: Option<invite::Invite>, /// The device that came in with a code, and when: it may add its own passkey, once, with nothing else to show.
-    welcome: Option<(String, i64)> }
+    welcome: Option<(String, i64)>, /// The browser that showed who it is for a new recovery code, and when: it types that one back with nothing else to show.
+    proved: Option<(String, i64)> }
 impl State { /// How long a device may rest before it has to sign in again. 0: as long as it likes.
     fn idle(&self) -> i64 { self.keys.as_ref().map_or(0, |k| k.after * MINUTE) } }
 pub struct Login {
@@ -91,7 +92,11 @@ pub struct At<'a> { pub who: &'a Caller, from: String, pub host: String, pub ori
 /// What the check found, for the answer: what ends it when the sign-in does.
 #[derive(Default)]
 pub struct Seat { end: Option<CancellationToken>, on: bool, /// The address that is meant, when it came with a device's word in it.
-    pub path: Option<String> }
+    pub path: Option<String>, /// The browser that is signed in: its cookie is taken off before anybody else sees the request.
+    pub browser: Option<Browser> }
+/// Which browser asks, for `for_a_code`. Never the cookie itself, only its hash.
+#[derive(Clone)]
+pub struct Browser(String);
 
 /// A cookie counts only for the kind of caller that got it, and on the tailnet only for that account.
 fn who_key(w: &Caller) -> String { if let Caller::Tailnet { login } = w { format!("tailnet {login}") } else { w.word().into() } }
@@ -209,7 +214,7 @@ impl Login {
         let s = self.state();
         let idle = s.idle();
         let d = s.devices.iter().find(|d| d.who == who && d.counts(t, idle) && brought.iter().any(|(_, h)| *h == d.hash))?;
-        Some(Seat { end: Some(d.end.clone()), on: true, path: None })
+        Some(Seat { end: Some(d.end.clone()), on: true, path: None, browser: Some(Browser(d.hash.clone())) })
     }
     /// A page in Code's preview runs in a sandbox, so what it loads comes without the cookie. The page puts this word of its device into the
     /// address instead, and it opens files of Code's projects, as long as that device is signed in: /gw/code/raw/<word>/<project>/...
@@ -217,7 +222,7 @@ impl Login {
         let (word, rest) = path.strip_prefix(RAW)?.split_once('/').filter(|(w, _)| w.len() == 32 && matches!(*m, Method::GET | Method::HEAD))?;
         let (who, t, s) = (who_key(who), now(), self.state());
         let d = s.devices.iter().find(|d| d.who == who && d.counts(t, s.idle()) && password::same(raw_word(&d.hash).as_bytes(), word.as_bytes()))?;
-        Some(Seat { end: Some(d.end.clone()), on: true, path: Some(format!("{RAW}{rest}")) })
+        Some(Seat { end: Some(d.end.clone()), on: true, path: Some(format!("{RAW}{rest}")), browser: None })
     }
     /// That word, for the page of this browser (page.rs, and the answer to "here").
     pub fn raw_of(&self, h: &HeaderMap) -> String { let c = cookies(h); self.raw(&c) }
@@ -432,6 +437,16 @@ impl Login {
         self.may_try(&which).await?;
         match self.beside(move |_| data::key::knows_code(&p, &typed)).await? { Ok(true) => { self.was_right(&which).await; Ok(()) } Ok(false) => Err(self.wrong(&which, "That is not the recovery code of this computer.")), Err(e) => Err(self.wrong(&which, &e.0)) }
     }
+    /// A recovery code (manage\safe.rs) turns this sign-in off, so making one asks once more who you are, and so does typing one back. Only
+    /// the browser that has just made one needn't: `back`.
+    pub async fn for_a_code(self: &Arc<Self>, at: &At<'_>, browser: Option<&Browser>, b: &Value, back: bool) -> Result<(), No> {
+        if !self.on() { return Ok(()); }
+        let just = |s: &State| s.proved.as_ref().is_some_and(|(hash, when)| (0..10 * MINUTE).contains(&(now() - when)) && browser.is_some_and(|b| b.0 == *hash));
+        if back && b.get("proof").is_none() && just(&self.state()) { return Ok(()); }
+        self.prove(at, b).await?;
+        self.state().proved = browser.map(|b| (b.0.clone(), now()));
+        Ok(())
+    }
     /// Could this device have a passkey for this address, and has none yet?
     fn fits_passkey(&self, at: &At) -> bool {
         let Some(name) = at.names_a_passkey() else { return false };
@@ -487,6 +502,7 @@ async fn read(m: &Method, body: Body) -> Result<(bool, Value), Response<Body>> {
     match if b.is_empty() { Ok(json!({})) } else { serde_json::from_slice::<Value>(&b) } { Ok(v) if v.is_object() => Ok((post, v)), _ => Err(files::problem(400, "That request can't be read.")) }
 }
 const JSON: [(header::HeaderName, &str); 3] = [(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")];
+pub fn refused(n: No) -> Response<Body> { say(Err(n)) }
 fn say(r: Result<Said, No>) -> Response<Body> {
     match r {
         Ok(s) => {

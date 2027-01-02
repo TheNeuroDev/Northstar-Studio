@@ -185,8 +185,8 @@ jobs:
           $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DEBUG = (Resolve-Path target\debug\northstar.exe).Path; $env:NORTHSTAR_TEST_STANDIN = (Resolve-Path target\debug\examples\stand_in.exe).Path; $bad = 0
           foreach ($t in 'manage_update_test', 'deploy_rollback_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
           exit $bad
-      # The file that "Move to another PC" makes, opened with what every Windows has, and taken in by a second Northstar.
-      - name: Move to another PC
+      # The file that "Transfer to another PC" makes, opened with what every Windows has, and taken in by a second Northstar.
+      - name: Transfer to another PC
         if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
         shell: powershell
         run: |

@@ -60,6 +60,14 @@ impl Whole {
     }
     /// Has this one every message of the other, at its place?
     pub fn has(&self, o: &Whole) -> bool { let l: HashSet<String> = self.marks().into_iter().collect(); o.marks().iter().all(|m| l.contains(m)) }
+    /// The same without its pictures: one that is damaged in a backup stands there as an empty text.
+    fn bare(&self) -> Res<Whole> {
+        let mut w = self.clone();
+        let mut none = |s: &str| Ok(s.starts_with("data:").then(String::new));
+        chats::texts(&mut w.chat, &mut none)?;
+        for m in w.branches.iter_mut().flat_map(|b| &mut b.1) { chats::texts(m, &mut none)?; }
+        Ok(w)
+    }
     fn part(&self, l: Vec<Value>) -> Value { let mut c = self.chat.clone(); if let Some(o) = c.as_object_mut() && (o.contains_key("messages") || !l.is_empty()) { o.insert("messages".into(), l.into()); } c }
 }
 
@@ -100,9 +108,10 @@ impl Data {
     }
     /// A chat from another computer. The same number with something else in it comes in as a second chat: its number is made from its content,
     /// so the next time it is known again.
-    pub fn bring_chat(&self, w: &Whole, really: bool) -> Res<Came> { self.bring_chat_from(w, really, "from another PC") }
-    /// `whence`: what the title of a second chat says.
-    pub fn bring_chat_from(&self, w: &Whole, really: bool, whence: &str) -> Res<Came> {
+    pub fn bring_chat(&self, w: &Whole, really: bool) -> Res<Came> { self.bring_chat_from(w, really, "from another PC", false) }
+    /// `whence`: what the title of a second chat says. `torn`: pictures of it are missing there. What is here with all its words counts as the
+    /// same chat then: it has the pictures, and nobody wants it once more without them.
+    pub fn bring_chat_from(&self, w: &Whole, really: bool, whence: &str, torn: bool) -> Res<Came> {
         let id = w.id().to_string();
         let state = |id: &str| -> Res<Option<bool>> { Ok(self.db()?.query_row("SELECT EXISTS(SELECT 1 FROM deleted WHERE kind = 'chats' AND item = c.n) FROM chats c WHERE owner = ?1 AND id = ?2", (ME, id), |r| r.get(0)).optional()?) };
         let Some(gone) = state(&id)? else {
@@ -112,7 +121,7 @@ impl Data {
             if really { self.add_whole(&id, w)?; }
             return Ok(Came::New);
         };
-        if let Some((ours, _)) = self.chat_whole(&id, true)? && ours.has(w) { return Ok(if gone { Came::Gone } else { Came::Here }); }
+        if let Some((ours, _)) = self.chat_whole(&id, true)? && (ours.has(w) || (torn && ours.bare()?.has(&w.bare()?))) { return Ok(if gone { Came::Gone } else { Came::Here }); }
         let second = format!("c_{}", crate::sha256_hex(format!("{id} {}", w.marks().join(" ")).as_bytes()).get(..24).unwrap_or_default());
         if let Some(gone) = state(&second)? { return Ok(if gone { Came::Gone } else { Came::Here }); }
         if really {

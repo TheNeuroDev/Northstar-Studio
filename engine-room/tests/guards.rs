@@ -102,6 +102,7 @@ fn table() -> Vec<Line> {
         ("POST", m("/safe/confirm"), json!({ "code": "x" }), [Yes, No, No], Shut),
         ("POST", m("/safe/copy"),    json!({}), [Yes, Yes, No], Shut), // to the same place once more
         ("POST", m("/safe/auto"),    json!({}), [Yes, No, No], Shut),
+        ("POST", m("/safe/pick"),    json!({}), [Yes, No, No], Shut),
         ("POST", m("/safe/drop"),    json!({ "path": "" }), [Yes, No, No], Shut),
         ("POST", m("/safe/look"),    json!({ "path": "" }), [Yes, No, No], Shut),
         ("POST", m("/safe/back"),    json!({}), [Yes, No, No], Shut),

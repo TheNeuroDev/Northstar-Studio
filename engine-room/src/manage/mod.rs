@@ -5,6 +5,7 @@
 //! computer is only for its owner, here or on a device of their own account.
 pub mod clean;
 pub mod health;
+pub mod kept;
 #[cfg(test)]
 mod keys;
 pub mod lockbox;
@@ -96,6 +97,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
     // Many gigabytes in or out: these two don't fit in memory.
     if path == "move/upload" && post { return move_in::upload(door, who, req).await; }
     if path == "move/file" && !post { return moving::file(door, who, req.headers()).await; }
+    let head = if post && matches!(path, "safe/code" | "safe/confirm") && here(who) { Some((req.headers().clone(), req.extensions().get::<crate::login::Browser>().cloned())) } else { None };
     let from = remote::address(req.headers());
     let body = if post {
         let Ok(b) = Limited::new(req.into_body(), 1 << 20).collect().await else { return files::problem(413, "That request is too big.") };
@@ -103,6 +105,10 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         if b.is_empty() { Map::new() } else { match serde_json::from_slice(&b) { Ok(Value::Object(m)) => m, _ => return files::problem(400, "That request can't be read.") } }
     } else { Map::new() };
     let ask = Ask { who, post, path, body };
+    if let Some((h, browser)) = head {
+        let at = crate::login::At::new(who, &door.settings.rules(), &h, door.data.as_ref(), door.data.as_ref().map(|d| d.places.clone()));
+        if let Err(n) = door.login.for_a_code(&at, browser.as_ref(), &Value::Object(ask.body.clone()), path == "safe/confirm").await { return crate::login::refused(n); }
+    }
     let (section, _) = path.split_once('/').unwrap_or((path, ""));
     let r = match section {
         "" if !post => Ok(first(door, who)),
