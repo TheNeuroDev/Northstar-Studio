@@ -32,7 +32,7 @@ const PARTS = {
       await box.locator('input[type="password"]').fill(WORD); await box.locator('text=Turn on').click(); await until('then the passkey, with the password as a proof', async () => await box.locator('text=Register passkey').isVisible());
       await box.locator('input[type="password"]').fill(WORD); await box.locator('text=Register passkey').click(); await until('it is there', async () => await pressed('passkey') && L.keys.length === 1); await wait(300); await shot('login-passkey');
       const a = posted('add')[0]; ok('what the browser said is passed on whole', a.passkey.id && a.passkey.client && a.passkey.attestation && JSON.parse(Buffer.from(a.passkey.client, 'base64url')).type === 'webauthn.create', a);
-      ok('one per address, so no more is offered here', !(await S.locator('text=Add a passkey for this address').isVisible()));
+      await until('one per address, so no more is offered here', async () => !(await S.locator('text=Add a passkey for this address').isVisible()));   // it fades
       await S.locator('text=Change').click(); await box.locator('[autocomplete="new-password"]').fill('another sentence'); await box.locator('text=Confirm with a passkey').click(); await until('the passkey proves it is you', () => L.word === 'another sentence'); ok('with a signature', !!posted('password').at(-1).proof.passkey.signature);
       await S.locator('text=/^Remove$/').click(); await box.locator('text=Use a passkey').click(); await until('removed', async () => await pressed('password') && !L.keys.length);
     }, 'localhost');
