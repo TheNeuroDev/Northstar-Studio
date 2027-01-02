@@ -62,7 +62,7 @@ jobs:
         run: python3 scripts/which-tests.py
 
   build:
-    name: "${{ needs.plan.outputs.all != 'false' && format('Build and test ({0})', matrix.name) || 'Build and test (left to the draft on top)' }}"
+    name: "Build and test (${{ needs.plan.outputs.all == 'false' && 'left to the draft on top' || matrix.name }})"
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.all != 'false' }}   # also when "Which tests" failed or was left out: then it runs
     strategy:
