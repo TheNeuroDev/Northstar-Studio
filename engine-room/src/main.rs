@@ -5,6 +5,9 @@
 //!   northstar serve --root ... --port 1250 --beside 1240     a test copy: in front of a gateway that already runs
 //!   northstar install [--plan] --root ...                unpacks Northstar's own files, which the program carries, into that folder,
 //!                                                        and removes what an older version left and this one no longer has
+//!   northstar window --root ... [--port 1240]         Northstar's own window (Windows): the page and nothing of a browser around it.
+//!                                                        With "shell": "new" in config\engine-room.json the front door answers, at
+//!                                                        this computer, only this window
 //!   northstar version
 //! Ends with 75 when it could not start: gateway.ps1 then runs without it, as before.
 mod access;
@@ -16,6 +19,7 @@ mod page;
 mod pass;
 mod platform;
 mod settings;
+mod shell;
 
 use access::{Ask, Caller};
 use axum::{Router, body::Body, extract::{ConnectInfo, Request, State, connect_info::Connected}, http::{HeaderValue, Method, Response, StatusCode, header}, serve::{IncomingStream, Listener}};
@@ -35,6 +39,11 @@ pub struct Door {
     upstream: String,
     /// Made at each start. The gateway takes what this door says about a caller only together with it.
     key: String,
+    /// Made at each start, and written to secrets\shell-key.txt while the window rule is on: Northstar's own window shows it once.
+    shell_key: String,
+    /// What the window gets for its key and sends from then on. Never on disk, and no script in a page can read it.
+    window_cookie: String,
+    shell_key_out: std::sync::atomic::AtomicBool,
     asked_owner: std::sync::Mutex<Instant>,
 }
 pub fn sha256_hex(b: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect() }
@@ -82,11 +91,42 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
             return files::problem(e.code, &e.say);
         }
     };
-    if path.starts_with("/api/v1/") { return own(door, &method, &path); }
-    if path == "/gw/whoami" { return whoami(&who, &rules); }
-    if let Some(r) = page::serve(door, &method, &path, req.uri().query(), req.headers()).await { return r; }
-    if let Some(r) = page::made(door, &method, &path, req.headers()).await { return r; }
-    door.pass(req, &who).await
+    if rules.window_only { door.shell_key_out(); }
+    let shown = h(access::WINDOW_KEY).is_some_and(|k| access::same(k, &door.shell_key));
+    let welcome = match access::window(&ask, &who, &trace, &rules, shown, access::has_cookie(h("cookie"), &door.window_cookie), |ip| door.settings.is_here(ip)) {
+        access::Window::Pass => false,
+        access::Window::Welcome => true,
+        access::Window::Refuse => {
+            log::line(&format!("refused {method} {path}: not Northstar's own window"));
+            let page = method == Method::GET && (ask.dest == Some("document") || ask.mode == Some("navigate") || h("accept").is_some_and(|a| a.contains("text/html")));
+            return if page { not_the_window() } else { files::problem(403, access::WINDOW_ONLY) };
+        }
+    };
+    let mut req = req;
+    mine_alone(req.headers_mut());
+    let mut r = answer(door, &who, &rules, &method, &path, req).await;
+    // For this start only, for this address only, and out of every script's reach. It is gone when the window's engine ends.
+    if welcome && let Ok(v) = HeaderValue::from_str(&format!("{}={}; Path=/; HttpOnly; SameSite=Strict", access::WINDOW_COOKIE, door.window_cookie)) { r.headers_mut().append(header::SET_COOKIE, v); }
+    r
+}
+async fn answer(door: &Arc<Door>, who: &Caller, rules: &access::Rules, method: &Method, path: &str, req: Request) -> Response<Body> {
+    if path.starts_with("/api/v1/") { return own(door, method, path); }
+    if path == "/gw/whoami" { return whoami(who, rules); }
+    if let Some(r) = page::serve(door, method, path, req.uri().query(), req.headers()).await { return r; }
+    if let Some(r) = page::made(door, method, path, req.headers()).await { return r; }
+    door.pass(req, who).await
+}
+/// The window's key and its cookie are between the window and this door: nothing behind the door gets them.
+fn mine_alone(h: &mut axum::http::HeaderMap) {
+    h.remove(access::WINDOW_KEY);
+    let Some(all) = h.get(header::COOKIE).and_then(|c| c.to_str().ok()) else { return };
+    if !all.contains(access::WINDOW_COOKIE) { return; }
+    match access::other_cookies(all).and_then(|rest| HeaderValue::from_str(&rest).ok()) { Some(v) => { h.insert(header::COOKIE, v); } None => { h.remove(header::COOKIE); } }
+}
+/// What a browser at this computer gets while the window rule is on: one calm page, and nothing of Northstar.
+fn not_the_window() -> Response<Body> {
+    const PAGE: &str = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Northstar</title><style>html{background:#07080d;color:#e8e9f0;font:16px/1.5 system-ui,sans-serif}body{margin:0;min-height:100vh;display:grid;place-items:center}p{margin:0;padding:24px;text-align:center}</style><p>Northstar runs in its own window.</p></html>";
+    files::answer(StatusCode::FORBIDDEN, &[(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'")], PAGE)
 }
 fn json(v: &serde_json::Value) -> Response<Body> { files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], v.to_string()) }
 /// The new addresses. Those of a paired helper (1.1) are 404 for everyone until then.
@@ -102,6 +142,13 @@ fn whoami(who: &Caller, r: &access::Rules) -> Response<Body> {
     json(&serde_json::json!({ "who": who.word(), "login": login, "owner": r.tailnet_owner, "isOwner": !login.is_empty() && login == r.tailnet_owner, "limited": !r.tailnet_allowed.iter().any(|a| a == "*"), "allowed": r.tailnet_allowed }))
 }
 impl Door {
+    /// Writes the window's key where the window finds it, once. Only a program that runs as the owner can read that folder.
+    fn shell_key_out(&self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.shell_key_out.swap(true, SeqCst) { return; }
+        let secrets = self.settings.root.join("secrets");
+        if let Err(e) = std::fs::create_dir_all(&secrets).and_then(|()| std::fs::write(secrets.join("shell-key.txt"), &self.shell_key)) { self.shell_key_out.store(false, SeqCst); log::line(&format!("secrets\\shell-key.txt: {e}")); }
+    }
     /// Looks again, in the background, which Tailscale account this computer uses, if the last look is older than that.
     fn owner_again(self: &Arc<Self>, age: Duration) {
         let Ok(mut at) = self.asked_owner.lock() else { return };
@@ -115,7 +162,7 @@ impl Door {
 struct Args { root: PathBuf, port: u16, beside: Option<u16>, parent: Option<u32> }
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
-    match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs>] [--parent <process>]\n       northstar install [--plan] --root <Northstar's Engine folder>\n       northstar version".into()) }
+    match a.next().as_deref() { Some("serve") => {} Some("version") => return Err(format!("northstar {VERSION} ({COMMIT})")), _ => return Err("usage: northstar serve --root <Northstar's Engine folder> [--port 1240] [--beside <port of a gateway that runs>] [--parent <process>]\n       northstar install [--plan] --root <Northstar's Engine folder>\n       northstar window --root <Northstar's Engine folder> [--port 1240]\n       northstar version".into()) }
     let (mut root, mut port, mut beside, mut parent) = (None, 1240, None, None);
     while let Some(k) = a.next() {
         let v = a.next().ok_or_else(|| format!("{k} needs a value"))?;
@@ -127,6 +174,7 @@ fn args() -> Result<Args, String> {
 
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("install") { return install::command(); }
+    if std::env::args().nth(1).as_deref() == Some("window") { return shell::command(); }
     let a = match args() { Ok(a) => a, Err(m) => { println!("{m}"); return if m.starts_with("northstar ") { ExitCode::SUCCESS } else { ExitCode::from(2) }; } };
     log::start(&a.root);
     let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(32).enable_all().build() else { return ExitCode::from(COULD_NOT_START) };
@@ -148,9 +196,8 @@ async fn run(a: Args) -> Result<(), String> {
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
     let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await.ok(); // localhost can mean this one: without it Windows waits first
     let behind = match a.beside { Some(p) => p, None => port_behind(port).await.ok_or("no free port for the gateway")? };
-    let mut raw = [0u8; 32];
-    getrandom::fill(&mut raw).map_err(|e| e.to_string())?;
-    let key = sha256_hex(&raw);
+    let fresh = || { let mut raw = [0u8; 32]; getrandom::fill(&mut raw).map(|()| sha256_hex(&raw)).map_err(|e| e.to_string()) };
+    let (key, shell_key, window_cookie) = (fresh()?, fresh()?, fresh()?);
     if a.beside.is_some() { // the gateway this program starts gets the key from it directly; one that runs already looks here
         let secrets = a.root.join("secrets");
         std::fs::create_dir_all(&secrets).and_then(|()| std::fs::write(secrets.join("door-key.txt"), &key)).map_err(|e| format!("secrets\\door-key.txt: {e}"))?;
@@ -161,8 +208,9 @@ async fn run(a: Args) -> Result<(), String> {
     let door = Arc::new(Door {
         settings: settings::Settings::new(a.root), page: page::Page::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
-        upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
+        upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, shell_key, window_cookie, shell_key_out: false.into(), asked_owner: std::sync::Mutex::new(Instant::now()),
     });
+    if door.settings.rules().window_only { door.shell_key_out(); }
     settings::refresh_owner(&door.settings).await; // before the first request
     log::line(&format!("front door {VERSION} ({COMMIT}) on {port}, gateway on {behind}"));
     let app = Router::new().fallback(enter).with_state(door.clone());

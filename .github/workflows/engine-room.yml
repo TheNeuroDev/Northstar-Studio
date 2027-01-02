@@ -79,6 +79,13 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\door_callers_test.ps1 -Exe ..\built\northstar.exe
 
+      # Northstar's own window, opened for real on this machine's desktop: what only it may reach, what its engine asks for
+      # outside this computer (nothing), and what stays when it is closed (nothing).
+      - name: Its own window
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\window_test.ps1 -Exe ..\built\northstar.exe
+
       # Today's gateway with the program in front of it: everything the page may count on, Voice Control's key, a slow
       # device, and what happens when either of the two stops.
       - name: In front of today's gateway

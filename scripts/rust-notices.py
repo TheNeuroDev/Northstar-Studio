@@ -17,7 +17,32 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 LICENSE_FILE = re.compile(r"(licen[cs]e|copying|copyright|notice|unlicense)([-_.].*)?$", re.I)
 HEAD = "## Rust libraries in northstar.exe"
-EXTRA = {}   # library name -> its license text, for one that ships none
+# The three libraries that speak to Windows' WebView2 ship no license file. This is the text in their own repository
+# (github.com/wravery/webview2-rs, LICENSE), copied whole on Jan 2, 2027.
+WEBVIEW2_RS = """MIT License
+
+Copyright (c) 2021 Bill Avery
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
+# webview2-com-sys also carries the loader of Microsoft's WebView2 SDK (WebView2LoaderStatic.lib), which goes into the program.
+# TO DO before a release: Microsoft's own license text for that SDK has to stand here too, copied from the SDK itself.
+EXTRA = {"webview2-com": WEBVIEW2_RS, "webview2-com-macros": WEBVIEW2_RS, "webview2-com-sys": WEBVIEW2_RS}   # library name -> its license text, for one that ships none
 
 
 def run(*cmd):

@@ -41,6 +41,8 @@ impl Settings {
             tailnet_from_here: c.get("allowTailnetFromThisPC") == Some(&Value::Bool(true)),
             other_users: c.get("allowOtherWindowsUsers") == Some(&Value::Bool(true)),
             helpers: Vec::new(),
+            // One switch per area, old or new. A missing or broken file: old.
+            window_only: self.config("engine-room.json").get("shell").and_then(Value::as_str) == Some("new"),
         }
     }
     /// Is this address one of this computer's own? Read again every 30 seconds.
@@ -101,6 +103,11 @@ mod tests {
         std::fs::write(root.join("config/northstar.json"), "{broken").unwrap();
         std::fs::write(root.join("config/agent-sandbox.json"), "{broken").unwrap();
         assert!(s.rules().public_host.is_empty() && s.rules().agent_user.is_some());
+        assert!(!s.rules().window_only);
+        std::fs::write(root.join("config/engine-room.json"), "{\"door\":\"new\",\"shell\":\"new\"}").unwrap();
+        assert!(s.rules().window_only);
+        std::fs::write(root.join("config/engine-room.json"), "{\"door\":\"new\",\"shell\":true}").unwrap();
+        assert!(!s.rules().window_only);
         assert!(s.is_here("127.0.0.1") && s.is_here("::ffff:127.0.0.1") && !s.is_here("203.0.113.9") && !s.is_here("x"));
         std::fs::remove_dir_all(root).unwrap();
     }

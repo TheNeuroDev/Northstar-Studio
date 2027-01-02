@@ -27,6 +27,13 @@ flate2 = "1.2" # build.rs packs Northstar's own files (desktop/) into the progra
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Services", "Win32_System_Threading"] }
 
+# Northstar's own window (src/shell/): the engine Windows brings (WebView2) in a window of Northstar's. Exact versions, because
+# how the window is closed off was measured with exactly these. webview2-com speaks an older `windows` than the line above.
+wry = { version = "=0.56.1", default-features = false, features = ["os-webview"] }
+tao = "=0.35.3"
+webview2-com = "=0.38.2"
+windows-wv = { package = "windows", version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
 [profile.release]
 opt-level = "s"
 lto = true
