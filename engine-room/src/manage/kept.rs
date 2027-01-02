@@ -352,8 +352,9 @@ pub fn write(w: &dyn Goes, d: &Data, to: &Path, pick: &Pick, free: u64) -> Res<O
     if let Some(t) = too_big(to, &lots) { return Err(Fault(format!("{ROOM}{t}"))); }
 
     at(&dir, std::fs::create_dir_all(&personal))?;
-    let mark = |made: Option<i64>, kinds: &Value| json!({ "northstar": "backup files", "format": 1, "store": d.mark(), "computer": platform::name(), "version": crate::VERSION, "made": made, "code": code.made, "name": code.name, "engine": w.door().settings.root.display().to_string(), "gpu": gpu(w.door()), "kinds": kinds }).to_string();
-    if was.is_null() { write_whole(&dir.join(MARK), mark(None, &json!({})).as_bytes())?; }
+    let mark = |made: Option<i64>, kinds: &Value| json!({ "northstar": "backup files", "format": 1, "store": d.mark(), "computer": platform::name(), "version": crate::VERSION, "made": made, "code": code.made, "name": code.name, "engine": w.door().settings.root.display().to_string(), "gpu": gpu(w.door()), "kinds": kinds });
+    let mark = |made: Option<i64>, kinds: &Value| super::safe::signed(&d.key, mark(made, kinds)).map(|v| v.to_string());
+    if was.is_null() { write_whole(&dir.join(MARK), mark(None, &json!({}))?.as_bytes())?; }
     write_whole(&dir.join(READ), read_me(&code).replace('\n', "\r\n").as_bytes())?;
     // Whoever has the new recovery code opens all of it with that one.
     for f in [personal.join("northstar.key"), personal.join("backups").join("northstar.key")] { if read_file(&f)?.as_deref() != Some(&paper[..]) { write_whole(&f, &paper)?; } }
@@ -424,7 +425,7 @@ pub fn write(w: &dyn Goes, d: &Data, to: &Path, pick: &Pick, free: u64) -> Res<O
     super::swap::point("kept-listed");
     for key in &done { let (n, bytes) = count(key, now_files.iter().chain(plains.values().flatten())); kinds.insert(key.to_string(), json!({ "n": n, "bytes": bytes, "at": made })); }
     let kinds = Value::Object(kinds);
-    write_whole(&dir.join(MARK), mark(Some(made), &kinds).as_bytes())?;
+    write_whole(&dir.join(MARK), mark(Some(made), &kinds)?.as_bytes())?;
     clear(&personal, k);
     if bad > 0 { left.push(format!("{bad} {} could not be read. They are listed in the log (front-door.log).", if bad == 1 { "file" } else { "files" })); }
     Ok(Some(Wrote { dir, new, kinds, left }))
@@ -503,7 +504,7 @@ pub fn remove(dir: &Path) -> io::Result<()> {
 enum Where { Plain(PathBuf), Sealed(PathBuf) }
 struct Entry { name: String, bytes: u64, ms: i64, sha256: String, at: Where }
 /// A large part that somebody wants to bring back from.
-pub struct Kept { pub dir: PathBuf, pub mark: Value, key: Key, entries: Vec<Entry>, folders: Vec<String>, /// What Northstar won't bring back, and why.
+pub struct Kept { pub dir: PathBuf, pub mark: Value, pub key: Key, entries: Vec<Entry>, folders: Vec<String>, /// What Northstar won't bring back, and why.
     pub left: Vec<String> }
 impl Kept {
     /// None: that code doesn't open it.

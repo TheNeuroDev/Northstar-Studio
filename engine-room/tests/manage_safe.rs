@@ -88,7 +88,7 @@ async fn no_copy_without_a_code_that_was_typed_back() {
     let b = pc(0).await;
     let g = a.get("safe").await.1;
     assert_eq!((&g["here"], &g["recovery"], &g["ways"]["paper"], &g["last"], &g["job"]), (&json!(true), &json!({ "is": "none", "made": null, "name": "" }), &json!(false), &json!(null), &json!(null)), "{g}");
-    assert_eq!((&g["holds"]["chats"], &g["holds"]["memory"], &g["auto"]), (&json!(3), &json!(2), &json!({ "on": false, "every": "week", "to": "", "next": null, "why": "" })), "{g}");
+    assert_eq!((&g["holds"]["chats"], &g["holds"]["memory"], &g["auto"]), (&json!(3), &json!(2), &json!({ "on": false, "every": "week", "to": "", "label": null, "away": false, "next": null, "why": "" })), "{g}");
     let copy = || a.post("safe/copy", json!({ "to": a.stick }));
     assert_eq!(copy().await.0, 409);
     assert_eq!(a.post("safe/auto", json!({ "on": true, "every": "day", "to": a.stick })).await.0, 409);
@@ -470,4 +470,79 @@ async fn by_itself_and_gone_wrong() {
     // That one got its name in the last moment: it counts, and it is in the list of those that may be cleared away.
     let note: Value = serde_json::from_slice(&std::fs::read(a.r.0.join("manage/safe.json")).unwrap()).unwrap();
     assert!(note["alone"].as_array().unwrap().len() == 1 && note["auto"]["made"] == note["last"]["at"] && note.get("going").is_none(), "{note}");
+}
+
+/// What is written beside a backup, for everybody to read, is believed only when it was Northstar that wrote it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_backup_says_of_itself() {
+    let a = pc(3).await;
+    let (code, _) = a.code().await;
+    let d = a.good_copy().await;
+    let (c, v) = a.look(&d, &code).await;
+    assert!(c == 200 && v["made"] == mark(&d)["made"] && v["computer"] == mark(&d)["computer"] && v["left"] == json!([]), "{v}");
+    for (k, to) in [("made", json!(4_102_444_800_000u64)), ("computer", json!("SOMEBODY-ELSE")), ("seal", Value::Null)] {
+        let was = std::fs::read(d.join(MARK)).unwrap();
+        let mut m = mark(&d);
+        m[k] = to;
+        std::fs::write(d.join(MARK), m.to_string()).unwrap();
+        let (c, v) = a.look(&d, &code).await;
+        assert_eq!((c, &v["state"], &v["made"], &v["computer"]), (200, &json!("looked"), &Value::Null, &Value::Null), "{k}: {v}");
+        assert_eq!(v["left"], json!(["The date and PC name of this backup were changed after it was made. Its contents are verified separately."]), "{k}");
+        std::fs::write(d.join(MARK), was).unwrap();
+    }
+}
+/// A picture of a chat is damaged in the backup, and the chat is here, whole: it doesn't come in once more without its picture.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_picture_makes_no_second_chat() {
+    let a = pc(3).await;
+    let (code, _) = a.code().await;
+    let d = a.good_copy().await;
+    for p in files(&d).into_keys().filter(|n| n.starts_with("Data/attachments/")) { let p = d.join(p); let mut x = std::fs::read(&p).unwrap(); x[20] ^= 1; std::fs::write(&p, x).unwrap(); }
+    // One is gone here, one has gone on since, and one is as it was.
+    a.ask_as(&[], "POST", "/gw/chats/delete", json!({ "ids": ["c_chat0000"], "forever": true })).await;
+    let mut on = a.chats().await["c_chat0001"].clone();
+    on["messages"].as_array_mut().unwrap().push(json!({ "id": "u9", "role": "user", "text": "And then?" }));
+    on["updated"] = json!(9000);
+    a.save(on).await;
+    let was = a.chats().await;
+    let (c, v) = a.look(&d, &code).await;
+    assert!(c == 200 && parts(&v, "chats")[3] == 0, "{v}");
+    a.post("safe/back", json!({})).await;
+    let j = a.over().await;
+    assert_eq!((&j["state"], parts(&j, "chats")[3]), (&json!("done"), 0), "{j}");
+    let now = a.chats().await;
+    for (id, c) in &was { assert_eq!(&now[id], c, "{id}"); }
+    assert!(now.keys().filter(|k| !was.contains_key(*k)).all(|k| k == "c_chat0000"), "{:?}", now.keys());
+}
+/// Another drive at the same letter. Nobody finds their backup on it, and somebody else finds this PC's name.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_drive_at_the_same_place() {
+    let mut a = pc(3).await;
+    a.code().await;
+    std::fs::write(a.stick.join(".number"), "1111").unwrap();
+    assert_eq!(a.post("safe/auto", json!({ "on": true, "every": "day", "to": a.stick })).await.0, 200);
+    a.good_copy().await;
+    let away = a.stick.with_file_name("His");
+    moved(&a.stick, &away);
+    std::fs::create_dir_all(&a.stick).unwrap();
+    std::fs::write(a.stick.join(".number"), "2222").unwrap();
+    const OTHER: &str = "A different drive is connected here. Connect the backup drive, or select this one as the new destination.";
+    let (c, v) = a.post("safe/copy", json!({ "to": a.stick })).await;
+    assert_eq!((c, v["error"].as_str().unwrap()), (409, OTHER));
+    // By itself neither: it waits and says why.
+    a.again(&[("NORTHSTAR_TEST_DAY", "200")]);
+    let end = Instant::now() + Duration::from_secs(20);
+    loop { let v = a.get("safe").await.1; if v["auto"]["why"] == OTHER { break; } assert!(Instant::now() < end, "{}", v["auto"]); tokio::time::sleep(Duration::from_millis(50)).await; }
+    assert_eq!(names(&a.stick), [".number"]);
+    a.again(&[]);
+    // His own again.
+    std::fs::remove_dir_all(&a.stick).unwrap();
+    moved(&away, &a.stick);
+    a.good_copy().await;
+    // Or this one from now on, because he picked it.
+    std::fs::write(a.stick.join(".number"), "3333").unwrap();
+    assert_eq!(a.post("safe/auto", json!({ "on": true, "every": "day", "to": a.stick })).await.0, 200, "the switch alone picks nothing");
+    assert_eq!(a.post("safe/copy", json!({ "to": a.stick })).await.0, 409);
+    assert_eq!(a.post("safe/auto", json!({ "on": true, "every": "day", "to": a.stick, "picked": true })).await.0, 200);
+    a.good_copy().await;
 }

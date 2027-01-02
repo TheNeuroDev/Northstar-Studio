@@ -94,6 +94,9 @@ pub fn drives() -> Vec<super::Drive> {
     let own = disk(std::path::Path::new("/")).map(|d| d.0);
     std::fs::read_dir("/Volumes").into_iter().flatten().flatten().filter_map(|e| { let (id, free, total) = disk(&e.path())?; (Some(id) != own).then(|| super::Drive { path: e.path(), name: e.file_name().to_string_lossy().into_owned(), free, total }) }).collect()
 }
+/// Only Windows is asked for the number of a drive.
+pub fn volume(_: &std::path::Path) -> Option<String> { None }
+pub fn connected(folder: &std::path::Path) -> bool { folder.is_dir() }
 /// A file that was unpacked may be run.
 pub fn runnable(p: &std::path::Path) { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)); }
 /// Starts a program that goes on when this one and everything it belongs to is ended.

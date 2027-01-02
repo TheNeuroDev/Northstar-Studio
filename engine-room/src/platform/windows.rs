@@ -477,6 +477,18 @@ pub fn drives() -> Vec<super::Drive> {
     unsafe { SetThreadErrorMode(was, std::ptr::null_mut()); }
     l
 }
+/// The number that a drive got when it was formatted: two drives at the same letter have two. None: it doesn't say, or it isn't there.
+pub fn volume(folder: &std::path::Path) -> Option<String> {
+    let root: Vec<u16> = disk(folder)?.0.encode_utf16().chain([0]).collect();
+    let (mut number, none) = (0u32, std::ptr::null_mut);
+    (unsafe { GetVolumeInformationW(root.as_ptr(), std::ptr::null_mut(), 0, &mut number, none(), none(), std::ptr::null_mut(), 0) } != 0 && number != 0).then(|| format!("{number:08x}"))
+}
+/// Is there a drive at this letter? Nothing is read from it, so one that sleeps goes on sleeping. Without a letter nobody can tell: true.
+pub fn connected(folder: &std::path::Path) -> bool {
+    let Some([d, b':', ..]) = folder.to_str().map(str::as_bytes) else { return true };
+    let i = d.to_ascii_uppercase().wrapping_sub(b'A');
+    i >= 26 || unsafe { GetLogicalDrives() } >> i & 1 == 1
+}
 /// What this computer calls itself.
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
 /// The folder that browsers save into. It can have been moved, and then only the registry knows where.
@@ -560,6 +572,15 @@ mod tests {
         let l = local(1_767_225_599_000); // the last second of 2025 in universal time
         assert!(l.year == 2025 || l.year == 2026, "{l:?}");
         assert_eq!((l.minute % 15, l.second), (14, 59), "{l:?}");
+    }
+    #[test]
+    fn a_drive_has_a_number_of_its_own() {
+        let c = std::env::temp_dir();
+        let n = volume(&c).unwrap();
+        assert!(n.len() == 8 && volume(c.ancestors().last().unwrap()) == Some(n), "the same from any folder of it");
+        assert!(connected(&c) && connected(std::path::Path::new("\\\\server\\share")));
+        let free = (b'D'..=b'Z').rev().map(|l| PathBuf::from(format!("{}:\\", char::from(l)))).find(|p| !connected(p)).unwrap();
+        assert!(volume(&free).is_none() && !free.exists());
     }
     #[test]
     fn memory_is_read_from_windows_own_counters() {

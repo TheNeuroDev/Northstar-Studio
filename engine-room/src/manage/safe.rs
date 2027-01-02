@@ -78,7 +78,12 @@ impl Work {
         Ok(())
     }
     /// It is over. The last word stays until the page closes it.
-    fn end(&self, v: Value) { if let Ok(mut s) = self.door.manage.safe.sizes.lock() { s.at = None; } if let Ok(mut j) = self.door.manage.safe.job.lock() { *j = None; } tell(&self.door, self.alone.clone().unwrap_or(v)); }
+    fn end(&self, v: Value) {
+        let s = &self.door.manage.safe;
+        if let Ok(mut s) = s.sizes.lock() { s.at = None; }
+        if let Ok(mut j) = s.job.lock() { *j = None; }
+        tell(&self.door, self.alone.clone().unwrap_or(v));
+    }
     fn failed(&self, e: &Fault, what: &str, kept: &str, full: &str) -> Value {
         if e.0 == STOPPED { return json!({ "do": self.what, "state": "stopped", "text": format!("Stopped. {kept}") }); }
         if let Some(t) = e.0.strip_prefix(kept::ROOM) { return json!({ "do": self.what, "state": "failed", "error": t }); }
@@ -136,6 +141,14 @@ fn about(dir: &Path) -> Option<Value> {
     if !dir.file_name()?.to_str()?.starts_with(NAME) || !real(dir, std::fs::Metadata::is_dir) || !real(&dir.join(MARK), |m| m.is_file() && m.len() < 1 << 16) { return None; }
     text::read(&std::fs::read(dir.join(MARK)).ok()?).map(|v| v.0).filter(|v| text::text(v.get("northstar")) == "backup")
 }
+/// The mark with a seal on it, and whether that seal is right. Everybody can read a mark and write into it; what it says of the date and the
+/// computer is shown as true only after the recovery code has opened the key.
+pub fn signed(k: &key::Key, mut v: Value) -> Res<Value> { let s = k.sign(&text::write(&v))?; if let Some(o) = v.as_object_mut() { o.insert("seal".into(), s.into()); } Ok(v) }
+pub fn is_signed(k: &key::Key, v: &Value) -> bool {
+    let mut v = v.clone();
+    let Some(Value::String(s)) = v.as_object_mut().and_then(|o| o.shift_remove("seal")) else { return false };
+    k.sign(&text::write(&v)).is_ok_and(|t| t == s)
+}
 fn whole(dir: &Path) -> Option<Value> { about(dir).filter(|v| v.get("made").and_then(Value::as_i64).is_some() && dir.extension().is_none_or(|e| e != "half")) }
 fn last_of(dir: &Path, v: &Value) -> Value { json!({ "path": dir.display().to_string(), "place": place_name(dir), "at": v.get("made"), "code": v.get("code"), "name": key::name(v), "bytes": v.get("bytes"), "chats": v.get("chats") }) }
 /// It is there, and good: that is written down before anything else is done.
@@ -148,8 +161,9 @@ fn keep(root: &Path, dir: &Path, v: &Value) -> Res<()> {
 }
 /// All of it is there, both parts: now the next one is due later.
 fn fine(root: &Path, to: &Path, last: Value) -> Res<()> {
-    let to = to.display().to_string();
+    let (at, to) = (to, to.display().to_string());
     change(root, |o| {
+        know(o, at);
         if let Some(a) = o.get_mut("auto").and_then(Value::as_object_mut).filter(|a| text::text(a.get("to")) == to) { a.insert("made".into(), last.get("at").cloned().unwrap_or_default()); a.insert("code".into(), last.get("code").cloned().unwrap_or_default()); }
         o.insert("last".into(), last);
     })
@@ -200,6 +214,24 @@ fn same_disk(a: &Path, b: &Path) -> Option<bool> {
     let (x, y) = (platform::pieces(a), platform::pieces(b));
     if x.is_empty() || y.is_empty() { None } else { Some(x.iter().any(|p| y.contains(p))) }
 }
+/// The drive's own number. The tests write it into a file there.
+fn volume(p: &Path) -> Option<String> {
+    if cfg!(debug_assertions) && std::env::var("NORTHSTAR_TEST_DRIVES").is_ok() { return std::fs::read_to_string(p.join(".number")).ok(); }
+    platform::volume(p)
+}
+/// What is remembered of a destination: the drive's number, and its name for the page while it is unplugged.
+fn know(o: &mut Map<String, Value>, p: &Path) {
+    let v = json!({ "volume": volume(p), "label": drives().iter().find(|d| p.starts_with(&d.path)).map(|d| d.name.clone()) });
+    if let Some(l) = o.entry("drives").or_insert_with(|| json!({})).as_object_mut() { l.insert(p.display().to_string(), v); }
+}
+fn known(o: &Map<String, Value>, p: &Path, k: &str) -> Option<String> { o.get("drives")?.get(p.display().to_string())?.get(k)?.as_str().map(str::to_string) }
+/// The drive that lies at this letter now isn't the one that the backups went to. Nobody would look for them there, and its owner would read the
+/// name of this PC on it. Only somebody who picks it makes it the new one.
+fn another(root: &Path, to: &Path) -> Result<(), No> {
+    let was = known(&noted(root), to, "volume");
+    if let (Some(a), Some(b)) = (was, volume(to)) && a != b { return Err(no(409, "A different drive is connected here. Connect the backup drive, or select this one as the new destination.")); }
+    Ok(())
+}
 fn free(p: &Path) -> u64 { moving::told("NORTHSTAR_TEST_FREE").unwrap_or_else(|| platform::space(p).map_or(0, |d| d.1)).saturating_sub(LEFT) }
 fn copies(d: &Data, dir: &Path) -> Vec<Value> {
     let mine = d.mark();
@@ -240,7 +272,7 @@ fn typed(t: &str) -> Result<PathBuf, No> {
 /// Never on the drive that the data is on: when it fails, both would be gone.
 fn elsewhere(d: &Data, to: &Path) -> Result<(), No> { if same_disk(to, &d.places.data) == Some(true) { Err(no(400, "Northstar's data is on this drive. A backup here would be lost together with it. Select another drive.")) } else { Ok(()) } }
 /// Can a backup go there? The folder, and about how big the small part will be. The large one is counted when it begins (kept.rs).
-fn target(d: &Data, root: &Path, t: &str) -> Result<(PathBuf, u64), No> {
+fn target(d: &Data, root: &Path, t: &str, picked: bool) -> Result<(PathBuf, u64), No> {
     let pick = Pick::of(&noted(root));
     if !pick.any("store") && !pick.large() { return Err(no(400, "Nothing is selected. Select the contents of the backup first.")); }
     if key::paper(&d.places, true).map_err(|e| odd(&e))?.is_none() { return Err(no(409, NO_CODE)); }
@@ -249,6 +281,7 @@ fn target(d: &Data, root: &Path, t: &str) -> Result<(PathBuf, u64), No> {
     if [&d.places.data, root].iter().any(|p| real(&to).starts_with(real(p))) { return Err(no(400, "This folder belongs to Northstar. Select another drive.")); }
     if real(&to).ancestors().any(|p| about(p).is_some() || kept::about(p).is_some()) { return Err(no(400, "This folder is a backup itself. Select the folder that contains it.")); }
     elsewhere(d, &to)?;
+    if !picked { another(root, &to)?; }
     let (need, free) = (if pick.any("store") { d.safety_bytes().map_err(|e| odd(&e))? } else { 0 }, free(&to));
     if need > free { return Err(no(507, format!("Insufficient space: about {} required, {} available.", size(need), size(free)))); }
     Ok((to, need))
@@ -297,6 +330,7 @@ fn small(w: &Work, d: &Data, to: &Path) -> Value {
         point("safe-begun");
         let h = d.safety_copy(&part.join("Data"), &|t| w.says(t), &|n| w.step(n))?;
         let v = json!({ "northstar": "backup", "format": 1, "made": now(), "computer": platform::name(), "version": crate::VERSION, "store": d.mark(), "alone": w.alone.is_some(), "code": h.code.made, "name": h.code.name, "chats": h.chats, "memory": h.memory, "gallery": h.gallery, "pictures": h.pictures, "bytes": h.bytes });
+        let v = signed(&d.key, v)?;
         write_whole(&part.join(READ), read_me(&h).replace('\n', "\r\n").as_bytes())?;
         write_whole(&part.join(MARK), v.to_string().as_bytes())?;
         w.step(0)?;
@@ -365,7 +399,7 @@ async fn look(door: &Arc<Door>) {
         if due > now() { return Ok(None); }
         platform::no_windows();
         if !to.is_dir() { return Err(no(404, "Drive not connected.")); }
-        target(&d2, &root, &to.display().to_string()).map(Some)
+        target(&d2, &root, &to.display().to_string(), false).map(Some)
     }).await;
     let (to, total) = match r { Ok(Some(t)) => t, Ok(None) => return waits(door, "", None), Err((code, t)) => return waits(door, &t, (code == 507).then(|| Duration::from_millis(a_day() / 24))) };
     if let Some(e) = &door.engines {
@@ -386,23 +420,25 @@ async fn look(door: &Arc<Door>) {
         w.end(v);
     }).await;
 }
-fn set_fresh(door: &Door, d: &Data, ask: (bool, String, String)) -> Result<(), No> {
-    let (root, (on, every, to)) = (&door.settings.root, ask);
+fn set_fresh(door: &Door, d: &Data, ask: (bool, String, String, bool)) -> Result<(), No> {
+    let (root, (on, every, to, picked)) = (&door.settings.root, ask);
     let was = noted(root).remove("auto").unwrap_or_default();
     let old = |k: &str| text::text(was.get(k)).to_string();
     let every = if every.is_empty() { old("every") } else { every };
     let every = if every.is_empty() { "week".into() } else { every };
     if days(&every).is_none() { return Err(no(400, "Unknown frequency. Use day, week or month.")); }
     // The drive may be in a drawer while only the days change.
-    let to = if to.is_empty() || to == old("to") { old("to") } else if on { target(d, root, &to)?.0.display().to_string() } else { let p = typed(&to)?; elsewhere(d, &p)?; p.display().to_string() };
+    let to = if to.is_empty() || (to == old("to") && !picked) { old("to") } else if on { target(d, root, &to, true)?.0.display().to_string() } else { let p = typed(&to)?; elsewhere(d, &p)?; p.display().to_string() };
     if on && to.is_empty() { return Err(no(400, "Select a destination first.")); }
     if on && key::paper(&d.places, true).map_err(|e| odd(&e))?.is_none() { return Err(no(409, NO_CODE)); }
     // A copy that is there already counts, also one that somebody pressed for.
-    let there = if to == old("to") { None } else { copies(d, Path::new(&to)).into_iter().find(|c| c.get("ours") == Some(&json!(true))) };
+    let other = picked || to != old("to");
+    let there = if !other { None } else { copies(d, Path::new(&to)).into_iter().find(|c| c.get("ours") == Some(&json!(true))) };
     change(root, |o| {
+        if other { know(o, Path::new(&to)); }
         let a = o.entry("auto").or_insert_with(|| json!({}));
         if let Some(a) = a.as_object_mut() {
-            if text::text(a.get("to")) != to { for k in ["made", "code"] { a.insert(k.into(), there.as_ref().and_then(|c| c.get(k)).cloned().unwrap_or_default()); } }
+            if other { for k in ["made", "code"] { a.insert(k.into(), there.as_ref().and_then(|c| c.get(k)).cloned().unwrap_or_default()); } }
             for (k, v) in [("on", on.into()), ("every", every.into()), ("to", to.into())] { a.insert(k.into(), v); }
         }
     }).map_err(|e| odd(&e))?;
@@ -463,7 +499,7 @@ fn talks(w: &Work, _: &Path, us: &Data, them: &Data, really: bool, p: &mut Part)
         w.step(1)?;
         if !really && !us.has_chat(&id)? { p.one(Came::New, 0); continue; }
         match them.chat_whole(&id, false) {
-            Ok(Some((c, missing))) => { empty += missing; p.one(us.bring_chat_from(&c, really, "from a backup")?, 0); }
+            Ok(Some((c, missing))) => { empty += missing; p.one(us.bring_chat_from(&c, really, "from a backup", missing > 0)?, 0); }
             Ok(None) => {}
             Err(e) if disk_is_full(&e) => return Err(e),
             Err(e) => { log::line(&format!("bring back: {id}: {e}")); p.not("A chat is damaged in this backup.".into()); }
@@ -504,7 +540,8 @@ fn told(parts: &Parts) -> Vec<Value> {
 const KEPT: &str = "No data was changed.";
 /// The large part, as an import reads it.
 fn large<'a>(w: &'a Work, us: &Arc<Data>, k: &'a Kept, really: bool) -> In<'a> {
-    let t = |n: &str| text::text(k.mark.get(n)).to_string();
+    // Engines are programs: a mark that somebody has changed doesn't say where they fit.
+    let t = |n: &str| text::text(k.mark.get(n).filter(|_| is_signed(&k.key, &k.mark))).to_string();
     In { w, d: us.clone(), root: w.door.settings.root.clone(), list: k.list(), names: k.names(), zip: Box::new(k), really, own: true, made_for: (t("engine"), t("gpu")) }
 }
 /// Both parts, one after the other. The gallery comes from the large one where that has it: its files come along.
@@ -523,7 +560,12 @@ fn looking(w: &Work, us: &Arc<Data>, l: &Looked) -> Value {
     let mut parts = Vec::new();
     let short = match us.take_new().and_then(|_| both(w, us, l, &HashSet::new(), false, &mut parts)) { Ok(s) => s, Err(e) => return w.failed(&e, "The backup could not be read.", KEPT, "The disk of this PC is full.") };
     let v = l.dir.parent().and_then(about).or_else(|| about(&l.dir)).or_else(|| l.kept.as_ref().map(|k| k.mark.clone())).unwrap_or_default();
-    json!({ "do": "back", "state": "looked", "path": l.dir.display().to_string(), "made": v.get("made"), "computer": v.get("computer"), "name": key::name(&v), "parts": told(&parts), "news": parts.iter().any(|p| p.1.new + p.1.beside > 0), "short": short, "left": l.left })
+    // A store that lies there as a folder (store_in) has no mark of a backup.
+    let sure = v.is_null() || l.them.as_ref().map(|t| &t.key).or(l.kept.as_ref().map(|k| &k.key)).is_some_and(|k| is_signed(k, &v)) && l.kept.as_ref().is_none_or(|k| is_signed(&k.key, &k.mark));
+    let mut left = l.left.clone();
+    if !sure { left.push("The date and PC name of this backup were changed after it was made. Its contents are verified separately.".into()); }
+    let of = |k: &str| v.get(k).filter(|_| sure);
+    json!({ "do": "back", "state": "looked", "path": l.dir.display().to_string(), "made": of("made"), "computer": of("computer"), "name": key::name(&v), "parts": told(&parts), "news": parts.iter().any(|p| p.1.new + p.1.beside > 0), "short": short, "left": left })
 }
 fn bring_back(w: &Work, us: &Arc<Data>, l: &Looked, skip: &HashSet<String>) -> Value {
     let (mut plan, mut parts) = (Vec::new(), Vec::new());
@@ -595,7 +637,8 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
         (true, "copy") => {
             if running() { return Err(no(409, "A backup or restore is in progress.")); }
             let t = if at_home { ask.text("to").to_string() } else { set_places(&root).first().map(|p| p.display().to_string()).ok_or_else(|| no(409, "The first backup must be made on this PC. Later ones can be started remotely."))? };
-            let (to, total) = { let d = d.clone(); beside(move || target(&d, &root, &t)).await? };
+            let picked = at_home && ask.yes("picked");
+            let (to, total) = { let d = d.clone(); beside(move || target(&d, &root, &t, picked)).await? };
             let w = Work::begin(door, "copy", "Starting the backup", false)?;
             w.total.store(total, SeqCst);
             tokio::task::spawn_blocking(move || { let v = make(&w, &d, &to); w.end(v); });
@@ -607,7 +650,7 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
             beside(move || { note(&root, "pick", Value::Object(p.0)).map_err(|e| odd(&e))?; waits(&o, "", None); first(&o, &d, true) }).await
         }
         (true, "auto") => {
-            let (o, a) = (door.clone(), (ask.yes("on"), ask.text("every").to_string(), ask.text("to").trim().to_string()));
+            let (o, a) = (door.clone(), (ask.yes("on"), ask.text("every").to_string(), ask.text("to").trim().to_string(), ask.yes("picked")));
             beside(move || { set_fresh(&o, &d, a)?; first(&o, &d, true) }).await
         }
         (true, "drop") => {
@@ -718,10 +761,12 @@ fn first(door: &Arc<Door>, d: &Arc<Data>, at_home: bool) -> Said {
     let mut all = noted(&door.settings.root);
     let mut last = all.remove("last").unwrap_or_default();
     if let Some(o) = last.as_object_mut() { let older = o.get("code").and_then(Value::as_i64) != code.as_ref().map(|c| c.made); o.insert("older".into(), older.into()); }
+    let label = |all: &Map<String, Value>, p: &str| known(all, Path::new(p), "label");
+    if let Some(o) = last.as_object_mut() && let Some(l) = Path::new(text::text(o.get("path"))).parent().and_then(|p| label(&all, &p.display().to_string())) { o.insert("label".into(), l.into()); }
     let job = s.now.lock().map(|n| n.clone()).unwrap_or_default();
     let (auto, next) = (all.remove("auto").unwrap_or_default(), fresh(&door.settings.root, code.as_ref().map(|c| c.made), now()).map(|f| f.2));
     let why = if next.is_some() { s.waits.lock().map(|w| w.0.clone()).unwrap_or_default() } else { String::new() };
-    let auto = json!({ "on": next.is_some(), "every": auto.get("every").unwrap_or(&json!("week")), "to": auto.get("to").unwrap_or(&json!("")), "next": next, "why": why });
+    let auto = json!({ "on": next.is_some(), "every": auto.get("every").unwrap_or(&json!("week")), "to": auto.get("to").unwrap_or(&json!("")), "label": label(&all, text::text(auto.get("to"))), "away": auto.get("to").and_then(Value::as_str).is_some_and(|t| !t.is_empty() && !platform::connected(Path::new(t))), "next": next, "why": why });
     Ok(json!({ "here": at_home, "ways": ways, "notices": d.notices(), "recovery": { "is": c.get("recovery"), "made": code.as_ref().map(|c| c.made), "name": code.map(|c| c.name).unwrap_or_default() }, "holds": { "chats": c.get("chats"), "memory": c.get("memory"), "gallery": c.get("gallery"), "bytes": c.get("bytes") }, "last": last, "job": job, "auto": auto, "contents": contents(door, d, noted(&door.settings.root)) }))
 }
 /// How much there is of each kind: counted beside, because the engines alone have tens of thousands of files.
