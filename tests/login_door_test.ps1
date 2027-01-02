@@ -68,7 +68,7 @@ public static class Program { public static int Main() { string d = Path.GetDire
     foreach ($do in 'old', 'data-old', 'try') {
         # Without spaces: Windows breaks the line of an error wherever the window ends.
         $ErrorActionPreference = 'Continue'; $o = (& $ps -NoProfile -ExecutionPolicy Bypass -File "$repo\scripts\engine-room.ps1" $do -Root $root 2>&1 | Out-String) -replace '\s', ''; $code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
-        Check "engine-room.ps1 $do refuses, and says how to turn the sign-in off" ($code -ne 0 -and $o -match 'sign-inison' -and $o -match 'loginoff' -and [IO.File]::ReadAllText($choice) -eq '{"door":"new","data":"new"}') $o
+        Check "engine-room.ps1 $do refuses, and says how to turn the sign-in off" ($code -ne 0 -and $o -match 'Applockison' -and $o -match 'loginoff' -and [IO.File]::ReadAllText($choice) -eq '{"door":"new","data":"new"}') $o
     }
 } finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
