@@ -39,7 +39,8 @@ exports.start = async (port = 0) => {
     if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"${G.manage ? ` data-manage="${G.manage}"` : ''}`);
     t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
     const word = k => new RegExp(`const ${k}: &str = "(.+)";`).exec(RS)[1].replace(/\\"/g, '"');   // as page.rs writes it
-    return (t + (G.mark || '') + (G.each ? `<!-- ${Math.random()} -->` : '')).replace(word('TAG'), () => how ? word(how) : `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, ...G.ui })};</script>`);
+    { const set = (G.ui && G.ui.brand || UI.brand).accent, c = /^#[0-9a-f]{6}$/i.test(set || '') ? set : how === 'ASKS' || how === 'HANDED' || how === 'FULL' ? word('COLOR') : ''; if (c) t = t.replace('<html lang="en"', `<html lang="en" data-accent style="--accent:${c}"`); }
+    return (t + (G.mark || '') + (G.each ? `<!-- ${Math.random()} -->` : '')).replace(word('TAG'), () => how && how !== 'FULL' ? word(how) : `<script>window.NORTHSTAR_UI = ${JSON.stringify({ ...UI, ...G.ui })};</script>`);
   };
   const server = http.createServer((q, r) => {
     const u = new URL(q.url, 'http://x'), p = u.pathname, post = q.method === 'POST';
@@ -58,7 +59,7 @@ exports.start = async (port = 0) => {
       if (G.gone) return q.socket.destroy(); if (G.slow) return setTimeout(() => { const s = G.slow; G.slow = 0; server.emit('request', q, r); G.slow = s; }, G.slow);
       const mine = /northstar-frame=(new|old)/.exec(q.headers.cookie || ''), on = G.frame !== 'old' && (mine ? mine[1] : G.frame) === 'new';
       if (G.noInside && u.searchParams.has('inside')) return send(200, TYPES.html, '<!doctype html><html lang="en" data-frame="new"><title>nothing</title></html>');
-      const framed = on && !u.searchParams.has('inside') && !u.searchParams.has('full'), html = page(framed ? 'frame.html' : 'index.html', G.frame, framed ? 'ASKS' : G.frame !== 'old' && u.search === '?inside=1' ? 'HANDED' : G.waits ? 'WAITS' : '');
+      const framed = on && !u.searchParams.has('inside') && !u.searchParams.has('full'), html = page(framed ? 'frame.html' : 'index.html', G.frame, framed ? 'ASKS' : G.frame !== 'old' && u.search === '?inside=1' ? 'HANDED' : G.frame !== 'old' && u.search === '?full=1' ? 'FULL' : G.waits ? 'WAITS' : '');
       return send(200, TYPES.html, html, { 'content-security-policy': require('./csp').rule(html, q.headers.host) });
     }
     if (p === '/api/v1/live') {
@@ -108,6 +109,7 @@ exports.start = async (port = 0) => {
       if (p === '/gw/models/engine') return json({ engine: 'llama', magnitude: { found: '', exe: '', port: 8091, limit: 300 } });
       if (p === '/gw/models') return json({ llm: { dir: 'C:\\E\\models', files: files(4) }, image: { dir: 'C:\\E\\image-models', folders: ['vae'], files: [] }, free: 300 * GB, hf_token: false, downloads: [], engines: [], storage: [{ key: 'studio', label: 'Studio creations', path: 'C:\\N\\Studio', bytes: 5 * GB, files: 120 }] });
       if (p.startsWith('/sdcpp/v1/jobs/')) return json({ id: p.split('/').pop(), status: 'queued', state: 'waiting', queue_position: 0, progress: null });
+      if (p === '/gw/setup') return json({ first: !!(G.ui && G.ui.setup), gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, appName: 'Northstar', accent: '', density: '', startView: 'chat', shortcuts: require('./mock').shortcuts(), checks: [] });
       if (p.startsWith('/gw/task/')) return json({ id: p.split('/').pop(), status: 'running', stage: 'waiting', queue_position: 1 });
       if (p === '/__northstar/check') return send(204, 'text/plain', '');
       if (p.startsWith('/gw/') || p.startsWith('/llm/')) return json({});

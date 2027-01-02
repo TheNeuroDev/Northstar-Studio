@@ -13,6 +13,17 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 /* A press answers at once. What comes and goes is moved by frame-kit.js. */
 [data-motion="full"] button { transition: scale .09s; } [data-motion="full"] button:active:not(:disabled) { scale: .96; }
 
+/* ---------- the environment (frame-sky.js): one still picture under the stars ---------- */
+#scene { inset: -4%; width: 108%; height: 108%; opacity: 0; transition: opacity .25s; }
+#scene.drawn { opacity: .9; transition-duration: .7s; } #scene.glides { transition: opacity .7s, transform .7s cubic-bezier(.16,.84,.3,1); }
+body:is(:has(> .frame.whole), :has(> .splash:not(.done))) #scene.drawn { opacity: .4; }   /* on the way in, and where something has the whole window (setup), text stands on it without a page behind */
+.twinkles { position: absolute; inset: 0; } .twinkles i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px 1px color-mix(in srgb, var(--rose) 50%, #fff); animation: twinkle var(--d) ease-in-out var(--w) infinite alternate; }
+@keyframes twinkle { from { opacity: .08; transform: scale(.7); } to { opacity: .85; transform: scale(1.15); } }
+[data-idle] .twinkles i, body:not(:has(> .splash.done)) .twinkles i { animation-play-state: paused; }
+.comet { position: absolute; left: 0; top: 0; width: 170px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rose) 45%, #fff) 75%, #fff); opacity: 0; transform-origin: 100% 50%; }
+.comet.slow { width: 90px; height: 3px; }
+html:not([data-motion="full"]) :is(.twinkles, .comet) { display: none; }
+
 /* ---------- the frame ---------- */
 .frame { position: fixed; z-index: 1; left: 0; right: 0; top: var(--top, 0px); height: var(--high, 100%); display: grid; grid-template: "side bar" calc(var(--bar) + var(--safe-t)) "side page" minmax(0, 1fr) / calc(var(--side) + var(--safe-l)) minmax(0, 1fr); }
 .page { grid-area: page; position: relative; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; padding-right: var(--safe-r); }
@@ -29,6 +40,8 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 .frame.whole > .bar { top: 0; right: 0; left: calc(var(--side) + var(--safe-l)); height: calc(var(--bar) + var(--safe-t)); } .frame.whole > .sections { top: 0; bottom: 0; left: 0; width: calc(var(--side) + var(--safe-l)); }
 
 /* ---------- top bar ---------- */
+/* Both bars are a little see-through with the pages, and never so much that their words don't read over a lit world. */
+.frame > :is(.bar, .sections) { background: rgba(10,10,15,calc(.22 + .5 * var(--glass, .56))); }
 .bar { grid-area: bar; display: flex; align-items: center; gap: 4px; min-width: 0; padding: var(--safe-t) calc(12px + var(--safe-r)) 0 16px; }
 .ib { position: relative; display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; flex: none; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--muted); }
 .ib:hover { color: var(--text); background: var(--surface-2); }
@@ -171,6 +184,22 @@ textarea.raw { display: block; font-size: 1rem; width: 100%; max-height: none; b
 .switch::after { content: ""; position: absolute; top: 50%; left: 4px; width: 1rem; height: 1rem; border-radius: 50%; background: var(--muted); translate: 0 -50%; transition: left .15s; }
 [aria-checked="true"] > .switch { background: #ece8f2; border-color: #ece8f2; }
 [aria-checked="true"] > .switch::after { left: calc(100% - 4px - 1rem); background: #17131d; }
+/* Appearance: what it changes lies behind it, so it darkens less. */
+#look { --dark: .08; }
+.set-head { display: grid; } .set-head b { font-weight: 600; } .set-head small { color: var(--muted); font-size: .8125rem; line-height: 1.45; }
+.hues { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.hue { position: relative; width: 100%; max-width: 2.25rem; aspect-ratio: 1; justify-self: center; padding: 0; border: 2px solid transparent; border-radius: 50%; background: var(--c) padding-box; cursor: pointer; }
+.hue::after { content: ""; position: absolute; inset: -6px -2px; }
+.hue[aria-checked="true"] { border-color: var(--text); box-shadow: inset 0 0 0 2px #14131b; }
+.hue.custom { --c: conic-gradient(#ff5d8f, #f5b83d, #37c98b, #2bb8d9, #5b8cff, #9a6bff, #e05dff, #ff5d8f); overflow: hidden; }
+.hue input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; } .hue:has(:focus-visible) { outline: 2px solid color-mix(in oklab, var(--rose), #fff 35%); outline-offset: 2px; }
+.huenote:empty { display: none; }
+.range { display: flex; align-items: center; gap: 12px; } .range input { flex: 1; min-width: 0; height: 2.75rem; margin: 0; accent-color: var(--rose); } .range output { min-width: 2.75rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.togs { display: flex; flex-wrap: wrap; gap: 8px; }
+.tog { min-height: 2.75rem; padding: 0 14px 0 10px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface-2); color: var(--muted); font-weight: 600; transition: color .2s, background .2s, border-color .2s, scale .09s; }
+.tog::before { content: "\2713"; display: inline-block; width: 1.3em; opacity: 0; transition: opacity .2s; }
+.tog[aria-pressed="true"] { border-color: var(--rose); background: var(--surface-3); color: var(--text); } .tog[aria-pressed="true"]::before { opacity: 1; color: color-mix(in oklab, var(--rose), #fff 15%); }
+.choice-row.long button { min-height: 2.5rem; padding: 0 6px; font-size: .8125rem; line-height: 1.2; }
 @media (max-width: 640px) {
   .sheet.side, .sheet.menu { inset: auto 0 0 0; width: auto; max-height: calc(100dvh - var(--safe-t) - 40px); border-width: 1px 0 0; border-radius: 18px 18px 0 0; }
   .sheet.side .sheet-body, .sheet.menu .sheet-body { padding-bottom: calc(12px + var(--safe-b)); }
@@ -188,6 +217,8 @@ textarea.raw { display: block; font-size: 1rem; width: 100%; max-height: none; b
 .say .ib { align-self: start; }
 .say-row { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 12px; }
 .hint { grid-area: 1 / 1; justify-self: center; margin: 4px 8px; display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(30rem, calc(100% - 16px)); padding: 6px 6px 6px 14px; border-radius: 14px; border: 1px solid var(--line-2); background: #1b1923; box-shadow: 0 16px 44px -12px rgba(0,0,0,.8); font-size: .875rem; }
+@media (max-width: 640px) { .page:has(> .hint)::before { content: ""; grid-area: 1 / 1; background: rgba(15,15,21,var(--glass, .56)); } }   /* on a phone the page under it reaches both edges, so its row belongs to it */
+.hint p { color: var(--muted); } .hint b { color: var(--text); font-weight: 650; }
 .away { position: absolute; inset: 0; z-index: 10; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7,7,10,.94); }
 .away svg { width: 2rem; height: 2rem; color: var(--muted); }
 .away h2 { font-size: 1.375rem; font-weight: 650; letter-spacing: -.02em; }
@@ -202,6 +233,9 @@ textarea.raw { display: block; font-size: 1rem; width: 100%; max-height: none; b
   .sections button, .tab, .ib, .status, .where-btn, .choice-row button, .row { border: 1px solid transparent; }
   .switch { border-color: ButtonText; } .switch::after { background: ButtonText; }
   [aria-checked="true"] > .switch { forced-color-adjust: none; background: Highlight; border-color: Highlight; } [aria-checked="true"] > .switch::after { background: HighlightText; }
+  #scene, .twinkles, .comet { display: none; }
+  .tog[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; } .tog[aria-pressed="true"]::before { color: HighlightText; }
+  .hue { forced-color-adjust: none; border-color: Canvas; } .hue[aria-checked="true"] { border-color: Highlight; }
   .meter { border: 1px solid CanvasText; height: 8px; } .meter i { forced-color-adjust: none; background: Highlight; }
   .act:not([data-state="rests"]) .ring .done { stroke: Highlight; }
   .count { border: 1px solid CanvasText; }
