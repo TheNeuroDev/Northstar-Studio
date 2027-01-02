@@ -101,7 +101,7 @@ function Ask($path, $headers = @(), $more = @()) {
     "$(Get-Content $o -Raw)".Trim()
 }
 function Reports($from) { @($behind.All() | Where-Object { $_ -match "^GET /gw/report\?from=$from[& ]" }) }
-function Engines { @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { "$($_.CommandLine)".Contains($data) }) }
+function Engines { @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { "$($_.CommandLine)" -like "*ns-window-$PID\Window*" }) }   # by the folder in its start line
 
 $door = Start-Process $program -ArgumentList 'serve', '--root', "`"$root`"", '--port', $port, '--beside', $behind.Port -PassThru -WindowStyle Hidden -RedirectStandardOutput "$dir\out\door.txt"
 $window = $null
