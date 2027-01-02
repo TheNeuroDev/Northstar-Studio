@@ -78,6 +78,7 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
       const visit = async (m, view, tag, shotAt = [], more = {}) => {
         mode = m; drops = 0;
         const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', reducedMotion: more.motion || 'no-preference' }); await ctx.addInitScript(WATCH);
+        if (more.busy) await ctx.addInitScript(() => { const work = () => { const t = performance.now() + 150 + Math.random() * 100; while (performance.now() < t); requestAnimationFrame(work); }; requestAnimationFrame(work); });   // a computer with other things to do: few pictures a second
         const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
         const t0 = Date.now(); await page.goto(URL_ + (view === 'studio' ? '' : '#' + view), { waitUntil: 'commit' });
         if (more.press) { await page.waitForFunction(() => typeof Entrance !== 'undefined' && window.__f && window.__f.length > 5); await page.keyboard.press('a'); }
@@ -107,6 +108,7 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
           check(!ahead.length && !behind.length && !back.length && pct(up[up.length - 1]) === 100, `${sz} ${view}: its percentage is what has arrived, in every frame: never ahead of the files (${ahead.length}) or behind them (${behind.length}), never back (${back.length}), 100% at the end`);
           check(!pops(f) && up.every(x => x.line.high < 25) && !f.some(x => x.more.text), `${sz} ${view}: it fades from one to the next (${pops(f)} sudden), stays on one line (${Math.max(...up.map(x => x.line.high)).toFixed(0)} px), and says nothing about waiting`);
         }
+        const busy = (await visit('slow', 'chat', 'busy', [], { busy: true })).f; check(busy.length > 5 && !pops(busy), `${sz}: on a busy computer it fades too (${pops(busy)} sudden in ${busy.length} pictures)`);
         const hold = await visit('hold', 'chat', 'hold', [2500, 6000]), h = hold.f, w = h.filter(x => /^No data received for \d+ s$/.test(x.more.text)), secs = [...new Set(w.map(x => +x.more.text.match(/\d+/)[0]))], after = w.length ? h.slice(h.indexOf(w[w.length - 1]) + 1) : [];
         check(w.length && secs[0] === 3 && secs.length >= 3 && w.every(x => x.line.text === 'Loading Chat') && new Set(w.filter(x => x.t < w[w.length - 1].t - 250).map(pct)).size === 1 && !pops(h), `${sz}: one file that takes 6 s: the line says what it is and that nothing comes ("${w.length ? w[w.length - 1].line.all + ' / ' + w[w.length - 1].more.text : 'nothing'}"; seconds ${secs.join(', ')})`);
         check(after.length && after.some(x => x.up && !x.more.text) && hold.gone && !hold.errs.length, `${sz}: and when it comes, that goes away and the page opens (${hold.gone} ms)`);
@@ -122,7 +124,9 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
         check(Math.abs(at.dx) < 1 && Math.abs(at.dy) < 1, `${sz}: the first picture's star is where the space draws it (${at.dx.toFixed(2)}, ${at.dy.toFixed(2)} px off)`);
       }
       {   // A change of section: up and down beside a column, sideways under a row, and only once you press.
-        mode = 'slow'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_ + '#chat'); await page.waitForFunction(() => document.querySelector('#splash.done') && Entrance.resting, null, { timeout: 20000 });
+        mode = 'slow'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_ + '#chat');
+        await page.waitForFunction(() => typeof Entrance !== 'undefined' && Entrance.sky && Entrance.sky.phase === 'load'); await page.evaluate(() => Entrance.sky.step(0));   // a browser may ask for two pictures of the same moment
+        check(await page.waitForFunction(() => document.querySelector('#splash.done') && Entrance.resting, null, { timeout: 20000 }).then(() => true, () => false), `${sz}: and then the space comes to rest`);
         const side = () => page.evaluate(() => Entrance.sky.side.map(v => +v.toFixed(3))), before = await side(), go = async v => { await page.click(`#views [data-view="${v}"]`); await page.waitForFunction(() => Entrance.resting, null, { timeout: 9000 }); return side(); };
         const code = await go('code'), studio = await go('studio'), chat = await go('chat'), way = sz === 'phone' ? 0 : 1;
         const light = async v => { await page.evaluate(v => Entrance.bright(v), v); await page.waitForFunction(() => Entrance.resting, null, { timeout: 9000 }); return page.evaluate(() => { const c = document.getElementById('sky'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i]; return Math.round(n / 1000); }); }, dim = await light(.5), full = await light(1), back = await light(.62); await ctx.close();

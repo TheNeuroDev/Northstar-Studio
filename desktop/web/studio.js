@@ -231,9 +231,8 @@ function syncGo() {
   else if (S.pending && sameNeed(S.pending.need, need)) { label = 'Loading model…'; disabled = true; }
   else if (isReady(need) || (lineOn() && IN_LINE.includes(mode))) {
     if (lineOn() ? S.jobs.size + S.tasks.size : need.engine === 'image' && S.jobs.size) label = 'Add to queue';
-    sub = fmtEst(estimate(mode));
   } else sub = '+ load model';
-  go.disabled = disabled; $('#goWhy').hidden = !sub.startsWith('≈');
+  go.disabled = disabled;
   $('#goLabel').textContent = label; $('#goSub').textContent = sub;
   heroEyebrow();
 }
@@ -661,8 +660,8 @@ function renderClipFile() {
   box.append(btns);
 }
 function fmtLeft(u) {
-  const rate = u.loaded / Math.max(1, Date.now() - u.t0) * 1000, s = (u.size - u.loaded) / Math.max(1, rate);
-  return s < 60 ? 'under a minute left' : s < 3600 ? `about ${Math.round(s / 60)} min left` : `about ${(s / 3600).toFixed(1)} h left`;
+  const rate = u.loaded / Math.max(1, Date.now() - u.t0) * 1000;
+  return howLong((u.size - u.loaded) / Math.max(1, rate)) + ' left';
 }
 function runUpscale(it) {
   if (Math.max(it.width, it.height) * 4 > 8192) { toast('This image is too large to upscale 4× (the limit is 8192 px).', 'info', 4000); return; }
@@ -705,7 +704,7 @@ async function pump() {
           const d = await api.job(j.id);
           j.errors = 0;
           if (d.status === 'generating' && j.status !== 'generating') j.startedAt = Date.now();
-          j.status = d.status; j.state = d.state; j.progress = d.progress; j.queue = d.queue_position || 0;
+          j.status = d.status; j.state = d.state; j.progress = d.progress; j.left = d.left; j.queue = d.queue_position || 0;
           if (d.preview && d.preview.b64_json) j.preview = 'data:image/png;base64,' + d.preview.b64_json;
           if (d.status === 'completed') { S.jobs.delete(j.id); await onJobDone(j, d); }
           else if (d.status === 'failed' || d.status === 'cancelled') {
