@@ -27,9 +27,9 @@ export async function leave() {
 }
 
 /* ---------------- its window ---------------- */
-const win = sheet('look', 'Look and comfort', 'side');
+const win = sheet('look', 'Appearance', 'side');
 export const open = () => { now.forEach(f => f()); win.open(); };
-const now = [];   // brings what stands in it up to date. It is built once: what you press moves, and keeps the keyboard
+const now = [];   // brings what stands on the page up to date. It is built once: what you press moves, and keeps the keyboard
 function choice(name, note, all, is, pick) {
   const f = el('fieldset', 'choice'); f.append(el('legend', null, name));
   const row = el('div', 'choice-row');
@@ -40,17 +40,18 @@ function toggle(name, note, is, turn) {
   const b = button('switch-row', '', () => turn(!is())); b.dataset.name = name; b.setAttribute('role', 'switch'); now.push(() => b.setAttribute('aria-checked', is()));
   const t = el('span', 'switch-t'); t.append(el('b', null, name), el('small', null, note)); b.replaceChildren(t, el('i', 'switch')); return b;
 }
-{
+// The same controls twice: in this window, which the page of before opens, and in Settings, Appearance (manage-look.js). A new one goes in here.
+export function controls() {
   const l = [
     choice('Text size', null, [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], () => own.text, text => keep({ text })),
-    choice('Motion', () => ({ full: 'Everything moves, with a shooting star now and then.', calm: 'Still stars, a soft glow, nothing flies.', off: 'Nothing moves. Progress still fills.' })[motion()] + (own.motion ? '' : ' As this device asks for.'), [['full', 'Full'], ['calm', 'Calm'], ['off', 'Off']], motion, m => keep({ motion: m })),
-    toggle('Hints', 'One small hint the first time you open a section.', () => own.hints, on => keep({ hints: on, seen: on ? [] : own.seen })),
-  ];
-  const s = el('section'); s.append(el('h3', null, 'While this look is new'),
-    toggle('Studio and Code as pages of their own', 'If typing or scrolling in them is off on this device.', () => own.full, full => keep({ full })),
-    button('row', 'Back to the old look on this device', leave));
-  win.body.replaceChildren(...l, s);
+    choice('Motion', () => 'Calm keeps fades over a static sky. Off disables all motion.' + (own.motion ? '' : ' Follows this device\'s own setting until you choose.'), [['full', 'Full'], ['calm', 'Calm'], ['off', 'Off']], motion, m => keep({ motion: m })),
+    toggle('Hints', 'One per page, on first visit', () => own.hints, on => keep({ hints: on, seen: on ? [] : own.seen })),
+  ], s = el('section'); s.append(el('h3', null, 'Compatibility'),
+    toggle('Open Studio and Code as separate pages', 'Use this if typing or scrolling in them fails on this device', () => own.full, full => keep({ full })),
+    button('row', 'Use the previous interface on this device', leave));
+  now.forEach(f => f()); return [...l, s];
 }
+win.body.replaceChildren(...controls());
 
 /* ---------------- hints ---------------- */
 // One per section, once, and never two at a time. One press closes it, one switch ends them all.
@@ -58,7 +59,7 @@ const HINT = {
   chat: 'Your earlier chats are at the top left.',
   studio: 'Follow what you make in Activity, at the top right.',
   code: 'A project stays open while you are in another section.',
-  manage: 'Text size and motion are under Look and comfort.',
+  manage: 'Text size and motion are under Appearance.',
 };
 let hangs = null;
 export function hint(where) {

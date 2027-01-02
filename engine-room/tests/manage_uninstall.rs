@@ -63,7 +63,7 @@ async fn the_page_follows_the_window() {
     assert!(a.len() == 1 && a[0].starts_with("-Start -Dir ") && a[0].contains("northstar-uninstall-run-") && a[0].ends_with(&format!("-Engine {} -Models", m.r.0.display())), "{a:?}");
     let d = m.dir();
     let (c, v) = m.post(json!({})).await;
-    assert!(c == 409 && v["error"].as_str().unwrap().contains("open on this computer already"), "{v}");
+    assert!(c == 409 && v["error"].as_str().unwrap().contains("already open on this PC"), "{v}");
     assert_eq!(m.get().await["now"]["state"], "asking");
     std::fs::write(d.join("window.txt"), "open\nasking\nrunning\n").unwrap();
     std::fs::write(d.join("state.jsonl"), "{\"plan\":[{\"key\":\"stop\",\"text\":\"It stops\"}]}\n{\"step\":\"stop\",\"is\":\"done\"}\n").unwrap();

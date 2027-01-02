@@ -180,7 +180,7 @@ async fn tailscale_in_trouble() {
     let m = room(Some(json!({ "status": status("Running"), "serve": {}, "refuse": "failed to connect to local tailscaled; it doesn't appear to be running" }))).await;
     let v = m.get().await;
     assert_eq!(v["step"], "unknown");
-    assert!(v["error"].as_str().unwrap().contains("isn't running") && v["details"].as_str().unwrap().contains("local tailscaled"), "{v}");
+    assert!(v["error"].as_str().unwrap().contains("is not running") && v["details"].as_str().unwrap().contains("local tailscaled"), "{v}");
     m.set("refuse", Value::Null);
     m.set("hang", "status".into());
     let t = Instant::now();

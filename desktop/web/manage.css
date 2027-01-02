@@ -6,6 +6,7 @@
 .mg-sec { min-width: 0; padding-bottom: 40px; }
 .mg-sec > h2 { font-size: 1.625rem; font-weight: 680; letter-spacing: -.03em; line-height: 1.2; padding: 8px 0 12px; outline: none; }
 .mg-body { display: grid; gap: 12px; }
+.mg-sub { padding-top: 20px; } .mg-sub > h3 { font-size: 1.125rem; font-weight: 650; letter-spacing: -.015em; padding-bottom: 8px; outline: none; }
 .mg-body h3 { font-size: 1rem; font-weight: 650; letter-spacing: -.01em; padding-top: 8px; }
 .mg-body h3 small { font-weight: 500; color: var(--muted); margin-left: 6px; }
 .card { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); padding: 4px 0; min-width: 0; }

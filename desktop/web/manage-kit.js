@@ -100,7 +100,7 @@ export function twice(name, d, run, { again = 'Press again to delete', cls = 'ib
 export function bar(f) { const m = el('div', 'meter'), i = el('i'); m.append(i); m.setAttribute('role', 'progressbar'); m.set = f => { m.classList.toggle('turns', f == null); i.style.width = f == null ? '' : Math.min(100, Math.max(1, f * 100)).toFixed(1) + '%'; if (f == null) m.removeAttribute('aria-valuenow'); else m.setAttribute('aria-valuenow', Math.round(f * 100)); }; m.set(f); return m; }
 // Text with a Copy button beside it, for a path or an address.
 export function copy(text) {
-  const w = el('div', 'copy'), c = el('code', null, text), b = button('small', 'Copy', async () => { let ok = true; try { await navigator.clipboard.writeText(c.textContent); } catch { ok = false; getSelection().selectAllChildren(c); } words(b.lastChild, ok ? 'Copied' : 'Marked: copy it'); setTimeout(() => words(b.lastChild, 'Copy'), 2500); }, D.copy);
+  const w = el('div', 'copy'), c = el('code', null, text), b = button('small', 'Copy', async () => { let ok = true; try { await navigator.clipboard.writeText(c.textContent); } catch { ok = false; getSelection().selectAllChildren(c); } words(b.lastChild, ok ? 'Copied' : 'Selected. Copy manually'); setTimeout(() => words(b.lastChild, 'Copy'), 2500); }, D.copy);
   w.append(c, b); w.set = t => { c.textContent = t; }; return w;
 }
 export const note = t => el('p', 'note', t);
@@ -108,13 +108,13 @@ export const note = t => el('p', 'note', t);
 /* ---------------- your computer ---------------- */
 // Its own sentence when it has one; the raw words only behind "Show details".
 const plain = e => e.status && e.data && e.data.error && !/exception|at line|hresult|0x8|\w+Error:|stack|null-valued|cannot (call|bind|index|convert)|not recognized as/i.test(e.data.error) ? e.data.error : '';
-export const wrong = (e, what = '') => { const own = plain(e); say(own || what || 'That didn\'t work. Nothing was changed.', { kind: 'error', details: own && !e.data.details ? '' : (e.data && e.data.details) || e.message }); };
+export const wrong = (e, what = '') => { const own = plain(e); say(own || what || 'The operation failed. Nothing was changed.', { kind: 'error', details: own && !e.data.details ? '' : (e.data && e.data.details) || e.message }); };
 // In place of something that couldn't be read: what it is ("Your models"), whether the computer answered at all, and the way to try again.
 export function trouble(what, e, again) {
   const n = el('div', 'trouble'), own = plain(e), raw = el('pre', 'raw', (e.data && e.data.details) || e.message), acts = el('div', 'mg-acts'); n.setAttribute('role', 'alert'); raw.hidden = true;
   const more = button('small', 'Show details', () => { raw.hidden = !raw.hidden; more.lastChild.textContent = raw.hidden ? 'Show details' : 'Hide details'; more.setAttribute('aria-expanded', !raw.hidden); }); more.setAttribute('aria-expanded', 'false');
   acts.append(button('btn', 'Try again', again)); if (!own || e.data.details) acts.append(more);
-  n.append(el('p', null, `${what} couldn't be read. ${own || (e.status ? 'Your computer answered, but something went wrong there.' : 'Your computer didn\'t answer in time.')}`), acts, raw); return n;
+  n.append(el('p', null, `${what} couldn't be read. ${own || (e.status ? 'The Northstar PC returned an error.' : 'The Northstar PC did not respond in time.')}`), acts, raw); return n;
 }
 // The same for a part that has nothing to show yet: it stands at its top until one try works. Later the last things that were read stay.
 export function gap(body, what) { let n = null; return { fail(e, again) { console.error(e); n?.remove(); body.prepend(n = trouble(what, e, again)); }, over() { n?.remove(); n = null; } }; }

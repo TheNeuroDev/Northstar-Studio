@@ -101,7 +101,7 @@ async fn with<T: Send + 'static>(door: &Arc<Door>, f: impl FnOnce(&mut Store) ->
     }).await.map_err(|e| e.to_string())?;
     r.inspect_err(|e| log::line(&format!("the notifications: {e}")))
 }
-fn failed(_: String) -> super::No { no(500, "Northstar can't read or save this right now.") }
+fn failed(_: String) -> super::No { no(500, "This can't be read or saved right now.") }
 /// The open pages ask again.
 fn tell(door: &Door) { door.manage.push.turn.fetch_add(1, SeqCst); news(door); }
 fn news(door: &Door) { let p = &door.manage.push; door.manage.works(&door.live, "pings", json!({ "turn": p.turn.load(SeqCst), "ask": p.ask.load(SeqCst) })); }
@@ -195,15 +195,15 @@ enum End { Went, /// The device is not signed up any more.
 /// Sends one, and tries again where that can help. When it went, by this clock.
 async fn deliver(door: &Arc<Door>, device: &str, id: &str, what: &Value, quiet: bool) -> (End, i64) {
     let (c, mut longer) = (clock(door), 0);
-    let mut why = End::Away("No answer.".into());
+    let mut why = End::Away("No response.".into());
     for wait in TRIES {
         c.sleep(1000 * (wait.max(longer) as i64)).await;
         let id2 = device.to_string();
-        let Ok(d) = with(door, move |s| s.device(&id2).cloned()).await else { return (End::No("Northstar can't read who is signed up.".into()), c.now()) };
+        let Ok(d) = with(door, move |s| s.device(&id2).cloned()).await else { return (End::No("The registered devices can't be read.".into()), c.now()) };
         let (Some(d), Some(net)) = (d, door.fetch.as_ref().map(|f| f.net.clone())) else { return (End::Gone, c.now()) };
         let (root, text) = (door.settings.root.clone(), json::write(what));
         let made = tokio::task::spawn_blocking(move || { let (by, to) = carrier(&d.endpoint)?; Some((by, signed(&signer(&root).ok()?.0, &to, now() / 1000 + 43_200)?, encrypt(&d.key, &d.auth, text.as_bytes())?, d.endpoint)) }).await.ok().flatten();
-        let Some((by, sign, body, to)) = made else { return (End::No("It could not be encrypted for this device. Turn it off there and on again.".into()), c.now()) };
+        let Some((by, sign, body, to)) = made else { return (End::No("Encryption for this device failed. Turn notifications off and on again there.".into()), c.now()) };
         // Topic: one that still waits there is replaced by the same one sent again, so a try too many is never seen twice.
         let more = [(header::AUTHORIZATION.as_str(), sign.as_str()), ("content-encoding", "aes128gcm"), ("content-type", "application/octet-stream"), ("ttl", &KEPT.to_string()), ("urgency", if quiet { "low" } else { "high" }), ("topic", id)];
         let at = c.now();
@@ -218,8 +218,8 @@ async fn deliver(door: &Arc<Door>, device: &str, id: &str, what: &Value, quiet: 
                 tell(door);
                 return (End::Gone, at);
             }
-            Ok(Sent { code: 408 | 429 | 500..=599, wait, .. }) => (End::No(format!("{by}'s service was too busy to take it.")), wait.map_or(0, |w| w.as_secs().min(900))),
-            Ok(Sent { code, says, .. }) => { log::line(&format!("{by} doesn't take a notification: {code} {says}")); why = End::No(format!("{by} doesn't take it (HTTP {code}).")); break; }
+            Ok(Sent { code: 408 | 429 | 500..=599, wait, .. }) => (End::No(format!("{by}'s push service was busy.")), wait.map_or(0, |w| w.as_secs().min(900))),
+            Ok(Sent { code, says, .. }) => { log::line(&format!("{by} doesn't take a notification: {code} {says}")); why = End::No(format!("{by}'s push service rejected it (HTTP {code}).")); break; }
             Err(f) => (if f.again { End::Away(f.say) } else { End::No(f.say) }, 0),
         };
     }
@@ -271,7 +271,7 @@ async fn in_front(door: &Arc<Door>, all: &[String]) -> Vec<String> {
 }
 /// Something made in Studio came to its end (main.rs). `why`: it didn't work.
 pub fn made(door: &Arc<Door>, j: &crate::data::jobs::Job, why: Option<&str>) {
-    let (one, many) = match j.kind.as_str() { "img_gen" => ("A picture", "pictures"), "vid_gen" => ("A video", "videos"), "upscale" => ("An upscaled picture", "upscaled pictures"), "voice" => ("A voice clip", "voice clips"), "music" => ("A song", "songs"), _ => ("Something you made", "things you made") };
+    let (one, many) = match j.kind.as_str() { "img_gen" => ("A picture", "pictures"), "vid_gen" => ("A video", "videos"), "upscale" => ("An upscaled picture", "upscaled pictures"), "voice" => ("A voice clip", "voice clips"), "music" => ("A song", "songs"), _ => ("A Studio job", "things you made") };
     let l = j.made();
     let text = match (why, l.len()) { (Some(_), _) => format!("{one} could not be made"), (_, 0 | 1) => format!("{one} is ready"), (_, n) => format!("{n} {many} are ready") };
     let (d, why) = (door.clone(), why.map(str::to_string));
@@ -354,14 +354,14 @@ async fn view(door: &Arc<Door>) -> Said {
 }
 async fn sign_up(door: &Arc<Door>, a: &Ask<'_>) -> Result<(), super::No> {
     let (endpoint, key, auth) = (a.text("endpoint").to_string(), a.text("p256dh").to_string(), a.text("auth").to_string());
-    if carrier(&endpoint).is_none() { return Err(no(400, "This browser uses a push service that Northstar doesn't know, so nothing is sent there.")); }
-    if encrypt(&key, &auth, b"x").is_none() { return Err(no(400, "This device's key can't be used. Reload the page and try again.")); }
+    if carrier(&endpoint).is_none() { return Err(no(400, "This browser uses an unsupported push service.")); }
+    if encrypt(&key, &auth, b"x").is_none() { return Err(no(400, "The key of this device is invalid. Reload the page and try again.")); }
     let name = Some(a.text("name").chars().filter(|c| !c.is_control()).take(40).collect::<String>()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Device".into());
     public(door).await.map_err(failed)?; // a key that is only made now would take this device off again
     let at = clock(door).now();
     with(door, move |s| {
         let id = device_id(&endpoint);
-        if s.device(&id).is_none() && s.devices.len() >= MOST { return Err(no(409, "Ten devices get notifications already. Turn one of them off first.")); }
+        if s.device(&id).is_none() && s.devices.len() >= MOST { return Err(no(409, "The limit of ten devices is reached. Turn one off first.")); }
         s.devices.retain(|d| d.id != id);
         s.devices.push(Device { id, endpoint, key, auth, name, added: at, ..Device::default() });
         Ok(())
@@ -388,7 +388,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
     if !own(door, a.who) { return Ok(json!({ "own": false })); }
     if !a.post { return view(door).await; }
     let id = a.text("id").to_string();
-    let find = async |id: String| with(door, move |s| s.device(&id).cloned()).await.map_err(failed)?.ok_or_else(|| no(404, "This device doesn't get notifications any more."));
+    let find = async |id: String| with(door, move |s| s.device(&id).cloned()).await.map_err(failed)?.ok_or_else(|| no(404, "This device no longer receives notifications."));
     match a.text("do") {
         // Said by every page that is in front: no need to look anything up.
         "front" => { if let Ok(mut f) = door.manage.push.front.lock() { f.retain(|_, t| t.elapsed() < Duration::from_secs(60)); f.insert(device_id(a.text("endpoint")), std::time::Instant::now()); } door.manage.push.said.notify_waiters(); return Ok(json!({ "ok": true })); }
@@ -401,7 +401,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
             let set = |door: &Door, id: &str, f: &dyn Fn(&mut Test)| if let Ok(mut t) = door.manage.push.tests.lock() { let t = t.entry(id.to_string()).or_default(); f(t); };
             set(&door, &d.id, &|t| *t = Test { id: msg.clone(), sent: clock(&door).now(), ..Test::default() });
             tokio::spawn(async move {
-                let what = json!({ "id": msg, "title": "A test from Northstar", "body": "Notifications will look like this.", "go": "manage" });
+                let what = json!({ "id": msg, "title": "Northstar test", "body": "Notifications are working.", "go": "manage" });
                 let (end, at) = deliver(&door, &d.id, &msg, &what, false).await;
                 set(&door, &d.id, &|t| if t.id == msg { if t.came == 0 { t.sent = at; } match &end { End::No(w) | End::Away(w) => t.why.clone_from(w), _ => {} } });
                 tell(&door);
@@ -409,7 +409,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
         }
         "trial" => {
             let (d, r, at) = (find(id).await?, rules(door), clock(door).now());
-            with(door, move |s| { if s.trial.as_ref().is_some_and(Trial::open) { return Err(no(409, "A trial is under way already.")); } s.trial = Some(Trial::new(&d, at, &r)); Ok(()) }).await.map_err(failed)??;
+            with(door, move |s| { if s.trial.as_ref().is_some_and(Trial::open) { return Err(no(409, "A delivery test is already running.")); } s.trial = Some(Trial::new(&d, at, &r)); Ok(()) }).await.map_err(failed)??;
             door.manage.push.wake.notify_one();
         }
         "stop" => { let at = clock(door).now(); with(door, move |s| if let Some(t) = s.trial.as_mut().filter(|t| t.open()) { t.stopped = at; }).await.map_err(failed)?; door.manage.push.wake.notify_one(); }

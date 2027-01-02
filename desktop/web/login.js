@@ -14,7 +14,7 @@
   let clock = 0, st = {};
   async function ask(path, body) {
     let r; try { r = await fetch('/api/v1/login/' + path, body ? { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' }); } catch { throw { text: 'Your computer didn\'t answer. Try again.' }; }
-    const d = await r.json().catch(() => ({})); if (!r.ok) throw { text: d.error || 'That didn\'t work. Try again.', wait: d.wait }; return d;
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw { text: d.error || 'The action failed. Try again.', wait: d.wait }; return d;
   }
   const time = s => s < 91 ? `${s} second${s === 1 ? '' : 's'}` : `${Math.ceil(s / 60)} minutes`;
   function wait(s, text) {
@@ -23,7 +23,7 @@
     says('', true); tick(); setTimeout(() => $('says').setAttribute('aria-live', 'off'), 500); clock = setInterval(tick, 1000);   // read out once, not every second
   }
   function failed(e) { lock(false); if (e.wait) wait(e.wait, e.text.replace(/ ?Try again in .*$/, '')); else says(e.text || String(e.message || e)); }
-  function opened(off) { says(st.files ? 'Opening Northstar. This can take a moment.' : off ? 'The sign-in is off.' : 'You are signed in.', false); go(); }
+  function opened(off) { says(st.files ? 'Opening Northstar. This can take a moment.' : off ? 'App lock is off.' : 'You are signed in.', false); go(); }
 
   const from = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   const text = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

@@ -16,7 +16,7 @@ const KINDS: usize = 12;
 const LINES: usize = 4;
 
 pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
-    if !own(door, ask.who) { return Err(no(403, "Only the owner of this computer can read its logs.")); }
+    if !own(door, ask.who) { return Err(no(403, "Only the owner of this PC can read its logs.")); }
     let d = door.clone();
     match (ask.path, ask.post) {
         ("logs", false) => {
@@ -26,11 +26,11 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
                 let names = Names::of(root, d.data.as_ref().map(|d| &d.places), &d.settings.rules().tailnet_owner);
                 let (items, left) = kinds(&wrong(root, now() - DAYS * DAY), &names);
                 json!({ "days": DAYS, "items": items, "left": left, "folder": at_it.then(|| root.join("logs").display().to_string()) })
-            }).await.map_err(|_| no(500, "The logs can't be read right now."))
+            }).await.map_err(|_| no(500, "The logs can't be read."))
         }
         ("logs/open", true) => {
-            if !here(ask.who) { return Err(no(403, "A folder can only be opened at the computer itself.")); }
-            if platform::show(&door.settings.root.join("logs").join("front-door.log")) { Ok(json!({ "ok": true })) } else { Err(no(409, "The folder can't be opened from here. Copy its path and paste it at the top of a File Explorer window.")) }
+            if !here(ask.who) { return Err(no(403, "Folders can be opened only on the PC itself.")); }
+            if platform::show(&door.settings.root.join("logs").join("front-door.log")) { Ok(json!({ "ok": true })) } else { Err(no(409, "The folder can't be opened from here. Copy its path into the address bar of File Explorer.")) }
         }
         ("logs" | "logs/open", _) => Err(no(405, "method")),
         _ => Err(no(404, "not found")),
@@ -85,23 +85,23 @@ fn is_wrong(l: &str) -> bool {
 }
 /// What happened, for somebody who has never seen a log. The first that fits.
 const SAYS: [(&[&str], &str); 17] = [
-    (&["agent job"], "Something that Code asked for didn't work."),
-    (&["could not load", "switch failed", "model load failed", "profile load failed", "doesn't answer", "stopped by itself", "can't be ended", "the engines can't be run"], "An AI model didn't load, or stopped by itself."),
-    (&["(music)"], "A song could not be made."), (&["(voice)"], "A voice clip could not be made."), (&["(clip)", "clip:"], "Clips could not be made."), (&["(cad)", "(mesh)", "cad ", "mesh "], "A 3D model could not be made."),
-    (&["download", "models can't be fetched"], "A download didn't finish."),
-    (&["task ", "job "], "Something in Studio could not be made."),
-    (&["update"], "An update didn't go through."), (&["install", "features:", "feature"], "A feature could not be added or removed."),
-    (&["notif", "notify"], "A notification could not be sent."), (&["remote connection", "tailscale", "access:"], "The remote connection had a problem."),
-    (&["safety copy", "bring back", "export", "import", "move "], "A safety copy, an export or an import had a problem."),
-    (&["sign-in", "passkey"], "Signing in had a problem."),
-    (&["bad chat file", "unreadable", "database:", "the store", "waiting list", "cost history", "answer can't be kept", "an answer:", "save failed", "gallery", "thumb", "key files", "recently deleted", "chat"], "Northstar could not save or read something."),
-    (&["the gateway", "front door"], "A part of Northstar stopped, and was started again."),
-    (&["error on ", "request body"], "Northstar could not answer the page."),
+    (&["agent job"], "A Code request failed."),
+    (&["could not load", "switch failed", "model load failed", "profile load failed", "doesn't answer", "stopped by itself", "can't be ended", "the engines can't be run"], "An AI model failed to load or stopped unexpectedly."),
+    (&["(music)"], "Song generation failed."), (&["(voice)"], "Voice generation failed."), (&["(clip)", "clip:"], "Clip generation failed."), (&["(cad)", "(mesh)", "cad ", "mesh "], "3D generation failed."),
+    (&["download", "models can't be fetched"], "A download failed."),
+    (&["task ", "job "], "A Studio job failed."),
+    (&["update"], "An update failed."), (&["install", "features:", "feature"], "A feature could not be installed or removed."),
+    (&["notif", "notify"], "A notification could not be delivered."), (&["remote connection", "tailscale", "access:"], "Remote access failed."),
+    (&["safety copy", "bring back", "export", "import", "move "], "A backup, export or import failed."),
+    (&["sign-in", "passkey"], "A sign-in failed."),
+    (&["bad chat file", "unreadable", "database:", "the store", "waiting list", "cost history", "answer can't be kept", "an answer:", "save failed", "gallery", "thumb", "key files", "recently deleted", "chat"], "Data could not be saved or read."),
+    (&["the gateway", "front door"], "A Northstar service stopped and was restarted."),
+    (&["error on ", "request body"], "A page request failed."),
 ];
 fn says(l: &str) -> String {
     let low = l.to_lowercase();
-    let what = SAYS.iter().find(|(w, _)| w.iter().any(|w| low.contains(w))).map_or("Something went wrong in Northstar.", |s| s.1);
-    let why = if ["out of memory", "outofdevicememory", "outofmemory"].iter().any(|w| low.contains(w)) { " The graphics card had too little memory." } else if ["disk is full", "not enough space", "no space left", "is full"].iter().any(|w| low.contains(w)) { " The disk was full." } else { "" };
+    let what = SAYS.iter().find(|(w, _)| w.iter().any(|w| low.contains(w))).map_or("Northstar encountered a fault.", |s| s.1);
+    let why = if ["out of memory", "outofdevicememory", "outofmemory"].iter().any(|w| low.contains(w)) { " Out of VRAM." } else if ["disk is full", "not enough space", "no space left", "is full"].iter().any(|w| low.contains(w)) { " The disk is full." } else { "" };
     format!("{what}{why}")
 }
 /// The same kind of thing is one item. And how many kinds are left out.
@@ -164,9 +164,9 @@ mod tests {
         for t in ["llm is ready after 900 ms", "task t failed: Cancelled.", "refused POST /gw/x: could not tell who", "a passkey was refused: failed"] { assert!(!is_wrong(t), "{t}"); }
     }
     #[test] fn every_kind_has_plain_words() {
-        for (t, want) in [("task t1 (music) failed: music generation failed: OutOfMemoryError out of memory", "A song could not be made. The graphics card had too little memory."), ("could not load chat: The Chat model stopped by itself (code 1)", "An AI model didn't load, or stopped by itself."), (r"switch failed: the llm engine did not start in time (see C:\N\logs): srv    load_model: failed to load model, 'a.gguf'", "An AI model didn't load, or stopped by itself."), ("download d1 failed (net): The connection dropped.", "A download didn't finish."),
-            ("job 12 failed: The image engine said why, and the page showed it", "Something in Studio could not be made."), ("bad chat file c_1.json: (12)", "Northstar could not save or read something."), ("error on POST /gw/x: The request was not valid JSON.", "Northstar could not answer the page."), ("xyz could not", "Something went wrong in Northstar."),
-            ("the store: database: the disk is full", "Northstar could not save or read something. The disk was full.")] { assert_eq!(says(t), want, "{t}"); }
+        for (t, want) in [("task t1 (music) failed: music generation failed: OutOfMemoryError out of memory", "Song generation failed. Out of VRAM."), ("could not load chat: The Chat model stopped by itself (code 1)", "An AI model failed to load or stopped unexpectedly."), (r"switch failed: the llm engine did not start in time (see C:\N\logs): srv    load_model: failed to load model, 'a.gguf'", "An AI model failed to load or stopped unexpectedly."), ("download d1 failed (net): The connection dropped.", "A download failed."),
+            ("job 12 failed: The image engine said why, and the page showed it", "A Studio job failed."), ("bad chat file c_1.json: (12)", "Data could not be saved or read."), ("error on POST /gw/x: The request was not valid JSON.", "A page request failed."), ("xyz could not", "Northstar encountered a fault."),
+            ("the store: database: the disk is full", "Data could not be saved or read. The disk is full.")] { assert_eq!(says(t), want, "{t}"); }
         assert!(SAYS.iter().all(|s| s.1.ends_with('.') && !s.1.contains("error") && s.0.iter().all(|w| *w == w.to_lowercase())));
     }
     #[test] fn the_same_kind_is_one_item_and_the_newest_is_first() {

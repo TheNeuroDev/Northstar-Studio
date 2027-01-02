@@ -13,7 +13,7 @@ const f = (path, bytes = 1, used = [], o) => ({ path, bytes, used, complete: tru
 
   const both = f('Test-35B-Q4_K_M-00001-of-00003.gguf', 21, ['Chat', 'Code'], { parts: 3 }), eyes = f('renamed-eyes-mmproj.gguf', 2, ['Chat (vision)', 'Code (vision)'], eye), idle = f('Small-4B-Q4_K_M.gguf', 3);
   let d = list([both, eyes, idle]), g = groups(d);
-  ok(same(g.map(x => x.title), ['Chat and Code', 'Not used']), 'by use, each once, what nothing uses last', g.map(x => x.title));
+  ok(same(g.map(x => x.title), ['Chat and Code', 'Unused']), 'by use, each once, what nothing uses last', g.map(x => x.title));
   ok(models(d).length === 2 && of(d, 'Test-35B').sees && of(d, 'Test-35B').bytes === 23, 'the file for images goes with the model that uses it, whatever it is called');
   ok(same(of(d, 'Test-35B').goes, [both, eyes]) && of(d, 'Test-35B').stays === 0, 'and is deleted with it');
   const q4 = f('Two-8B-Q4_K_M.gguf', 5, ['Chat']), q8 = f('Two-8B-Q8_0.gguf', 9), see = f('mmproj-Two-8B-F16.gguf', 1, ['Chat (vision)'], eye); d = list([q4, q8, see]); g = groups(d);
@@ -32,7 +32,7 @@ const f = (path, bytes = 1, used = [], o) => ({ path, bytes, used, complete: tru
   ok(same([pic(''), pic('censored', ''), pic('censored', 'uncensored')].map(p => p.label), ['', 'censored', 'uncensored']) && same(pic('', '').takes, ['pictures']), 'an image model is censored or not by the files that draw; not known stays not known');
 
   const enc = f('text_encoders/enc.safetensors', 4, ['Image: Quick (new) (Fast, Backup)', 'Image: Change (Edit)']), a = f('diffusion_models/a.gguf', 7, ['Image: Quick (new) (Fast, Backup)']), b = f('diffusion_models/b.gguf', 9, ['Image: Change (Edit)']); d = list([], [enc, a, b, f('upscale_models/x4.pth', 1, ['Upscale']), f('vae/old.safetensors')]); g = groups(d);
-  ok(same(g.map(x => x.title), ['Image', 'Edit', 'Upscale', 'Not used']) && of(d, 'Quick (new)') && of(d, 'Change'), 'a picture model is a setting with all its files, called as the setting is', models(d).map(m => m.name));
+  ok(same(g.map(x => x.title), ['Image', 'Edit', 'Upscale', 'Unused']) && of(d, 'Quick (new)') && of(d, 'Change'), 'a picture model is a setting with all its files, called as the setting is', models(d).map(m => m.name));
   ok(same(of(d, 'Change').goes, [b]), 'its text encoder stays while another one needs it');
   ok(models(list([], [enc, a])).length === 1, 'a setting whose own file is gone is no model: deleting it would take from the other');
   const two = f('diffusion_models/t.gguf', 9, ['Image: Fast one (Fast)', 'Image: Slow one (Slow, Edit)']); d = list([], [two]);

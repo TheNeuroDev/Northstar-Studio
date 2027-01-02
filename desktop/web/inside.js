@@ -122,7 +122,7 @@ const Inside = (() => {
     for (const s of document.styleSheets) { try { go(s.cssRules); } catch {} }
   }
   { const b = el('button', 'btn', 'Text size, motion and hints'); b.type = 'button'; b.onclick = () => { $('#modelsSheet').close(); frame.settings(); };
-    const s = el('section'); s.append(el('h4', null, 'Look and comfort'), b); $('#modelsSheet .md-body').prepend(s); }
+    const s = el('section'); s.append(el('h4', null, 'Appearance'), b); $('#modelsSheet .md-body').prepend(s); }
   addEventListener('keydown', e => { if (e.key === 'Escape' && !$('dialog[open]') && !e.defaultPrevented && $('#chatRail').classList.contains('open')) $('#railClose').click(); });
   frame.hello(answers); tell();
   return { ready: () => { tell(); frame.ready(); } };
@@ -134,7 +134,7 @@ const Inside = (() => {
     if (!root.dataset.frame) return;
     const b = el('button', 'btn', 'Try the new look on this device'); b.type = 'button';
     b.onclick = async () => { b.disabled = true; try { await post('/api/v1/frame', { use: 'new' }); history.replaceState(null, '', '/#' + V.view); location.reload(); } catch (e) { b.disabled = false; toast(e.message, 'error'); } };
-    const s = el('section'); s.append(el('h4', null, 'New look'), b, el('small', 'md-note', 'One slim bar at the top, more room for your chat. The way back is in Settings too, under Look and comfort.'));
+    const s = el('section'); s.append(el('h4', null, 'New look'), b, el('small', 'md-note', 'One slim bar at the top, more room for your chat. The way back is in Settings too, under Appearance.'));
     if (!how.has('full')) { $('#modelsSheet .md-body').prepend(s); return; }
     // Studio and Code opened as pages of their own: everything else is in the frame.
     $('#views').addEventListener('click', e => { if (e.target.closest('[data-view="chat"]')) { e.stopPropagation(); location.href = '/#chat'; } }, true);

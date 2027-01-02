@@ -104,7 +104,7 @@ pub fn together(room: Room, all: u64, work: u64) -> Fits {
     let (card, ram, have) = (all + work, all + SERVER, room.on_card());
     if ram > room.in_ram() { return Fits { card, ..too_much(ram, room) }; }
     let f = |runs, why: &str| Fits { runs, card, ram, why: why.into() };
-    if room.card == 0 { return if card <= BY_PROCESSOR { f(Runs::Slowly, "There is no graphics card for it, so the processor does the work.") } else { f(Runs::No, "It is too much work for a processor without a graphics card.") }; }
+    if room.card == 0 { return if card <= BY_PROCESSOR { f(Runs::Slowly, "Runs on the CPU. No supported GPU was found.") } else { f(Runs::No, "It is too much work for a processor without a graphics card.") }; }
     if card <= have { f(Runs::Well, "All of it fits on your graphics card.") } else if card <= have.saturating_mul(LENT) { f(Runs::Slowly, "It is bigger than your graphics card, so parts of it wait in the computer's memory.") } else { f(Runs::No, "It is far too big for your graphics card.") }
 }
 
@@ -182,7 +182,7 @@ pub fn chat(room: Room, h: &Head, eyes: u64, w: Way) -> Fits {
         let word = per_word(h, h.bytes());
         return if ram > room.in_ram() || word * LEAST > READS { if ram > room.in_ram() { too_much(ram, room) } else { Fits { runs: Runs::No, card: 0, ram, why: "There is no graphics card for it, and it is too big for the processor alone.".into() } } }
             else if word * WELL * 2 <= READS && w.ctx <= 32_768 { Fits { runs: Runs::Well, card: 0, ram, why: "It is small enough for the processor, which does the work without a graphics card.".into() } }
-            else { Fits { runs: Runs::Slowly, card: 0, ram, why: "There is no graphics card for it, so the processor does the work.".into() } };
+            else { Fits { runs: Runs::Slowly, card: 0, ram, why: "Runs on the CPU. No supported GPU was found.".into() } };
     }
     let have = room.on_card().saturating_sub(CUDA + look);
     // As many layers as fit keep their experts on the card.

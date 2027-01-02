@@ -20,7 +20,7 @@ const PARTS = {
       await until('a quiet dot on Settings', () => dot.count()); ok('that is said in words too', await p.locator('#sections [data-go="manage"]').getAttribute('aria-label') === 'Settings, updates are there'); ok('and no message', !(await p.locator('.say').count()));
     }, { set });
     await part('no way out', PHONE, async ({ p, G, ok, until }) => {
-      const u = G.m.updates; u.slow = true; await opened(p); await look(p).click(); await until('it looks', () => u.checking); u.checking = false; u.v.trouble = 'GitHub has answered too many questions from your network. Try again in an hour.'; u.say();
+      const u = G.m.updates; u.slow = true; await opened(p); await look(p).click(); await until('it looks', () => u.checking); u.checking = false; u.v.trouble = 'GitHub's request limit for this network is reached. Try again in an hour.'; u.say();
       await until('says why, in a sentence', () => p.locator('#mg-updates', { hasText: 'Try again in an hour' }).count()); ok('and it can be pressed again', await look(p).isEnabled());
     }, { set });
   },
@@ -28,18 +28,18 @@ const PARTS = {
     await part('updating', WIDE, async ({ p, G, ok, until }) => {
       const u = G.m.updates; u.found(); await opened(p); const chat = row(p, 'Chat');
       const old = await chat.elementHandle(); await update(chat).click(); await until('it was asked for that version', () => G.did.some(([k, b]) => /updates/.test(k) && b.key === 'llm' && b.version === 'b200'));
-      u.set('llm', { state: 'getting', text: 'Fetching it', done: 4e8, total: 795e6 }); await until('how far it is', () => chat.locator('text=400 MB of 795 MB').count()); ok('with a bar', await chat.locator('[role="progressbar"]').getAttribute('aria-valuenow') === '50');
+      u.set('llm', { state: 'getting', text: 'Downloading', done: 4e8, total: 795e6 }); await until('how far it is', () => chat.locator('text=400 MB of 795 MB').count()); ok('with a bar', await chat.locator('[role="progressbar"]').getAttribute('aria-valuenow') === '50');
       u.set('llm', { state: 'getting', done: 7e8 }); await wait(150); ok('the row stays the same one', await old.evaluate(e => e.isConnected)); ok('it can be stopped', await chat.locator('text="Stop"').isVisible());
-      u.set('llm', { state: 'trying', text: 'Trying it' }); await until('not any more while it is put in', async () => !(await chat.locator('text="Stop"').isVisible()));
-      u.end('llm', 'back', { why: 'It didn\'t work here, so the version from before is back.', details: 'load: made up trouble' }); await until('a broken one says that the old one is back', () => chat.locator('text=the version from before is back').count());
+      u.set('llm', { state: 'trying', text: 'Testing' }); await until('not any more while it is put in', async () => !(await chat.locator('text="Stop"').isVisible()));
+      u.end('llm', 'back', { why: 'The new version failed on this PC. The previous one was restored.', details: 'load: made up trouble' }); await until('a broken one says that the old one is back', () => chat.locator('text=the version from before is back').count());
       await until('and stands in what happened', async () => /Chat: b200 didn't work here/.test(await p.locator('.upd-past').innerText())); await chat.locator('text=Show details').click(); await p.locator('.say').locator('text=Show details').click(); await until('its raw words are one press away', () => p.locator('dialog[open]', { hasText: 'made up trouble' }).count()); await p.keyboard.press('Escape');
       u.on = []; await update(chat).click(); await until('asked for once more', () => u.on.some(i => i.key === 'llm')); u.end('llm', 'done'); await until('a good one says its version', () => chat.locator('text=Version b200').count()); await until('and the way back', () => chat.locator('text=Go back to b100').isVisible());
       await chat.locator('text=Go back to b100').click(); await until('asked for', () => G.did.some(([k, b]) => b && b.do === 'back' && b.key === 'llm'));
     }, { set });
     await part('all', WIDE, async ({ p, G, ok, until }) => {
       const u = G.m.updates; u.found(); await opened(p); ok('it says what Update All leaves out', /Update All leaves out what was not tested yet \(Voice\)/.test(await p.locator('#mg-updates').innerText()));
-      await p.locator('#mg-updates').locator('text="Update All"').click(); await until('the tested ones wait', () => row(p, 'Northstar').locator('text=Waiting its turn').count()); ok('the other one doesn\'t', await row(p, 'Voice').locator('.upd-offer button').isEnabled());
-      u.end('llm', 'done'); u.set('northstar', { state: 'trying', text: 'Northstar is updating and will be right back' }); await until('Northstar\'s own says that it comes back', () => p.locator('text=will be right back').count());
+      await p.locator('#mg-updates').locator('text="Update All"').click(); await until('the tested ones wait', () => row(p, 'Northstar').locator('text=Queued').count()); ok('the other one doesn\'t', await row(p, 'Voice').locator('.upd-offer button').isEnabled());
+      u.end('llm', 'done'); u.set('northstar', { state: 'trying', text: 'Northstar is updating and restarts shortly' }); await until('Northstar\'s own says that it comes back', () => p.locator('text=restarts shortly').count());
       u.end('northstar', 'done'); await until('nothing tested is left, so the dot goes', async () => !(await p.locator('#sections .news').count()));
     }, { set });
     await part('the switch', WIDE, async ({ p, G, ok, until }) => {
@@ -49,7 +49,7 @@ const PARTS = {
   },
   async sizes() {
     for (const [name, dev, look] of [['small phone', { ...PHONE, viewport: { width: 320, height: 568 } }], ['phone, large text', PHONE, { text: 'large' }], ['wide', WIDE]]) await part(name, dev, async ({ p, G, ok, shot }) => {
-      G.m.updates.found(); G.m.updates.set('llm', { state: 'waiting', text: 'Ready. It is put in as soon as nothing is being made or answered' }); await opened(p); await wait(300);
+      G.m.updates.found(); G.m.updates.set('llm', { state: 'waiting', text: 'Ready. Installs when running jobs finish' }); await opened(p); await wait(300);
       const bad = await p.evaluate(() => { const l = []; for (const e of document.querySelectorAll('#mg-updates *')) { if (!e.checkVisibility() || e.closest('svg') || e.closest('.sr-only')) continue; const r = e.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 1 || r.left < -1)) l.push((e.className || e.tagName) + ' ' + Math.round(r.right)); } return l; }); ok('everything fits', !bad.length, bad);
       await p.locator('#mg-updates').scrollIntoViewIfNeeded(); await shot('updates-' + name.replace(/\W+/g, '-'));
     }, { set, look: { hints: false, motion: 'off', ...look } });

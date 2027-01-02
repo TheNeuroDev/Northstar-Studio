@@ -5,33 +5,41 @@ import { $, el, button, wait, come } from 'kit';
 import { live } from 'live';
 import { ask, back, leave, reveal } from 'manage-kit';
 
-// In the order of the page. One line each.
+// One line each, in the order in which they are made: what stands inside another part comes after it.
 const ALL = [
   () => import('manage-features'),   // Downloads (while there are any), Features
+  () => import('manage-look'),       // Appearance
   () => import('manage-models'),
-  () => import('manage-storage'),
-  () => import('manage-updates'),
-  () => import('manage-power'),
-  () => import('manage-remote'),
-  () => import('manage-pings'),      // Notifications on your phone: needs the remote connection
+  () => import('manage-login'),      // App lock
+  () => import('manage-remote'),     // Remote access
+  () => import('manage-pings'),      // in it: Phone notifications
   () => import('manage-safe'),
-  () => import('manage-login'),
   () => import('manage-move'),
-  () => import('manage-here'),       // This Northstar, Advanced
-  () => import('manage-logs'),       // for the owner only
-  () => import('manage-uninstall'),  // before Advanced, which is always the last
+  () => import('manage-storage'),
+  () => import('manage-power'),
+  () => import('manage-updates'),
+  () => import('manage-here'),       // Advanced, About Northstar
+  () => import('manage-logs'),       // in Advanced: Diagnostic log. For the owner only
+  () => import('manage-uninstall'),  // in About Northstar
 ];
+// The order of the page (Chandler's, Jan 2): what is opened most comes first, what moves or removes things last. One flat list, no groups.
+// 'chat' is the Chat section's place; its part comes with the new Chat.
+const ORDER = ['downloads', 'look', 'chat', 'features', 'models', 'login', 'remote', 'safe', 'move', 'storage', 'power', 'updates', 'advanced', 'here'];
+const INSIDE = { pings: 'remote', logs: 'advanced', uninstall: 'here' };
+const rank = id => { const i = ORDER.indexOf(id); return i < 0 ? ORDER.length : i; };
 
 export default async function make(box, { go, today }) {
   const css = $('#manageCss'), all = ALL.map(get => get().then(f => [f.default].flat(), e => { console.error(e); return null; }));   // asked for at once, not one after the other
   css.media = 'all'; if (!css.sheet) await Promise.race([new Promise(ok => { css.onload = ok; }), wait(2000)]);
-  const inner = el('div', 'mg'), index = el('nav', 'mg-index'), page = el('div', 'mg-page'); index.setAttribute('aria-label', 'Parts of Settings'); inner.append(index, page);
+  const inner = el('div', 'mg'), index = el('nav', 'mg-index'), page = el('div', 'mg-page'); index.setAttribute('aria-label', 'Settings sections'); inner.append(index, page);
   const m = { go, today, info: await ask('/api/v1/manage'), parts: [], jump };
-  const shown = () => m.parts.filter(p => p.on && p.title), top = n => n.getBoundingClientRect().top;   // before the sections: one that hides itself while it is made asks for them already
-  for (const get of all) for (const s of await get || [{ id: 'gap' + m.parts.length, title: '', make: b => b.append(el('p', 'note', 'A part of this page didn\'t open. Reload the page to try again.')) }]) {
-    const sec = el('section', 'mg-sec'), h = el('h2', null, s.title), body = el('div', 'mg-body'), way = button('', s.title, () => jump(s.id)); sec.id = 'mg-' + s.id; h.id = sec.id + '-h'; h.tabIndex = -1; sec.setAttribute('aria-labelledby', h.id); sec.append(h, body); way.dataset.k = s.id;
-    const p = { ...s, sec, way, on: true, now: null }, end = m.parts.find(p => p.id === 'advanced'); page.insertBefore(sec, end ? end.sec : null); index.insertBefore(way, end ? end.way : null); m.parts.splice(end ? m.parts.indexOf(end) : m.parts.length, 0, p); way.hidden = !s.title;
-    try { p.now = s.make(body, m, { show: is => show(p, is) }) || {}; } catch (e) { console.error(e); body.append(el('p', 'note', 'This part didn\'t open. Reload the page to try again.')); p.now = {}; }
+  const shown = () => m.parts.filter(p => p.on && p.title && !p.inside), top = n => n.getBoundingClientRect().top;   // before the sections: one that hides itself while it is made asks for them already
+  for (const get of all) for (const s of await get || [{ id: 'gap' + m.parts.length, title: '', make: b => b.append(el('p', 'note', 'A section couldn\'t be loaded. Reload the page to try again.')) }]) {
+    const inside = m.parts.find(p => p.id === INSIDE[s.id]), sec = el('section', inside ? 'mg-sub' : 'mg-sec'), h = el(inside ? 'h3' : 'h2', null, s.title), body = el('div', 'mg-body'), way = button('', s.title, () => jump(s.id)); sec.id = 'mg-' + s.id; h.id = sec.id + '-h'; h.tabIndex = -1; sec.setAttribute('aria-labelledby', h.id); sec.append(h, body); way.dataset.k = s.id;
+    const p = { ...s, sec, way, h, inside, on: true, now: null }, next = inside ? null : m.parts.find(p => !p.inside && rank(p.id) > rank(s.id));
+    if (inside) inside.sec.append(sec); else { page.insertBefore(sec, next ? next.sec : null); index.insertBefore(way, next ? next.way : null); }
+    m.parts.splice(next ? m.parts.indexOf(next) : m.parts.length, 0, p); way.hidden = !s.title;
+    try { p.now = s.make(body, m, { show: is => show(p, is) }) || {}; } catch (e) { console.error(e); body.append(el('p', 'note', 'This section couldn\'t be loaded. Reload the page to try again.')); p.now = {}; }
   }
   // A section comes and goes as a whole. Downloads keep their place in the way through, or it would move under the mouse when one starts.
   function show(p, is) {
@@ -62,7 +70,7 @@ export default async function make(box, { go, today }) {
   // What a part puts out of sight and shows again fades in, wherever it is: nothing is suddenly there. What opens its own room (come in manage-kit.js) does so already.
   new MutationObserver(l => { const seen = new Set(); for (const { target: n, oldValue } of l) { if (seen.has(n)) continue; seen.add(n); if (oldValue !== null && !n.hidden && n.isConnected && !n.getAnimations().length) come(n, { from: 'none' }); } }).observe(page, { subtree: true, attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
   const to = (p, now) => p.sec.scrollIntoView({ block: 'start', behavior: !now && document.documentElement.dataset.motion === 'full' ? 'smooth' : 'instant' });
-  function jump(id, now) { const p = m.parts.find(p => p.id === id && p.on); if (!p) return; aim = p; setTimeout(() => { if (aim === p) aim = 0; hold(true); }, 900); to(p, now); $('h2', p.sec).focus({ preventScroll: true }); }
+  function jump(id, now) { const p = m.parts.find(p => p.id === id && p.on); if (!p) return; aim = p; setTimeout(() => { if (aim === p) aim = 0; hold(true); }, 900); to(p, now); p.h.focus({ preventScroll: true }); }
 
   // What goes on, as it happens. Only while this section shows.
   let off = null, here = false;

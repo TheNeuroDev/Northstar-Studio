@@ -164,8 +164,8 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
                 count(door);
                 match r {
                     Ok((n, 0)) => log::line(&format!("recently deleted was emptied: {n}")),
-                    Ok((_, left)) => return Err(no(409, format!("{left} of them could not be deleted, because another program uses a file. Close it and try again."))),
-                    Err(e) => { log::line(&format!("recently deleted: {e}")); return Err(no(500, "That didn't work. What could not be deleted is still in Recently deleted.")); }
+                    Ok((_, left)) => return Err(no(409, format!("{left} items could not be deleted because a file is in use. Close the program that uses it and try again."))),
+                    Err(e) => { log::line(&format!("recently deleted: {e}")); return Err(no(500, "Deletion failed. Remaining items are still in Recently deleted.")); }
                 }
             }
             _ => return Err(no(400, "use: count or empty")),

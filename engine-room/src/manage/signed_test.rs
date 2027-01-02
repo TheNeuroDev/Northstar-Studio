@@ -22,17 +22,17 @@ fn only_what_the_owner_signed_for_this_version_counts() {
 
     for (what, l, s, keys) in [("a changed list", [&l[..], b" "].concat(), s.clone(), one.clone()), ("another key", l.clone(), sign(&other, &l), one.clone()), ("no signature", l.clone(), Vec::new(), one.clone()), ("a cut one", l.clone(), s[..400].to_vec(), one.clone()), ("no base64", l.clone(), b"!".repeat(512), one), ("no key", l.clone(), s.clone(), Vec::new())] {
         let w = check(&l, &s, &keys, "v1.0.1", here).unwrap_err().0;
-        assert!(w.contains("isn't signed with Northstar's key") && w.ends_with("Nothing was changed."), "{what}: {w}");
+        assert!(w.contains("is not signed with the Northstar key") && w.ends_with("Nothing was changed."), "{what}: {w}");
     }
     let keys = std::slice::from_ref(&n);
     assert!(why(&l, &s, keys, "v1.0.2").contains("another version"), "an older list under a newer name");
     let signed = |l: Vec<u8>, tag: &str| { let s = sign(&k, &l); why(&l, &s, keys, tag) };
-    for (tag, date) in [("v0.9.0", "2027-02-01T00:00:00Z"), ("v1.0.0", ""), ("v1.0.0-rc.1", ""), ("v1.0.1", "2026-12-31T23:59:59Z"), ("vnext", "")] { assert!(signed(list(tag, date), tag).contains("isn't newer than the one that is here"), "{tag} {date}"); }
+    for (tag, date) in [("v0.9.0", "2027-02-01T00:00:00Z"), ("v1.0.0", ""), ("v1.0.0-rc.1", ""), ("v1.0.1", "2026-12-31T23:59:59Z"), ("vnext", "")] { assert!(signed(list(tag, date), tag).contains("is not newer than the installed one"), "{tag} {date}"); }
     assert!(signed(list("v1.0.1", "yesterday"), "v1.0.1").contains("can't be read"));
     assert_eq!(check(&list("v1.0.1", ""), &sign(&k, &list("v1.0.1", "")), keys, "v1.0.1", here).as_ref(), Ok(&good), "a list without a date goes by its version");
     let text = |a: &str, b: &str| String::from_utf8(l.clone()).unwrap().replace(a, b).into_bytes();
     assert!(signed(text("\"northstar\":  1", "\"northstar\":  2"), "v1.0.1").contains("install line"), "a kind of list that isn't known yet");
-    assert!(signed(text(PROGRAM, "notes.txt"), "v1.0.1").contains("no program for this computer"));
+    assert!(signed(text(PROGRAM, "notes.txt"), "v1.0.1").contains("no program for this PC"));
 }
 #[test]
 fn the_keys_come_out_of_the_install_line() {

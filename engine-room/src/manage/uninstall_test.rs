@@ -45,7 +45,7 @@ fn both_lists_say_what_is_on_this_computer() {
     let v = lists(&p, Some(s));
     assert_eq!(keys(&v, "removed"), ["app", "engines", "keys", "agent", "window", "start", "remote"]);
     assert_eq!(keys(&v, "stays"), ["studio", "chats", "code", "code-chats", "voices", "skills", "profile", "others"]);
-    assert_eq!((text(&v, "removed", "engines").as_str(), text(&v, "stays", "voices").as_str(), text(&v, "stays", "skills").as_str(), text(&v, "stays", "code").as_str()), ("The engines it downloaded for Chat, Image and video and Voice", "2 voices you cloned", "1 skill for Code that you wrote", "Your 2 Code projects"));
+    assert_eq!((text(&v, "removed", "engines").as_str(), text(&v, "stays", "voices").as_str(), text(&v, "stays", "skills").as_str(), text(&v, "stays", "code").as_str()), ("Engines downloaded for Chat, Image and video and Voice", "2 voices you cloned", "1 skill for Code that you wrote", "Your 2 Code projects"));
     assert_eq!(v["stays"].as_array().unwrap().last().unwrap()["more"], "mesh and my notes.txt");
     let home = pc.0.join("Northstar");
     let kept: Vec<String> = v["keep"].as_array().unwrap().iter().chain(v["models"]["keep"].as_array().unwrap()).map(|k| k["path"].as_str().unwrap().to_string()).collect();

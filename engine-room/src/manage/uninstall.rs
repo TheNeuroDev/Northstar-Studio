@@ -64,20 +64,20 @@ fn many(n: usize, one: &str, more: &str) -> String { if n == 1 { format!("1 {one
 fn lists(p: &Place, s: Option<Sizes>) -> Value {
     let (root, keep) = (&p.root, p.keep());
     let line = |key: &str, text: String, more: &str| json!({ "key": key, "text": text, "more": more });
-    let mut out = vec![json!({ "key": "app", "text": "Northstar itself: the program, its pages, your settings and its logs", "more": "", "bytes": s.map(|s| s.app) })];
+    let mut out = vec![json!({ "key": "app", "text": "Northstar: program, interface, settings and logs", "more": "", "bytes": s.map(|s| s.app) })];
     let has = |rel: &str| rel.split('/').fold(root.clone(), |p, r| p.join(r)).exists();
     let engines: Vec<&str> = [("Chat", has("llama.cpp")), ("Code", has("tools/opencode")), ("Image and video", has("sd")), ("Voice", has("audio/voice/.venv")), ("Music", has("audio/ace-step/.venv")), ("Clip", has("clip")), ("3D models", has("cad"))].iter().filter(|e| e.1).map(|e| e.0).collect();
-    if !engines.is_empty() { out.push(json!({ "key": "engines", "text": format!("The engines it downloaded for {}", said(&engines)), "more": "", "bytes": s.map(|s| s.engines) })); }
-    if any(&root.join("secrets")) { out.push(line("keys", "The passwords and keys it saved, such as the one for Code".into(), "")); }
-    if root.join("config").join("agent-sandbox.json").exists() { out.push(line("agent", "The separate Windows account that Code's agent works in, with every rule that kept it out of your folders".into(), "")); }
-    if any(&p.profile.join("AppData").join("Local").join("Northstar").join("Window")) { out.push(line("window", "The profile of Northstar's own window".into(), "Its cache and its sign-in on this PC. Your everyday browser is not touched.")); }
-    out.push(line("start", "Its start with Windows, and its shortcuts on the desktop and in the Start menu".into(), ""));
-    if p.remote { out.push(line("remote", "Its address for your phone and your other devices".into(), "Tailscale itself stays.")); }
+    if !engines.is_empty() { out.push(json!({ "key": "engines", "text": format!("Engines downloaded for {}", said(&engines)), "more": "", "bytes": s.map(|s| s.engines) })); }
+    if any(&root.join("secrets")) { out.push(line("keys", "Stored passwords and keys, such as the one for Code".into(), "")); }
+    if root.join("config").join("agent-sandbox.json").exists() { out.push(line("agent", "The separate Windows account of Code's agent, with its folder access rules".into(), "")); }
+    if any(&p.profile.join("AppData").join("Local").join("Northstar").join("Window")) { out.push(line("window", "The profile of the Northstar window".into(), "Its cache and sign-in on this PC. Other browsers are not affected.")); }
+    out.push(line("start", "Start with Windows, and the desktop and Start menu shortcuts".into(), ""));
+    if p.remote { out.push(line("remote", "The remote access address".into(), "Tailscale remains installed.")); }
 
     let (mut stay, mut places) = (Vec::new(), Vec::new());
     let mut mine = |key: &str, text: String, name: &str, path: PathBuf, more: &str| { stay.push(line(key, text, more)); places.push(json!({ "name": name, "path": path.display().to_string() })); };
     if any(&p.studio) { mine("studio", "Your pictures, videos, speech and music from Studio".into(), "Pictures, videos, speech and music", p.studio.clone(), ""); }
-    if any(&p.chats) { mine("chats", "Your chats, and what Northstar remembers for you".into(), "Your chats", p.chats.clone(), ""); }
+    if any(&p.chats) { mine("chats", "Your chats and memory".into(), "Your chats", p.chats.clone(), ""); }
     let projects = names(&p.code).into_iter().filter(|n| !n.starts_with('.') && p.code.join(n).is_dir()).count();
     if projects > 0 { mine("code", if projects == 1 { "Your Code project".into() } else { format!("Your {projects} Code projects") }, "Your Code projects", p.code.clone(), ""); }
     if any(&root.join("agent").join("home").join("data").join("opencode")) { mine("code-chats", "Your chats with Code".into(), "Your chats with Code", keep.join("code-chats-kept"), ""); }
@@ -91,11 +91,11 @@ fn lists(p: &Place, s: Option<Sizes>) -> Value {
     if std::fs::metadata(root.join("config").join("agent-profile.md")).is_ok_and(|m| m.len() > 0) { mine("profile", "What you told Code's agent about yourself".into(), "Your profile for Code's agent", keep.join("agent-profile-kept.md"), ""); }
     let files = p.models().iter().any(|m| filled(m));
     let shared = p.shared();
-    let model_places: Vec<Value> = if files { std::iter::once(json!({ "name": "Your models", "path": keep.join("models-kept").display().to_string() })).chain(shared.iter().map(|d| json!({ "name": "The voice model, in a folder that other AI programs share", "path": d.display().to_string() }))).collect() } else { Vec::new() };
+    let model_places: Vec<Value> = if files { std::iter::once(json!({ "name": "Your models", "path": keep.join("models-kept").display().to_string() })).chain(shared.iter().map(|d| json!({ "name": "The voice model, in a folder shared with other AI programs", "path": d.display().to_string() }))).collect() } else { Vec::new() };
     let strangers: Vec<String> = names(root).into_iter().filter(|n| !ours(n)).collect();
-    if !strangers.is_empty() { mine("others", format!("{} in Northstar's own folder that Northstar didn't put there", many(strangers.len(), "thing", "things")), "Not Northstar's, so it is not touched", root.clone(), &said(&strangers.iter().take(5).map(String::as_str).collect::<Vec<_>>())); }
+    if !strangers.is_empty() { mine("others", format!("{} in the Northstar folder that Northstar did not create", many(strangers.len(), "thing", "things")), "Not created by Northstar; kept", root.clone(), &said(&strangers.iter().take(5).map(String::as_str).collect::<Vec<_>>())); }
     // The store is those chats and creations themselves: no line of its own, but its folder is named.
-    if any(&p.data) { places.push(json!({ "name": "The store behind your chats and gallery", "path": p.data.display().to_string() })); }
+    if any(&p.data) { places.push(json!({ "name": "The data store of chats and gallery", "path": p.data.display().to_string() })); }
     json!({ "removed": out, "stays": stay, "keep": places, "models": { "any": files, "bytes": s.map(|s| s.models), "count": s.map(|s| s.count), "keep": model_places }, "home": keep.display().to_string() })
 }
 /// Is there any file in it?
@@ -162,14 +162,14 @@ async fn run(mut c: tokio::process::Command) -> Result<(), String> {
     if a.get("ok") == Some(&Value::Bool(true)) { return Ok(()); }
     Err(a.get("why").and_then(Value::as_str).map(str::to_string).filter(|w| !w.is_empty()).unwrap_or_else(|| format!("{} {}", text.trim(), String::from_utf8_lossy(&o.stderr).trim()).trim().chars().take(600).collect()))
 }
-const HERE: &str = "Northstar can only be uninstalled at the computer it is on, signed in as the person it belongs to.";
+const HERE: &str = "Northstar can be uninstalled only on its own PC, from the Windows account that owns it.";
 async fn start(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
     if !here(ask.who) { return Err(no(403, HERE)); }
     let models = match ask.body.get("models") { None => false, Some(Value::Bool(b)) => *b, _ => return Err(no(400, "models: true or false")) };
-    let Some(mut c) = starter(door) else { return Err(no(409, "The uninstaller is missing from Northstar's folder. Use the install line again, then uninstall.")) };
+    let Some(mut c) = starter(door) else { return Err(no(409, "The uninstaller is missing. Run the install line again, then uninstall.")) };
     {
-        let Ok(mut n) = door.manage.end.now.lock() else { return Err(no(500, "That didn't work. Nothing was changed.")) };
-        if !n.is_null() { return Err(no(409, "Its window is open on this computer already. Go on there, or close it first.")); }
+        let Ok(mut n) = door.manage.end.now.lock() else { return Err(no(500, "The action failed. Nothing was changed.")) };
+        if !n.is_null() { return Err(no(409, "The uninstaller is already open on this PC. Continue there, or close it first.")); }
         *n = json!({ "state": "asking" });
     }
     door.manage.works(&door.live, "uninstall", json!({ "state": "asking" }));
@@ -191,12 +191,12 @@ async fn start(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
 }
 /// Opens the folder that holds what is yours, on this computer's own screen.
 async fn open(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
-    if !here(ask.who) { return Err(no(403, "That opens a window on the computer Northstar is on, so it only works there.")); }
-    let Some(mut c) = starter(door) else { return Err(no(409, "Northstar can't open a folder on this computer.")) };
+    if !here(ask.who) { return Err(no(403, "Available only on the PC that runs Northstar.")); }
+    let Some(mut c) = starter(door) else { return Err(no(409, "Folders can't be opened on this PC.")) };
     let d = door.clone();
     let at = tokio::task::spawn_blocking(move || Place::of(&d).map(|p| { let k = p.keep(); if k.is_dir() { k } else { p.studio } })).await.map_err(|e| no(500, e.to_string()))?.map_err(|e| no(409, e))?;
     c.arg("-Open").arg(&at);
-    run(c).await.map_err(|e| { log::line(&format!("a folder could not be opened: {e}")); no(409, "Windows did not open the folder. Copy its place below and paste it into the address line of a folder window.") })?;
+    run(c).await.map_err(|e| { log::line(&format!("a folder could not be opened: {e}")); no(409, "Windows did not open the folder. Copy the path below into the address bar of File Explorer.") })?;
     Ok(json!({ "ok": true }))
 }
 

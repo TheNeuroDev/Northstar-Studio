@@ -8,7 +8,7 @@ exports.start = (G, tell) => {
     part('code', 'Code', 'A helper that writes and changes code in your projects.', { in: true, keep: .4 * GB, removable: false, stays: 'It stays until you uninstall Northstar, because it has a sign-in of its own.', model: 'has' }),
     part('image', 'Image and video', 'Makes and changes pictures and short videos.', { get: 1.6 * GB, model: 'needs', why: 'Your graphics card has 12 GB.' }),
     part('voice', 'Voice', 'Reads text aloud, in a voice you choose.', { get: 2.9 * GB, runs: 'slowly', why: 'Part of it runs on the processor.', model: 'needs' }),
-    part('music', 'Music', 'Makes songs from a description.', { get: 90 * GB, runs: 'no', why: 'It needs more memory than there is.', model: 'needs' }),
+    part('music', 'Music', 'Song generation from a description.', { get: 90 * GB, runs: 'no', why: 'It needs more memory than there is.', model: 'needs' }),
     part('clip', 'Clip', 'Finds the best moments of a long video.', { in: true, keep: 3.1 * GB }),
     part('cad', '3D models', 'Makes 3D models from a description.')];
   const works = () => { const l = G.m.parts.filter(p => p.state).map(p => ({ key: p.key, ...p.state })); if (l.length) G.m.works.parts = l; else delete G.m.works.parts; tell('manage'); };

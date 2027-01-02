@@ -96,7 +96,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
     let query = req.uri().query().unwrap_or_default().to_string();
     let path = path.strip_prefix("/api/v1/manage").unwrap_or_default().trim_start_matches('/');
     // What changes something. Which of it is for this computer alone, each section says itself.
-    if post && !own(door, who) { return files::problem(403, "Only the owner of this computer can change that, here or on a device with the same Tailscale account."); }
+    if post && !own(door, who) { return files::problem(403, "Only the owner of this PC can change this, on the PC or on a device with the same Tailscale account."); }
     // Many gigabytes in or out: these two don't fit in memory.
     if path == "move/upload" && post { return move_in::upload(door, who, req).await; }
     if path == "move/file" && !post { return moving::file(door, who, req.headers()).await; }

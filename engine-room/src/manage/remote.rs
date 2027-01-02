@@ -64,24 +64,24 @@ fn command(args: &[&str]) -> Option<Command> {
 }
 /// Its answer. Err: it is not there, says no, or takes too long.
 async fn ask(args: &[&str], most: Duration) -> Result<String, Trouble> {
-    let mut c = command(args).ok_or_else(|| Trouble::from("Tailscale isn't on this computer yet.".to_string()))?;
-    let o = tokio::time::timeout(most, c.output()).await.map_err(|_| Trouble::from("Tailscale didn't answer in time. Is it running? Its icon is by the clock.".to_string()))?.map_err(|e| Trouble("Tailscale can't be started on this computer.".into(), e.to_string()))?;
+    let mut c = command(args).ok_or_else(|| Trouble::from("Tailscale is not installed on this PC.".to_string()))?;
+    let o = tokio::time::timeout(most, c.output()).await.map_err(|_| Trouble::from("Tailscale did not respond in time. Check that it is running (icon in the notification area).".to_string()))?.map_err(|e| Trouble("Tailscale can't be started on this PC.".into(), e.to_string()))?;
     let (out, err) = (String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned());
     if o.status.success() { Ok(out) } else { Err(said_no(&format!("{err}\n{out}"))) }
 }
 /// Its words when it says no, in ours where the way out is known.
 fn said_no(raw: &str) -> Trouble {
     let low = raw.to_ascii_lowercase();
-    let say = if low.contains("failed to connect") || low.contains("is tailscale running") { "Tailscale isn't running on this computer. Start it, then try again." }
-        else if low.contains("non-default flags") { "Tailscale has settings of its own on this computer. Sign in from its icon by the clock, then come back." }
-        else if low.contains("access denied") || low.contains("administrator") || low.contains("permission") { "Tailscale only takes this from an administrator of this computer." }
-        else { "Tailscale didn't do that." };
+    let say = if low.contains("failed to connect") || low.contains("is tailscale running") { "Tailscale is not running on this PC. Start it, then try again." }
+        else if low.contains("non-default flags") { "Tailscale has custom settings on this PC. Sign in from its icon in the notification area, then return here." }
+        else if low.contains("access denied") || low.contains("administrator") || low.contains("permission") { "Tailscale requires an administrator of this PC for this." }
+        else { "Tailscale rejected the request." };
     Trouble(say.into(), raw.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n").chars().take(1500).collect())
 }
 /// Starts it, tells every line, and waits for its end: a page of Tailscale's that has to be opened first can take minutes.
 async fn follow(args: &[&str], stop: &CancellationToken, mut line: impl FnMut(&str)) -> Result<(), Trouble> {
     fn lines(from: impl AsyncRead + Unpin + Send + 'static, to: mpsc::Sender<String>) { tokio::spawn(async move { let mut l = BufReader::new(from).lines(); while let Ok(Some(t)) = l.next_line().await { if to.send(t).await.is_err() { return; } } }); }
-    let mut child = command(args).ok_or_else(|| Trouble::from("Tailscale isn't on this computer yet.".to_string()))?.spawn().map_err(|e| Trouble("Tailscale can't be started on this computer.".into(), e.to_string()))?;
+    let mut child = command(args).ok_or_else(|| Trouble::from("Tailscale is not installed on this PC.".to_string()))?.spawn().map_err(|e| Trouble("Tailscale can't be started on this PC.".into(), e.to_string()))?;
     let (tx, mut rx) = mpsc::channel(64);
     if let Some(o) = child.stdout.take() { lines(o, tx.clone()); }
     if let Some(e) = child.stderr.take() { lines(e, tx.clone()); }
@@ -93,8 +93,8 @@ async fn follow(args: &[&str], stop: &CancellationToken, mut line: impl FnMut(&s
     };
     let end = tokio::select! { r = tokio::time::timeout(PERSON, run) => r, () = stop.cancelled() => return Err(Trouble(String::new(), String::new())) };
     match end {
-        Err(_) => Err(Trouble::from("Nothing happened on Tailscale's page for ten minutes, so Northstar stopped waiting. Press the button to try again.".to_string())),
-        Ok(Err(e)) => Err(Trouble("Tailscale can't be started on this computer.".into(), e.to_string())),
+        Err(_) => Err(Trouble::from("No activity on the Tailscale page for ten minutes. Try again.".to_string())),
+        Ok(Err(e)) => Err(Trouble("Tailscale can't be started on this PC.".into(), e.to_string())),
         Ok(Ok(s)) if s.success() => Ok(()),
         Ok(Ok(_)) => Err(said_no(&all)),
     }
@@ -174,12 +174,12 @@ async fn look(door: &Door) -> Now {
     let none = |step, trouble| Now { step, net: Net::default(), page: Port::Free, code: Port::Free, funnel: false, trouble };
     if program().is_none() { return none("install", None); }
     let (a, b) = tokio::join!(ask(&["status", "--json"], ASK), ask(&["serve", "status", "--json"], ASK));
-    let net = match a.and_then(|t| read_status(&t, &door.settings.rules()).ok_or_else(|| Trouble("Northstar can't read what Tailscale says.".into(), t.chars().take(300).collect()))) { Ok(n) => n, Err(t) => return none("unknown", Some(t)) };
+    let net = match a.and_then(|t| read_status(&t, &door.settings.rules()).ok_or_else(|| Trouble("The response from Tailscale can't be read.".into(), t.chars().take(300).collect()))) { Ok(n) => n, Err(t) => return none("unknown", Some(t)) };
     let step = match net.state.as_str() { "NeedsLogin" | "NoState" => "sign-in", "NeedsMachineAuth" => "approve", "Stopped" => "start", "Running" => "share", _ => "wait" };
     if step != "share" { return Now { net, ..none(step, None) }; }
     // What is shared can't be read: then nothing may be shared either, or it could take somebody's place. An empty answer is an empty list.
-    let served = match b.map(|t| if t.trim().is_empty() { Some(Value::Null) } else { serde_json::from_str(t.trim()).ok() }) { Ok(Some(v)) => v, Ok(None) => return Now { net, ..none("unknown", Some(Trouble::from("Northstar can't read what this computer shares with Tailscale.".to_string()))) }, Err(t) => return Now { net, ..none("unknown", Some(t)) } };
-    if net.host.is_empty() { return Now { net, ..none("unknown", Some(Trouble::from("Tailscale has no name for this computer yet. Turn on MagicDNS on Tailscale's own page, under DNS.".to_string()))) }; }
+    let served = match b.map(|t| if t.trim().is_empty() { Some(Value::Null) } else { serde_json::from_str(t.trim()).ok() }) { Ok(Some(v)) => v, Ok(None) => return Now { net, ..none("unknown", Some(Trouble::from("The Tailscale sharing settings of this PC can't be read.".to_string()))) }, Err(t) => return Now { net, ..none("unknown", Some(t)) } };
+    if net.host.is_empty() { return Now { net, ..none("unknown", Some(Trouble::from("Tailscale has no name for this PC. Enable MagicDNS on the Tailscale page, under DNS.".to_string()))) }; }
     let port = door.manage.remote.port.load(SeqCst);
     let (page, code) = (read_port(&served, &net.host, PAGE, &[port]), read_port(&served, &net.host, CODE, &[GATE]));
     let code = if code == Port::Taken(format!("http://127.0.0.1:{OPENCODE}")) { Port::Free } else { code };
@@ -258,11 +258,11 @@ async fn share(door: &Arc<Door>, stop: &CancellationToken) -> Result<(), Trouble
     // It is shared now: whatever comes next, this name has to be known.
     known(door, &n.net.host).await?;
     settings::refresh_owner(&door.settings).await;
-    if n.code == Port::Free { serve(CODE, GATE).await.map_err(|t| if t.0.is_empty() { t } else { Trouble("Northstar can be opened from your devices now, but Code can't yet.".into(), format!("{}\n{}", t.0, t.1)) })?; }
+    if n.code == Port::Free { serve(CODE, GATE).await.map_err(|t| if t.0.is_empty() { t } else { Trouble("Northstar is available remotely. Code is not.".into(), format!("{}\n{}", t.0, t.1)) })?; }
     if let Ok(mut s) = door.manage.remote.state.lock() { s.waits = true; s.phone = None; }
     Ok(())
 }
-fn taken(p: &Port) -> Trouble { let what = if let Port::Taken(t) = p { t.as_str() } else { "something else" }; Trouble::from(format!("This computer already shares something else at its Tailscale address ({what}). Northstar doesn't take its place. End that one, or give it another port, then try again.")) }
+fn taken(p: &Port) -> Trouble { let what = if let Port::Taken(t) = p { t.as_str() } else { "something else" }; Trouble::from(format!("Another service already uses this PC's Tailscale address ({what}). Stop it or assign it another port, then try again.")) }
 /// Takes away only what leads to Northstar.
 async fn unshare(door: &Arc<Door>) -> Result<(), Trouble> {
     let n = look(door).await;
@@ -305,8 +305,8 @@ const HALF: &str = "manage/remote.json";
 fn begin(door: &Arc<Door>, what: &'static str) -> Result<(), super::No> {
     let stop = CancellationToken::new();
     {
-        let mut s = door.manage.remote.state.lock().map_err(|_| no(500, "Northstar can't do that right now."))?;
-        if !matches!(s.busy, "" | "install" | "sign-in") && s.link.is_empty() { return Err(no(409, "The last step isn't done yet. Wait a moment, then try again.")); }
+        let mut s = door.manage.remote.state.lock().map_err(|_| no(500, "This isn't possible right now."))?;
+        if !matches!(s.busy, "" | "install" | "sign-in") && s.link.is_empty() { return Err(no(409, "The previous step is still running. Try again in a moment.")); }
         s.stop.cancel();
         (s.busy, s.stop, s.link, s.trouble) = (what, stop.clone(), String::new(), None);
     }
@@ -350,8 +350,8 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
     if a.post {
         let what = match a.text("do") { "install" => "install", "sign-in" => "sign-in", "share" => "share", "stop" => "stop", "check" => "check", _ => return Err(no(400, "Send do: install, sign-in, share, stop or check.")) };
         if what == "check" { if let Ok(mut s) = door.manage.remote.state.lock() { s.waits = true; s.phone = None; } tell(door); return Ok(view(door, a.who).await); }
-        if !here(a.who) { return Err(no(403, "Do this at the computer that runs Northstar.")); }
-        if what != "install" && program().is_none() { return Err(no(409, "Tailscale isn't on this computer yet.")); }
+        if !here(a.who) { return Err(no(403, "Available only on the PC that runs Northstar.")); }
+        if what != "install" && program().is_none() { return Err(no(409, "Tailscale is not installed on this PC.")); }
         begin(door, what)?;
     }
     Ok(view(door, a.who).await)

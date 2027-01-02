@@ -10,7 +10,7 @@ exports.start = (G, tell) => {
     get works() { return G.m.works; },
     async other(p, b, post, u) { const r = await all[at(p)](b, post, u); return Array.isArray(r) && typeof r[0] === 'number' ? r : [200, r]; }, has: p => !!at(p),
     async answer(p, b, post, u) {
-      if (post && !G.m.own) return [403, { error: 'Only the owner of this computer can change that, here or on a device with the same Tailscale account.' }];
+      if (post && !G.m.own) return [403, { error: 'Only the owner of this PC can change this, on the PC or on a device with the same Tailscale account.' }];
       const k = p.replace(/^\//, ''), f = all[k]; if (!f) return [404, { error: 'not found' }];
       if (!post && G.m.down.includes(k)) return [500, { error: 'You cannot call a method on a null-valued expression.' }];
       const r = await f(b, post, u); return Array.isArray(r) && typeof r[0] === 'number' ? r : [200, r];

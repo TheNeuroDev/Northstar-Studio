@@ -10,24 +10,24 @@ export const lists = { hear: new Set(), again() { for (const f of lists.hear) f(
 export function once(read) { let on = null, next = null; const go = () => on ? next = next || on.then(() => { next = null; return go(); }) : on = read().finally(() => { on = null; }); return go; }
 
 const OPEN = ['waiting', 'looking', 'getting', 'checking', 'finishing'], NAMES = { chat: 'Chat', code: 'Code' };
-const ACTS = { pause: ['Pause', 'Pausing'], 'go-on': ['Go on', 'Going on'], clear: ['Clear', 'Clearing'] };
+const ACTS = { pause: ['Pause', 'Pausing'], 'go-on': ['Resume', 'Resuming'], clear: ['Clear', 'Clearing'] };
 export const open = d => OPEN.includes(d.state);
-const of = d => d.bytes ? (d.have ? size(d.have) + ' of ' : '') + size(d.bytes) : d.have ? size(d.have) + ' so far' : '';
-const left = s => s < 60 ? 'less than a minute left' : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${Math.round(s / 3600)} hours left`;
+const of = d => d.bytes ? (d.have ? size(d.have) + ' of ' : '') + size(d.bytes) : d.have ? size(d.have) + ' received' : '';
+const left = s => s < 60 ? 'Less than 1 min left' : s < 5400 ? `${Math.round(s / 60)} min left` : `${Math.round(s / 3600)} h left`;
 export function line(d) {
-  if (d.up) return d.state === 'checking' ? 'All of it is there. Your computer puts it away' : dot(d.for && `For: ${d.for}`, 'Copying to your computer', of(d));
-  if (d.trying && open(d)) return dot(`${d.trying.why || 'The connection dropped.'} It tries again by itself.`, of(d));
+  if (d.up) return d.state === 'checking' ? 'Download complete. Moving files into place' : dot(d.for && `For: ${d.for}`, 'Copying to this PC', of(d));
+  if (d.trying && open(d)) return dot(`${d.trying.why || 'Connection lost.'} Retrying automatically.`, of(d));
   const use = (d.use || []).map(u => NAMES[u]).filter(Boolean).join(' and ');
   switch (d.state) {
-    case 'waiting': return dot('Waiting for its turn', of(d));
-    case 'looking': return 'Checking its size and the free room';
-    case 'getting': return dot(['Downloading…', of(d)].filter(Boolean).join(' '), d.speed ? size(d.speed).replace(/\.\d(?= GB)/, '') + ' a second' : '', d.left != null ? left(d.left) : '', d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
-    case 'checking': return 'Checking that all of it arrived whole';
-    case 'finishing': return 'Setting it up';
+    case 'waiting': return dot('Queued', of(d));
+    case 'looking': return 'Checking file size and free space';
+    case 'getting': return dot(['Downloading…', of(d)].filter(Boolean).join(' '), d.speed ? size(d.speed).replace(/\.\d(?= GB)/, '') + '/s' : '', d.left != null ? left(d.left) : '', d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
+    case 'checking': return 'Verifying the download';
+    case 'finishing': return 'Installing';
     case 'done': return use ? `Ready for ${use}` : 'Ready';
     case 'paused': return dot('Paused', of(d));
-    case 'failed': return `${d.why || 'It did not finish.'}${d.have && (d.can || []).includes('go-on') ? ` What has arrived is kept (${of(d)}).` : ''}`;
-    case 'stopped': return 'Stopped. What had arrived is deleted.';
+    case 'failed': return `${d.why || 'Download incomplete.'}${d.have && (d.can || []).includes('go-on') ? ` Received data is kept (${of(d)}).` : ''}`;
+    case 'stopped': return 'Stopped. Partial files were deleted.';
     default: return '';
   }
 }
@@ -48,7 +48,7 @@ export function bring(file, where, as) {
     x.onloadend = () => {
       ups.splice(ups.indexOf(u), 1); tell(); let d = null; try { d = JSON.parse(x.responseText); } catch {}
       if (x.status === 200) { lists.again(); return done(d || {}); }
-      if (!ended) wrong({ status: x.status, data: d, message: `HTTP ${x.status}` }, `The copy of ${file.name} broke off. Is your computer still on? Nothing was changed.`);
+      if (!ended) wrong({ status: x.status, data: d, message: `HTTP ${x.status}` }, `Copying ${file.name} was interrupted. Nothing was changed. Check that the PC is on.`);
       done(null);
     };
     x.open('POST', '/gw/models/upload?' + new URLSearchParams({ name: file.name, ...where })); x.send(file);
@@ -73,7 +73,7 @@ function make() {
       const can = (d.can || []).filter(k => k === 'stop' || ACTS[k]), had = r.acts.contains(document.activeElement);
       for (const [k, b] of all) if (!can.includes(k)) { b.remove(); all.delete(k); }
       can.forEach((k, i) => {
-        if (!all.has(k)) all.set(k, k === 'stop' ? twice('Stop', null, () => d.up ? d.stop() : go('stop'), { again: 'Press again to stop and delete it', cls: 'small', busy: 'Stopping' }) : button('small', ACTS[k][0], () => press(k)));
+        if (!all.has(k)) all.set(k, k === 'stop' ? twice('Stop', null, () => d.up ? d.stop() : go('stop'), { again: 'Press again to stop and delete', cls: 'small', busy: 'Stopping' }) : button('small', ACTS[k][0], () => press(k)));
         if (r.acts.children[i] !== all.get(k)) r.acts.insertBefore(all.get(k), r.acts.children[i] || null); face(k);
       });
       r.acts.hidden = !can.length; if (had && !r.acts.contains(document.activeElement)) r.acts.querySelector('button')?.focus();
@@ -84,7 +84,7 @@ function make() {
 let pull = () => {};
 export default { id: 'downloads', title: 'Downloads', make(body, m, sec) {
   const card = el('div', 'card'), says = el('div', 'sr-only'), rows = list(card, d => d.id, make), was = new Map(); let first = true, asked = null; says.setAttribute('role', 'status');
-  const clear = button('small', 'Clear all that ended', async () => { clear.disabled = true; try { await post('/api/v1/downloads/clear'); if (!live.downloads) await pull(); } catch (e) { wrong(e); } clear.disabled = false; }), acts = el('div', 'mg-acts'); acts.append(clear); body.append(card, acts, says);
+  const clear = button('small', 'Clear completed', async () => { clear.disabled = true; try { await post('/api/v1/downloads/clear'); if (!live.downloads) await pull(); } catch (e) { wrong(e); } clear.disabled = false; }), acts = el('div', 'mg-acts'); acts.append(clear); body.append(card, acts, says);
   sec.show(false);
   function draw() {
     const l = [...ups, ...((live.downloads || asked || {}).list || [])], told = []; let came = false;

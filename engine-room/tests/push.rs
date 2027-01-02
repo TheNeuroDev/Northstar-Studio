@@ -111,11 +111,11 @@ async fn a_service_that_is_busy_and_one_that_forgot_the_phone() {
     m.site.change("/web.push.apple.com/iPhone", |x| { x.code = 429; x.more = String::new(); });
     test().await;
     let v = m.until("pings", |v| one(v)["why"] != "").await;
-    assert_eq!((one(&v)["why"].as_str(), v["devices"][0]["trouble"].as_str(), got(&m, "iPhone").len()), (Some("Apple's service was too busy to take it."), Some("Apple's service was too busy to take it."), 6));
+    assert_eq!((one(&v)["why"].as_str(), v["devices"][0]["trouble"].as_str(), got(&m, "iPhone").len()), (Some("Apple's push service was busy."), Some("Apple's push service was busy."), 6));
     // It says no: once is enough.
     m.site.change("/web.push.apple.com/iPhone", |x| x.code = 403);
     test().await;
-    m.until("pings", |v| one(v)["why"] == "Apple doesn't take it (HTTP 403).").await;
+    m.until("pings", |v| one(v)["why"] == "Apple's push service rejected it (HTTP 403).").await;
     assert_eq!(got(&m, "iPhone").len(), 7);
     // The phone is not signed up any more.
     m.site.change("/web.push.apple.com/iPhone", |x| x.code = 410);
