@@ -14,6 +14,7 @@
 //! Every row has an owner, so separate profiles can come later. Every row that names a file also names the device that has it and
 //! which folder is meant, never a whole path: a second computer only adds rows, and a folder can move.
 pub mod answers;
+pub mod bring;
 pub mod chats;
 pub mod downloads;
 pub mod gallery;
@@ -29,6 +30,8 @@ pub mod routes;
 pub mod settings;
 #[cfg(test)]
 pub mod tests;
+#[cfg(test)]
+mod bring_test;
 #[cfg(test)]
 mod key_test;
 #[cfg(test)]
@@ -263,6 +266,8 @@ impl Data {
         copy_of(&connect(&self.places.db(), &self.key)?, &self.places)?; // its own connection: saving goes on meanwhile
         Ok(true)
     }
+    /// A copy now, however new the last one is: before something big changes.
+    pub fn back_up_now(&self) -> Res<()> { copy_of(&connect(&self.places.db(), &self.key)?, &self.places) }
     /// Writes a file of the store. `name`: where it is, from the store's folder. Nobody else can read it.
     pub fn write_sealed(&self, name: &str, b: &[u8]) -> Res<()> { chats::write_whole(&self.places.data.join(name), &self.key.seal(name, b)?) }
     /// A readable copy of one of them, for a person. It only looks: nothing is put aside, whatever name was typed.

@@ -2,7 +2,7 @@
 //! folder, no links, and never more files or bytes than it says and than there may be. Every file's own checksum is compared too.
 use crate::platform;
 use flate2::{Crc, read::DeflateDecoder};
-use std::{fs::File, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}};
+use std::{collections::HashSet, fs::File, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}};
 
 /// A plain place inside a folder, on Windows too. The same rule as files::inside, before any folder is known.
 pub fn good(name: &str) -> bool {
@@ -26,14 +26,8 @@ fn n16(b: &[u8], at: usize) -> Option<u16> { Some(u16::from_le_bytes(b.get(at..a
 fn n32(b: &[u8], at: usize) -> Option<u32> { Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?)) }
 /// A name that stays in the folder, on Windows too: no drive, no "..", no stream of a file ("a:b"), no device, no name that Windows shortens.
 pub fn safe(name: &str) -> Option<PathBuf> {
-    let mut p = PathBuf::new();
-    for part in name.trim_end_matches('/').split('/') {
-        let stem = part.split('.').next().unwrap_or_default().trim().to_ascii_uppercase();
-        let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()));
-        if part.is_empty() || part.ends_with(['.', ' ']) || device || part.chars().any(|c| c.is_control() || matches!(c, ':' | '\\' | '<' | '>' | '"' | '|' | '?' | '*')) { return None; }
-        p.push(part);
-    }
-    Some(p)
+    let name = name.trim_end_matches('/');
+    super::zip::good(name).then(|| name.split('/').collect())
 }
 
 impl Zip {
@@ -55,7 +49,7 @@ impl Zip {
         f.seek(SeekFrom::Start(at.into())).map_err(e)?;
         let mut b = vec![0; size as usize];
         f.read_exact(&mut b).map_err(e)?;
-        let (mut list, mut i, mut all) = (Vec::new(), 0usize, 0u64);
+        let (mut list, mut i, mut all, mut names) = (Vec::new(), 0usize, 0u64, HashSet::new());
         for _ in 0..n {
             let one = || Some((n16(&b, i + 8)?, n16(&b, i + 10)?, n32(&b, i + 16)?, n32(&b, i + 20)?, n32(&b, i + 24)?, usize::from(n16(&b, i + 28)?), usize::from(n16(&b, i + 30)?), usize::from(n16(&b, i + 32)?), n32(&b, i + 38)?, n32(&b, i + 42)?));
             let Some((flags, way, crc, packed, bytes, name, extra, note, kind, at)) = one().filter(|_| b.get(i..i + 4) == Some(b"PK\x01\x02")) else { return Err(broken("its list is wrong")) };
@@ -65,6 +59,8 @@ impl Zip {
             if flags & 1 != 0 || !matches!(way, 0 | 8) || packed == u32::MAX || bytes == u32::MAX { return Err(broken(&format!("{name} is packed in a way that Northstar doesn't know"))); }
             if (kind >> 16) & 0o170_000 == 0o120_000 { return Err(broken(&format!("{name} is a link"))); }
             if safe(&name).is_none() { return Err(broken(&format!("the name {name} leads out of its folder"))); }
+            // To Windows "A.dll" and "a.dll" are one file.
+            if !names.insert(name.trim_end_matches('/').to_lowercase()) && !name.ends_with('/') { return Err(broken(&format!("{name} is in it twice"))); }
             all += u64::from(bytes);
             if all > BYTES { return Err(broken("it is far bigger than it should be")); }
             list.push(Entry { name, bytes: bytes.into(), packed: packed.into(), crc, way, at: at.into() });
@@ -139,7 +135,7 @@ mod tests {
     }
     #[test]
     fn nothing_gets_out_of_the_folder() {
-        for (i, n) in ["../x", "a/../../x", "/etc/x", "C:/x", "a/b:c", "\\\\server\\x", "a//b", "NUL", "a/com1.txt", "a/b. ", ".."].iter().enumerate() {
+        for (i, n) in ["../x", "a/../../x", "/etc/x", "C:/x", "a/b:c", "\\\\server\\x", "a//b", "NUL", "a/com1.txt", "a/lpt\u{b2}", "a/b. ", ".."].iter().enumerate() {
             let (d, r) = try_it(&format!("out{i}"), &zip(&[one("fine.txt", b"1"), one(n, b"2")]));
             assert!(r.is_err() && !d.join("out/fine.txt").exists() && !d.join("x").exists(), "{n}: {r:?}");
             let _ = std::fs::remove_dir_all(d);
@@ -151,7 +147,7 @@ mod tests {
         let mut bad = zip(&[one("a.bin", &zeros)]);
         bad[60] ^= 0x55;
         for (n, b) in [("link", zip(&[One { kind: 0o120_777 << 16, ..one("a", b"/etc/passwd") }])), ("bomb", zip(&[One { says: Some(10), ..one("a", &zeros) }])), ("short", zip(&[One { says: Some(300_000), ..one("a", &zeros) }])),
-            ("damaged", bad), ("twice", zip(&[one("a", b"1"), one("a", b"2")])), ("cut", { let z = zip(&[one("a", &zeros)]); z[..z.len() / 2].to_vec() }), ("no zip", b"<html>not found</html>".to_vec()), ("empty", Vec::new()),
+            ("damaged", bad), ("twice", zip(&[one("a", b"1"), one("a", b"2")])), ("twice but for the case", zip(&[one("top/A.dll", b"1"), one("top/a.DLL", b"2")])), ("cut", { let z = zip(&[one("a", &zeros)]); z[..z.len() / 2].to_vec() }), ("no zip", b"<html>not found</html>".to_vec()), ("empty", Vec::new()),
             ("huge", zip(&[One { says: Some(4_000_000_000), ..one("a", b"1") }, One { says: Some(4_000_000_000), ..one("b", b"1") }, One { says: Some(4_000_000_000), ..one("c", b"1") }, One { says: Some(4_000_000_000), ..one("d", b"1") }]))] {
             let (d, r) = try_it(n, &b);
             assert!(r.is_err(), "{n}: {r:?}");
