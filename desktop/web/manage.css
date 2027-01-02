@@ -1,6 +1,6 @@
 /* Northstar's Manage (manage.js): one long page with large headings. Colors: look.css, buttons and windows: frame.css. Read only once you
    open it. Text is in rem, gaps are 4, 8, 12, 16. Map: AGENTS.md "Code map". */
-.mg { display: grid; grid-template-columns: minmax(0, 46rem); justify-content: center; padding: 8px 20px calc(16px + var(--page-b, 0px)); }
+.mg { position: relative; display: grid; grid-template-columns: minmax(0, 46rem); justify-content: center; padding: 8px 20px calc(16px + var(--page-b, 0px)); }
 .mg-index { display: none; }
 .mg-page { display: grid; align-content: start; }
 .mg-sec { min-width: 0; padding-bottom: 40px; }
@@ -38,11 +38,12 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
 .lbl { padding: 0 6px; color: inherit; border: 1px solid var(--line-2); border-radius: 6px; font-size: .75rem; line-height: 1.25rem; white-space: nowrap; }
 
 /* the second press */
-.twice { position: relative; transition: background .16s, color .16s; }
+.mg .twice { position: relative; transition: background .16s, color .16s, border-color .16s, scale .09s; }
 .ib.twice { width: auto; min-width: 2.75rem; grid-auto-flow: column; gap: 8px; }
-.ib.twice > .twice-t:empty { display: none; }
-.twice.armed { background: color-mix(in srgb, var(--bad) 22%, transparent); color: color-mix(in srgb, var(--bad), #fff 40%); border-color: color-mix(in srgb, var(--bad) 55%, transparent); font-weight: 600; font-size: .8125rem; padding: 0 12px; }
-.ib.twice.armed:hover { background: color-mix(in srgb, var(--bad) 32%, transparent); }
+.ib.twice > .twice-t { order: -1; } .ib.twice > .twice-t:empty { display: none; }   /* the words open beside the drawing, which stays where it was pressed */
+.twice.armed { font-weight: 600; font-size: .8125rem; padding: 0 12px; } .ib.twice.calms { background: transparent; }   /* calms: the red fades first (twice in manage-kit.js) */
+.twice.armed:not(.calms) { background: color-mix(in srgb, var(--bad) 22%, transparent); color: color-mix(in srgb, var(--bad), #fff 40%); border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
+.ib.twice.armed:not(.calms):hover { background: color-mix(in srgb, var(--bad) 32%, transparent); }
 .twice:disabled { opacity: .6; }
 
 .tick { display: grid; place-items: center; width: 1.375rem; height: 1.375rem; flex: none; border: 1.5px solid var(--muted); border-radius: 6px; transition: background .16s, border-color .16s; }
@@ -128,7 +129,7 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
 /* The second press lies over its neighbours, so nothing moves away from under the finger. */
 .mrow.wide > .mrow-a { position: relative; } .mrow.wide > .mrow-a > .ib.twice { margin-left: auto; }
 .mrow.wide > .mrow-a:has(> .ib.twice.armed) { padding-right: calc(2.75rem + 4px); min-height: 2.75rem; }
-.mrow.wide > .mrow-a > .ib.twice.armed { position: absolute; right: 0; z-index: 1; width: max-content; background: color-mix(in srgb, var(--bad) 30%, #14131b); }
+.mrow.wide > .mrow-a > .ib.twice.armed { position: absolute; right: 0; z-index: 1; width: max-content; } .mrow.wide > .mrow-a > .ib.twice.armed:not(.calms) { background: color-mix(in srgb, var(--bad) 30%, #14131b); }
 .sheet.mg-add { width: min(42rem, calc(100vw - 24px)); }
 .choice-row.wrap { flex-wrap: wrap; } .choice-row.wrap button { flex: 1 0 auto; }
 .choice-row button small { display: block; font-size: .75rem; font-weight: 500; }

@@ -117,7 +117,7 @@ async fn list(door: &Arc<Door>, at_home: bool) -> Value {
             show(root, card.as_ref(), ram, f, check, state, at_home, d.manage.sizes.part(f.key))
         }).filter(there).collect();
         let busy = states.iter().find(|s| s.get("state").is_some_and(|s| s == "running")).map_or("", |s| json::text(s.get("key")));
-        json!({ "parts": parts, "free": platform::space(root).map_or(0, |s| s.1), "busy": busy })
+        json!({ "parts": parts, "free": platform::space(root).map(|s| s.1), "busy": busy })
     }).await.unwrap_or_default()
 }
 /// Its program is on the disk. The gateway's own look counts first (it knows whether Code's wall holds), but not for the build for AMD

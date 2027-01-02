@@ -1,4 +1,4 @@
-// The network mode of the made-up computer, in the shape of engine-room\src\network.rs. G.net: the switches as they are, for a test to change.
+// The network mode of the made-up computer, in the shape of engine-room\src\network.rs. G.net: the switches as they are, for a test to change. late: so many ms its answer takes.
 exports.start = G => {
   G.net = { mode: 'connected', on: { chat_search: true, code_web: true, updates: true, picks: false, phone: false }, was: null, downloads: [] };
   const NAMES = { chat_search: 'Web search in Chat', code_web: 'Web access in Code', updates: 'Automatic update checks', picks: 'Weekly refresh of model recommendations', phone: 'Phone notifications' };
@@ -11,7 +11,7 @@ exports.start = G => {
   };
   const told = () => G.net.mode ? { mode: G.net.mode, ...(G.m.own ? { remembered: !!G.net.was, changes: changes() } : {}) } : [404, { error: 'not found' }];
   return {
-    '/api/v1/network'(b, post) {
+    async '/api/v1/network'(b, post) { if (G.net.late) await new Promise(r => setTimeout(r, G.net.late));
       const n = G.net; if (!post) return told(); if (!G.m.own) return [403, { error: 'Only the owner of this PC can change this.' }]; if (n.down) return [500, { error: 'The network mode could not be saved. Nothing was changed.' }];
       if (b.mode !== n.mode) { if (b.mode === 'offline') { n.was = Object.keys(n.on).filter(k => n.on[k]); for (const k of n.was) n.on[k] = false; } else { for (const k of n.was || []) n.on[k] = true; n.was = null; } n.mode = b.mode; } return told();
     },

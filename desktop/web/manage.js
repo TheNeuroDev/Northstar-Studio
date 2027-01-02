@@ -1,9 +1,10 @@
 // Manage, as a section of the frame: what Northstar can do on this computer, your models, the room they take, and Northstar itself. One
 // page with large headings, nothing folded away. This file lays the sections out; each is a file of its own (manage-*.js), and one that
 // fails says so in its place and leaves the others alone. Program: engine-room\src\manage\. Map: AGENTS.md "Code map".
-import { $, el, button, wait, come } from 'kit';
+import { $, el, button, wait, come, motion, store } from 'kit';
 import { live } from 'live';
-import { ask, back, leave, reveal } from 'manage-kit';
+import { cover, covers } from 'say';
+import { ask, back, gone as out, leave, off as shut, reveal } from 'manage-kit';
 
 // One line each, in the order in which they are made: what stands inside another part comes after it.
 const ALL = [
@@ -32,7 +33,10 @@ export default async function make(box, { go, today }) {
   const css = $('#manageCss'), all = ALL.map(get => get().then(f => [f.default].flat(), e => { console.error(e); return null; }));   // asked for at once, not one after the other
   css.media = 'all'; if (!css.sheet) await Promise.race([new Promise(ok => { css.onload = ok; }), wait(2000)]);
   const inner = el('div', 'mg'), index = el('nav', 'mg-index'), page = el('div', 'mg-page'); index.setAttribute('aria-label', 'Settings sections'); inner.append(index, page);
-  const m = { go, today, info: await ask('/api/v1/manage'), parts: [], jump };
+  // Switched off meanwhile (config\engine-room.json): nothing here works any more and its numbers are old, so this lies over them, with the way on.
+  shut.hear = () => { inner.inert = true; const c = cover('This settings page was turned off on the PC', 'Reload to open the current one.', button('btn main', 'Reload', () => { store.set('manage', true); location.reload(); })); covers(c, c => box.append(c)); c.querySelector('button').focus(); };
+  const info = await ask('/api/v1/manage').catch(e => { if (!shut.is) throw e; }); if (!info) return { show() {}, hide() {} };
+  const m = { go, today, info, parts: [], jump };
   const shown = () => m.parts.filter(p => p.on && p.title && !p.inside), top = n => n.getBoundingClientRect().top;   // before the sections: one that hides itself while it is made asks for them already
   for (const get of all) for (const s of await get || [{ id: 'gap' + m.parts.length, title: '', make: b => b.append(el('p', 'note', 'A section couldn\'t be loaded. Reload the page to try again.')) }]) {
     const inside = m.parts.find(p => p.id === INSIDE[s.id]), sec = el('section', inside ? 'mg-sub' : 'mg-sec'), h = el(inside ? 'h3' : 'h2', null, s.title), body = el('div', 'mg-body'), way = button('', s.title, () => jump(s.id)); sec.id = 'mg-' + s.id; h.id = sec.id + '-h'; h.tabIndex = -1; sec.setAttribute('aria-labelledby', h.id); sec.append(h, body); way.dataset.k = s.id;
@@ -43,7 +47,7 @@ export default async function make(box, { go, today }) {
   }
   // A section comes and goes as a whole. Downloads keep their place in the way through, or it would move under the mouse when one starts.
   function show(p, is) {
-    if (is === p.on) return; p.on = is; if (p.id === 'downloads') p.way.style.visibility = is ? '' : 'hidden'; else p.way.hidden = !is;
+    if (is === p.on) return; p.on = is; if (p.id !== 'downloads') p.way.hidden = !is; else if (is) { const turned = back(p.way); p.way.style.visibility = ''; if (!turned) come(p.way, { from: 'none' }); } else leave(p.way, () => { p.way.style.visibility = 'hidden'; }, true);
     if (is) { back(p.sec); reveal(p.sec); } else leave(p.sec, () => { p.sec.hidden = true; });
     mark();
   }
@@ -67,8 +71,18 @@ export default async function make(box, { go, today }) {
   // A mouse that rests gets a pointerover too, whenever something moves under it, and before the observer could move it back: that is no pointing.
   let px = -1, py = -1;
   page.addEventListener('pointerover', e => { const mouse = e.pointerType === 'mouse'; if (mouse && e.clientX === px && e.clientY === py && over && over.isConnected) return; px = e.clientX; py = e.clientY; over = mouse ? e.target : null; hold(); }); page.addEventListener('pointerleave', () => { over = null; }); page.addEventListener('focusin', () => hold());
-  // What a part puts out of sight and shows again fades in, wherever it is: nothing is suddenly there. What opens its own room (come in manage-kit.js) does so already.
-  new MutationObserver(l => { const seen = new Set(); for (const { target: n, oldValue } of l) { if (seen.has(n)) continue; seen.add(n); if (oldValue !== null && !n.hidden && n.isConnected && !n.getAnimations().length) come(n, { from: 'none' }); } }).observe(page, { subtree: true, attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
+  // What a part puts out of sight and shows again fades, wherever it is: nothing is suddenly there or gone. What opens and closes its own room (come and leave in
+  // manage-kit.js) does so already, and what was put in just now was never seen, so it has no way out.
+  const sight = new MutationObserver(l => {
+    const seen = new Set(), off = [], fresh = l.flatMap(r => [...r.addedNodes]);
+    for (const { type, target: n, oldValue } of l) {
+      if (type !== 'attributes' || seen.has(n)) continue; seen.add(n); if (!n.isConnected || motion() === 'off') continue;
+      if (n.hidden) { if (oldValue === null && !n.leaving && !fresh.some(f => f.contains(n))) off.push(n); }
+      else if (oldValue !== null) { if (n.leaving ? !back(n) : !n.getAnimations().length) come(n, { from: 'none' }); }
+    }
+    if (off.length && !box.hidden) { out(off); sight.takeRecords(); }
+  });
+  sight.observe(inner, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
   const to = (p, now) => p.sec.scrollIntoView({ block: 'start', behavior: !now && document.documentElement.dataset.motion === 'full' ? 'smooth' : 'instant' });
   function jump(id, now) { const p = m.parts.find(p => p.id === id && p.on); if (!p) return; aim = p; setTimeout(() => { if (aim === p) aim = 0; hold(true); }, 900); to(p, now); p.h.focus({ preventScroll: true }); }
 

@@ -67,7 +67,7 @@ export default { id: 'remote', title: 'Remote access', make(body, m, sec) {
   let qr = null; const how = el('ol', 'rm-how'); for (const t of ['Install Tailscale on the phone and sign in with the same account.', 'Scan the code with the camera, or enter the address.', 'Add the page to the Home Screen to open Northstar as an app.']) how.append(el('li', null, t));
   found.setAttribute('role', 'status'); found.tabIndex = -1; const fr = el('div', 'rm-check'); fr.append(found, askBtn); side.append(how, addr, fr); pair.append(side);
   const codeRow = row({ name: 'Code on your devices', note: 'Uses a separate address, protected by Code\'s sign-in.' });
-  const devCard = el('div', 'card'), devHead = el('h3', null, 'Your devices'), devNone = note('No other devices in your Tailscale network.');
+  const shareCode = does('Share Code', 'share', 'small main'), devCard = el('div', 'card'), devHead = el('h3', null, 'Your devices'), devNone = note('No other devices in your Tailscale network.');
   const devs = list(devCard, d => d.k, () => { const x = row(); return { row: x.row, set(d) { x.name.textContent = d.name; x.say('note', dot(d.kind === 'device' ? '' : d.kind, d.at && ago(d.at))); x.say('side', d.online ? 'Connected' : 'Not connected'); } }; });
   const off = button('btn', 'Turn off', async () => { await press('stop', off); off.disabled = false; });
   const offRow = el('div', 'mg-acts'), far = note('Can be turned off only on the PC that runs Northstar.'); offRow.append(off);
@@ -77,7 +77,7 @@ export default { id: 'remote', title: 'Remote access', make(body, m, sec) {
     qr.hidden = how.hidden = !r.here;   // who came from afar knows the way
     words(found, r.phone ? `Your ${r.phone.kind} is connected.` : r.waits ? r.here ? 'Waiting for a connection from the phone.' : 'Waiting for a connection from another device.' : 'Your devices can open Northstar.'); found.dataset.is = r.phone ? 'good' : r.waits ? 'waits' : ''; askBtn.hidden = r.waits;
     codeRow.row.hidden = r.code === 'on' || r.busy === 'share'; codeRow.say('note', r.code === 'taken' ? 'Port 8443 is in use, so Code is not available remotely. All other features are.' : 'Code uses a separate address that is not shared yet.');
-    if (r.code === 'off' && r.here && !codeRow.acts.children.length) codeRow.press(does('Share Code', 'share', 'small main')); if (r.code !== 'off' || !r.here) codeRow.press(); for (const b of codeRow.acts.children) b.disabled = !!r.busy;
+    codeRow.press(...(r.code === 'off' && r.here ? [shareCode] : [])); shareCode.disabled = !!r.busy;
     devs.set(r.devices.map((d, i, l) => ({ ...d, k: d.name + l.slice(0, i).filter(x => x.name === d.name).length }))); devCard.hidden = !r.devices.length; devNone.hidden = !!r.devices.length; offRow.hidden = !r.here; far.hidden = r.here; off.disabled = !!r.busy;
   }
 
