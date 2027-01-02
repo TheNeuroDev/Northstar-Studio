@@ -117,8 +117,8 @@ const same = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(w
     ['a.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], ['a.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'], ['a.exe', 'application/x-msdownload'], ['a.zip', 'application/zip']].map(([name, type]) => kindOf({ name, type })),
   ['image', 'image', 'pdf', 'pdf', 'word', 'word', 'word', 'text', 'video', 'video', 'audio', 'text', 'text', 'image', '', '', '', ''], 'kinds: by type and by name');
   check(/image\/\*/.test(accept({ vision: null })) && !/image|video|audio/.test(accept({ vision: false })) && /audio/.test(accept({ audio: true })) && /\.docx/.test(accept()), 'the picker offers what the model takes, and pictures while it is not known whether it can see');
-  check(/isn't a file Chat can read/.test(await why(file('a.xlsx', '', 'x'))), 'a kind that isn\'t read says what is');
-  check(/can't see/.test(await why(file('a.png', 'image/png', 'x'), { vision: false })) && /can't hear/.test(await why(file('a.mp3', 'audio/mpeg', 'x'), {})), 'a picture for a model that can\'t see and a sound for one that can\'t hear say why');
+  check(/is not a supported file type/.test(await why(file('a.xlsx', '', 'x'))), 'a kind that isn\'t read says what is');
+  check(/does not support images/.test(await why(file('a.png', 'image/png', 'x'), { vision: false })) && /does not support audio/.test(await why(file('a.mp3', 'audio/mpeg', 'x'), {})), 'a picture for a model that can\'t see and a sound for one that can\'t hear say why');
   check(/is empty/.test(await why(file('a.txt', '', ''))), 'an empty file says so');
 
   // text
@@ -146,11 +146,11 @@ const same = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(w
   same(await D('<w:p><w:r><w:t>Claim</w:t><w:footnoteReference w:id="7"/></w:r></w:p>' + p('End.'), { rest: [['word/footnotes.xml', note]] }), ['Claim[^1]\n\nEnd.\n\n[^1]: See page 4.'], 'footnotes stand at the end');
   same(await D(`<w:p><w:r><w:t>Text</w:t></w:r><w:r><mc:AlternateContent><mc:Choice><w:txbxContent>${p('in a box')}</w:txbxContent></mc:Choice><mc:Fallback><w:pict><v:textbox><w:txbxContent>${p('in a box')}</w:txbxContent></v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`), ['Text\n\nin a box'], 'a text box is read once');
   r = await D(Array.from({ length: 200 }, (_, i) => p(`Paragraph ${i} ${'and so on '.repeat(9)}`)).join('')); check(r.length > 5 && r.every(x => x.length <= 3000 && /^Paragraph \d+ /.test(x)) && r.join().includes('Paragraph 199 '), 'a long one comes in parts that begin with a paragraph', r.map(x => x.slice(0, 20)));
-  const t0 = Date.now(); check(/unpacks to far more/.test(await why(file('bomb.docx', '', docx(p('a'.repeat(200 << 20)))))) && Date.now() - t0 < 20000, 'a zip bomb is stopped');
+  const t0 = Date.now(); check(/expands to an unusual size/.test(await why(file('bomb.docx', '', docx(p('a'.repeat(200 << 20)))))) && Date.now() - t0 < 20000, 'a zip bomb is stopped');
   const whole = docx(body), hurt = Buffer.from(whole); hurt.fill(0x55, 330, 420);
-  for (const [b, what] of [[whole.subarray(0, whole.length - 60), 'cut off'], [hurt, 'damaged inside'], [Buffer.from('PK nothing'), 'not a zip'], [zip([['_rels/.rels', ''], ['word/document.xml', '<w:document><w:body>']]), 'half an XML']]) check(/couldn't be read. It may be broken/.test(await why(file('a.docx', '', b))), `a broken one says so (${what})`);
-  const ole = Buffer.from('d0cf11e0a1b11ae1', 'hex'); check(/save it as \.docx or PDF/.test(await why(file('a.doc', '', ole))) && /save it as \.docx or PDF/.test(await why(file('a.rtf', '', '{\\rtf1 x}'))) && /save it as \.docx or PDF/.test(await why(file('a.odt', '', zip([['content.xml', '<a/>']])))) && /password/.test(await why(file('a.docx', '', ole))), 'old .doc, .rtf and .odt say what helps, a locked .docx that it is locked');
-  check(/no text in it/.test(await why(file('a.docx', '', docx('<w:p/>')))), 'one without text says so');
+  for (const [b, what] of [[whole.subarray(0, whole.length - 60), 'cut off'], [hurt, 'damaged inside'], [Buffer.from('PK nothing'), 'not a zip'], [zip([['_rels/.rels', ''], ['word/document.xml', '<w:document><w:body>']]), 'half an XML']]) check(/could not be read. The file may be damaged/.test(await why(file('a.docx', '', b))), `a broken one says so (${what})`);
+  const ole = Buffer.from('d0cf11e0a1b11ae1', 'hex'); check(/Save it as \.docx or PDF/.test(await why(file('a.doc', '', ole))) && /Save it as \.docx or PDF/.test(await why(file('a.rtf', '', '{\\rtf1 x}'))) && /Save it as \.docx or PDF/.test(await why(file('a.odt', '', zip([['content.xml', '<a/>']])))) && /password/.test(await why(file('a.docx', '', ole))), 'old .doc, .rtf and .odt say what helps, a locked .docx that it is locked');
+  check(/contains no text/.test(await why(file('a.docx', '', docx('<w:p/>')))), 'one without text says so');
 
   // PDF, with the real pdf.js
   const F = b => file('a.pdf', 'application/pdf', b), P = async (b, how = { vision: false }) => (await read(F(b), how)).pages;
@@ -161,8 +161,8 @@ const same = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(w
   // LZW with a clear code before each 200 letters, so every code has 9 bits.
   const lzw = s => bits([...s].map((c, i) => (i % 200 ? '' : '100000000') + c.charCodeAt(0).toString(2).padStart(9, '0')).join('') + '100000001'), packedOld = pdf([{ filter: 'LZWDecode', data: lzw(say(72, 700, 'Packed the old way')) }]), readOnly = pdf([{ text: say(72, 700, 'Open to read, locked to change') }], { lock: { user: '', owner: 'boss' } });
   for (const [b, want, what] of [[inForm, 'Text inside a form', 'text inside a form object'], [packedOld, 'Packed the old way', 'LZW'], [readOnly, 'Open to read, locked to change', 'locked against changes only']]) { same(await P(b), [want], `PDF, ${what}`); const o = await before(F(b)); check(o !== want, `today's reader: ${JSON.stringify(o).slice(0, 90)}`); }
-  check(/protected with a password/.test(await why(F(pdf(two, { lock: { user: 'secret', owner: 'boss' } })))), 'one with a password says so');
-  check(/isn't really a PDF/.test(await why(F('<html>Sign in</html>'))) && !/^(read|NOT)/.test(await why(F(pdf(two).subarray(0, 90)))), 'a broken one says so', await why(F(pdf(two).subarray(0, 90))));
+  check(/password-protected/.test(await why(F(pdf(two, { lock: { user: 'secret', owner: 'boss' } })))), 'one with a password says so');
+  check(/not a PDF/.test(await why(F('<html>Sign in</html>'))) && !/^(read|NOT)/.test(await why(F(pdf(two).subarray(0, 90)))), 'a broken one says so', await why(F(pdf(two).subarray(0, 90))));
   // Two columns, written line by line across both, under a title.
   const L = i => `left column line ${i} has words in it`, R = i => `right column line ${i} has other words`, cols = pdf([{ text: say(72, 740, 'A title that stands over both of the two columns', 18) + Array.from({ length: 12 }, (_, i) => say(72, 700 - i * 13, L(i)) + say(320, 698 - i * 13, R(i))).join('') + say(290, 40, '1') }]), all = f => Array.from({ length: 12 }, (_, i) => f(i)).join('\n');
   same(await P(cols), [`A title that stands over both of the two columns\n\n${all(L)}\n\n${all(R)}\n\n1`], 'two columns are read one after the other, the title before them, the page number behind');
@@ -176,13 +176,13 @@ const same = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(w
 
   // scans
   const O = { 20: FAXED }, scan = pdf([picture(), picture()], { objects: O });
-  check(await why(F(scan), { vision: false }) === 'These are pictures of pages, and this model can\'t see pictures.', 'a scan for a model that can\'t see says why', await why(F(scan), { vision: false }));
-  r = await read(F(pdf([two[0], picture(), {}, picture()], { objects: O })), { vision: false }); check(r.pages.length === 4 && r.pages[0] && !r.pages[1] && r.left >= 2 && /can't see them/.test(r.note), 'one with text and scans is read, and says how many pages are missing', [r.left, r.note]);
-  check(/nothing in it/.test(await why(F(pdf([{}, {}])))), 'empty pages are not called pictures');
+  check(await why(F(scan), { vision: false }) === 'These pages are scanned images, and this model does not support images.', 'a scan for a model that can\'t see says why', await why(F(scan), { vision: false }));
+  r = await read(F(pdf([two[0], picture(), {}, picture()], { objects: O })), { vision: false }); check(r.pages.length === 4 && r.pages[0] && !r.pages[1] && r.left >= 2 && /does not support images/.test(r.note), 'one with text and scans is read, and says how many pages are missing', [r.left, r.note]);
+  check(/no readable content/.test(await why(F(pdf([{}, {}])))), 'empty pages are not called pictures');
   check(/East Asian/.test(await why(F(pdf([{ text: 'BT /F2 12 Tf 72 700 Td <82a082a2> Tj ET', more: '/Resources << /Font << /F2 20 0 R >> >>' }], { objects: { 20: '<< /Type /Font /Subtype /Type0 /BaseFont /Ryumin-Light /Encoding /90ms-RKSJ-H /DescendantFonts [21 0 R] >>', 21: '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Ryumin-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /FontDescriptor 22 0 R >>', 22: '<< /Type /FontDescriptor /FontName /Ryumin-Light /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>' } })))), 'an old East Asian encoding says that it can\'t be read here');
   shown.length = 0;
   r = await read(F(pdf([two[0], ...Array(23).fill(picture()), { text: say(72, 700, 'Last') }], { objects: O })), { vision: true });
-  check(Object.keys(r.scans).join() === Array.from({ length: 20 }, (_, i) => i + 2).join() && r.left === 3 && /first 20 go along, 3 stayed out/.test(r.note) && r.pages[24] === 'Last' && Object.values(r.scans).every(u => u.startsWith('data:image/jpeg')), 'at most 20 scanned pages are drawn, under their page numbers, and how many stayed out is told', [Object.keys(r.scans), r.left, r.note]);
+  check(Object.keys(r.scans).join() === Array.from({ length: 20 }, (_, i) => i + 2).join() && r.left === 3 && /first 20 are included, 3 are not/.test(r.note) && r.pages[24] === 'Last' && Object.values(r.scans).every(u => u.startsWith('data:image/jpeg')), 'at most 20 scanned pages are drawn, under their page numbers, and how many stayed out is told', [Object.keys(r.scans), r.left, r.note]);
   check(drawn.length === 20 && drawn.every(d => d === '1082x1400'), 'each 1400 dots at its longest side', drawn[0]);
 
   check(shown.length >= 80 && shown.slice(0, 4).every(s => black(s) === '64x16, black from 16 to 48 in 16 lines'), 'a fax page is really unpacked (jbig2.wasm): the bar stands where it was', shown.slice(0, 4).map(black));
@@ -196,6 +196,6 @@ const same = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(w
   globalThis.OfflineAudioContext = class { constructor(c, n, rate) { this.rate = rate; } async decodeAudioData() { const rate = this.rate; return { length: rate * 3, duration: 3, numberOfChannels: 2, getChannelData: c => new Float32Array(rate * 3).fill(c ? 0 : 1) }; } };
   r = await read(file('a.mp3', 'audio/mpeg', 'x'), { audio: true, soundSecs: 2 }); const wav = Buffer.from(r.sound.split(',')[1], 'base64');
   same([wav.length, wav.toString('latin1', 0, 4), wav.readUInt32LE(4), wav.toString('latin1', 8, 16), wav.readUInt32LE(16), wav.readUInt16LE(20), wav.readUInt16LE(22), wav.readUInt32LE(24), wav.readUInt32LE(28), wav.readUInt16LE(32), wav.readUInt16LE(34), wav.toString('latin1', 36, 40), wav.readUInt32LE(40), wav.readInt16LE(44), r.note],
-    [64044, 'RIFF', 64036, 'WAVEfmt ', 16, 1, 1, 16000, 32000, 2, 16, 'data', 64000, 16383, 'Only the first 0:02 of 0:03 goes along.'], 'sound: 16 kHz mono WAV, both sides mixed, cut at the longest length');
+    [64044, 'RIFF', 64036, 'WAVEfmt ', 16, 1, 1, 16000, 32000, 2, 16, 'data', 64000, 16383, 'Only the first 0:02 of 0:03 is included.'], 'sound: 16 kHz mono WAV, both sides mixed, cut at the longest length');
   console.log(fails ? `${fails} check(s) failed` : 'all ok'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

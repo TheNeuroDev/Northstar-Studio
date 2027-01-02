@@ -85,9 +85,9 @@ pub fn longer(root: &Path, card: &Card) -> Vec<Value> {
 }
 /// Gives it that length. It is loaded anew with the next answer.
 pub fn lengthen(root: &Path, card: &Card, ctx: u64) -> Result<(), String> {
-    if !longer(root, card).iter().any(|c| c.get("ctx").and_then(Value::as_u64) == Some(ctx)) { return Err("The model can't have that length on this computer.".into()); }
+    if !longer(root, card).iter().any(|c| c.get("ctx").and_then(Value::as_u64) == Some(ctx)) { return Err("The model cannot use that context length on this PC.".into()); }
     let m = crate::engines::spec::model(root, card, "chat")?;
-    let rel = config::rel(root, "llm", &m.gguf).ok_or("This model lies outside Northstar's folder, so its length can't be changed from here.")?;
+    let rel = config::rel(root, "llm", &m.gguf).ok_or("This model is stored outside Northstar's folder, so its context length cannot be changed here.")?;
     // Code with the same model gets it too: so both still share one engine, and going between them loads nothing.
     let both = crate::engines::spec::model(root, card, "code").is_ok_and(|c| config::same(&c.gguf, &m.gguf));
     config::use_model(root, card, if both { &["chat", "code"] } else { &["chat"] }, &rel, Some(ctx)).map(|_| ())

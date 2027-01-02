@@ -1,11 +1,11 @@
 //! One answer, from the moment it is due until it stands in the chat: it waits for the model, takes down its words as they come, does what
 //! the model asks for in between, and says plainly when it ended too early. What there is of it is written down every two seconds.
 use super::{Chats, Room, ask::{self, Asked, Want}, cut, cut_with, tools::{self, Web}, who};
-use crate::{data::{chats::private_id, disk_is_full, json, tree::Row}, engines::{Need, Seen, answers, run::At, spec}, log};
+use crate::{data::{chats::private_id, disk_is_full, json, tree::{Row, web_in}}, engines::{Need, Seen, answers, run::At, spec}, log};
 use axum::{body::Body, http::{HeaderValue, Method, header}};
 use http_body_util::{BodyExt, Limited};
 use serde_json::{Map, Value, json};
-use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
+use std::{collections::BTreeMap, sync::{Arc, atomic::Ordering::Relaxed}, time::{Duration, Instant}};
 use tokio_util::sync::CancellationToken;
 
 /// How long it is until what could not be written down is tried again.
@@ -19,7 +19,7 @@ const TURN: Duration = Duration::from_secs(3600);
 
 /// An answer that is being made, and what belongs to it.
 pub struct Job { pub chats: Arc<Chats>, pub n: i64, body: Map<String, Value>, pub steps: Vec<Value>, pub sources: Vec<Value>, pub notes: Vec<Value>, pub web: Option<Web>, pub web_show: bool, pub memory: &'static str, /// The model has seen nothing but this one message: only then are the search words its own.
-    pub only_this: bool, /// So many pages were read because it asked for them, and in all.
+    pub net: i64, pub only_this: bool, /// So many pages were read because it asked for them, and in all.
     pub reads: (usize, usize), /// Something from the web or a file is in this chat.
     pub foreign: Option<&'static str>, /// Pages that may be opened.
     pub known: Vec<String>, /// What you asked, in your own words only.
@@ -46,7 +46,7 @@ impl Chats {
         let mut mark = [0u8; 8];
         let _ = getrandom::fill(&mut mark);
         let old = |k: &str| r.body.get(k).and_then(Value::as_array).filter(|_| on).cloned().unwrap_or_default();
-        let mut j = Job { chats: self.clone(), n: r.n, steps: old("steps"), sources: old("sources"), notes: old("notes"), body: r.body.clone(), web: None, web_show: false, memory: "off", only_this: false, reads: (0, 0), foreign: None, known: Vec::new(), asked: String::new(), read_already: Vec::new(), mark: mark.iter().map(|b| format!("{b:02x}")).collect() };
+        let mut j = Job { chats: self.clone(), n: r.n, steps: old("steps"), sources: old("sources"), notes: old("notes"), body: r.body.clone(), web: None, web_show: false, memory: "off", net: 0, only_this: false, reads: (0, 0), foreign: None, known: Vec::new(), asked: String::new(), read_already: Vec::new(), mark: mark.iter().map(|b| format!("{b:02x}")).collect() };
         let whole = self.write(&mut j, room, &stop, on).await;
         if let Err(c) = whole { j.body.insert("cut".into(), c); }
         let (text, think) = room.now(|n| (n.text.trim().to_string(), n.think.clone())).unwrap_or_default();
@@ -59,7 +59,7 @@ impl Chats {
             let (id, body) = (id.clone(), body.clone());
             let Err(e) = self.of(&room.id, move |d| d.write_answer(&id, n, &body, true)).await else { break };
             if tries.is_multiple_of(100) { log::line(&format!("an answer can't be kept, it is tried again: {e}")); }
-            room.step(if disk_is_full(&e) { "Your computer's disk is full. This answer is kept as soon as there is room again." } else { "This answer can't be saved right now. It is tried again." });
+            room.step(if disk_is_full(&e) { "The disk is full. This answer is saved as soon as space is available." } else { "This answer could not be saved yet. Northstar is retrying." });
             tries += 1;
             tokio::time::sleep(if tries < 3 { AGAIN.min(Duration::from_secs(1)) } else { AGAIN }).await;
         }
@@ -72,7 +72,7 @@ impl Chats {
 
     /// Err: it is not whole, and why.
     async fn write(self: &Arc<Self>, j: &mut Job, room: &Arc<Room>, stop: &CancellationToken, on: bool) -> Result<(), Value> {
-        let trouble = |e: crate::data::Fault| { log::line(&format!("an answer: {e}")); cut_with("broke", "Northstar could not read this chat right now. Try again.") };
+        let trouble = |e: crate::data::Fault| { log::line(&format!("an answer: {e}")); cut_with("broke", "Northstar could not read this chat. Try again.") };
         let at = self.model(room, stop).await?;
         let t = self.engines.talking(&who(&room.id), CancellationToken::new());
         let props = ask::props(&at).await;
@@ -86,18 +86,21 @@ impl Chats {
         if let Some(p) = persona { s.persona = p; }
         if let Some(t) = creativity { s.creativity = t; }
         let how = j.body.get("how").and_then(Value::as_object).cloned().unwrap_or_default();
-        let is = |k: &str, usual: bool| how.get(k).or_else(|| more.get(k)).map_or(usual, |v| json::yes(Some(v)));
-        let think = is("think", s.think) && !on; // what goes on is text, not thoughts
+        j.net = self.data.offline.load(Relaxed);
+        // What a message said of the web counts in the network mode that it was written in.
+        let told = how.get("web").filter(|_| how.get("net").and_then(Value::as_i64).unwrap_or(0) == j.net).map(|v| json::yes(Some(v))).or_else(|| web_in(&more, j.net));
+        let think = how.get("think").or_else(|| more.get("think")).map_or(s.think, |v| json::yes(Some(v))) && !on; // what goes on is text, not thoughts
         j.memory = s.memory;
         // Going on, it finishes its sentence and looks nothing up.
-        if is("web", s.web) && !on { if let Some(d) = self.door() { j.web = tools::web(&d).await; }
+        if told.unwrap_or(s.web) && !on { if let Some(d) = self.door() { j.web = tools::web(&d).await; }
             j.web_show = s.web_show.unwrap_or_else(|| j.web.as_ref().is_none_or(|w| w.shows));
-            if j.web.is_none() { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "Web search is on, but it is not ready on this computer." })); } }
+            // Nobody is told about a search that nobody asked for.
+            if j.web.is_none() && told == Some(true) { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "Web search is not available on this PC." })); } }
         let mut offered = if on { Vec::new() } else { tools::offered(j.web.as_ref(), s.memory) };
         let cost = if offered.is_empty() { 0 } else { ask::about(&json::write(&Value::Array(offered.clone()))) };
         let a: Asked = ask::make(self, rows, Want { chat: &room.id, at: Some(&at), props, settings: &s, web: j.web.is_some(), tools: cost, think }).await.map_err(trouble)?;
         j.foreign = a.foreign;
-        j.only_this = a.foreign.is_none() && !a.earlier && s.memory == "off" && s.persona.trim().is_empty();
+        j.only_this = a.foreign.is_none() && !a.earlier && !a.noted && s.persona.trim().is_empty();
         j.known.extend(a.known);
         j.asked = a.asked;
         for (k, v) in [("used", (!a.used.is_empty()).then(|| Value::Array(a.used))), ("left", (a.left > 0).then(|| a.left.into())), ("from", (a.from > 0).then(|| a.from.into()))] { match v { Some(v) => { j.body.insert(k.into(), v); } None => { j.body.shift_remove(k); } } }
@@ -123,8 +126,8 @@ impl Chats {
                 End::Broke(e) => return Err(if e.is_empty() { cut("broke") } else { cut_with("broke", &e) }),
                 // Some models can't go on from half an answer, others know no tools. Both can still answer.
                 End::Refused(_) if on && !tried_plain => { tried_plain = true; messages.push(json!({ "role": "user", "content": "Go on with your answer exactly where it stops. Repeat nothing of it and say nothing about this." })); continue; }
-                End::Refused(e) if !offered.is_empty() => { log::line(&format!("the model takes no tools: {e}")); offered.clear(); if j.web.take().is_some() { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "This model can't search by itself." })); } continue; }
-                End::Refused(e) => return Err(cut_with("broke", &format!("The model could not take this: {}.", e.trim_end_matches('.')))),
+                End::Refused(e) if !offered.is_empty() => { log::line(&log::kind(&format!("The model takes no tools. It reported: {e}"))); offered.clear(); if j.web.take().is_some() { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "This model does not support tools, which web search requires." })); } continue; }
+                End::Refused(e) => return Err(cut_with("broke", &format!("The model rejected the request: {}.", e.trim_end_matches('.')))),
                 End::Over(_) if !h.calls.is_empty() && round < ROUNDS => {
                     let said = room.now(|n| { let t = n.text.get(start..).unwrap_or_default().trim().to_string(); if !n.text.is_empty() && !n.text.ends_with('\n') { n.text.push_str("\n\n"); } t }).unwrap_or_default();
                     let calls: Vec<Call> = h.calls.into_values().take(4).enumerate().map(|(i, c)| Call { id: if c.id.is_empty() { format!("call_{round}_{i}") } else { c.id }, ..c }).collect();
@@ -141,7 +144,7 @@ impl Chats {
                 }
                 End::Over(why) if why == "length" => return Err(if s.longest > 0 && h.usage.is_none_or(|u| props.ctx == 0 || (u as usize) + 16 < props.ctx) { cut("longest") } else { cut("full") }),
                 End::Over(_) => {
-                    if room.now(|n| n.text.trim().is_empty()).unwrap_or(true) { return Err(cut_with("broke", "The model gave no answer.")); }
+                    if room.now(|n| n.text.trim().is_empty()).unwrap_or(true) { return Err(cut_with("broke", "The model returned no answer.")); }
                     return Ok(());
                 }
             }
@@ -165,7 +168,7 @@ impl Chats {
             let Err(why) = tokio::task::spawn_blocking(move || spec::of(&root, &card, &Need::Chat).map(|_| ())).await.unwrap_or(Ok(())) else { break };
             if since.elapsed() > NO_MODEL { return Err(cut_with("model", &why)); }
             let coming = match self.door() { Some(d) => super::routes::coming(&d).await, None => false };
-            room.step(if coming { "Your model is still being downloaded. This is answered as soon as it is here." } else { &why });
+            room.step(if coming { "The model is still downloading. This message is answered when the download is complete." } else { &why });
             tokio::select! { () = tokio::time::sleep(Duration::from_secs(if cfg!(debug_assertions) { 1 } else { 3 })) => {}, () = stop.cancelled() => return Err(cut("stopped")) }
         }
         let by = format!("answer:{}", room.id);
@@ -176,7 +179,7 @@ impl Chats {
             tokio::select! {
                 r = &mut turn => break r.map_err(|t| cut_with("model", &t)),
                 () = stop.cancelled() => break Err(cut("stopped")),
-                () = tokio::time::sleep(Duration::from_millis(500)) => if since.elapsed() > TURN + NO_MODEL { break Err(cut_with("model", "The model had no turn within an hour.")); },
+                () = tokio::time::sleep(Duration::from_millis(500)) => if since.elapsed() > TURN + NO_MODEL { break Err(cut_with("model", "The GPU was not available within an hour.")); },
             }
         };
         if r.is_err() { e.send(crate::engines::keeper::Msg::Unwish(by.clone())); }
@@ -263,8 +266,8 @@ impl Job {
 }
 /// In words, why nothing comes yet.
 fn waits(s: &Seen) -> String {
-    if let Some((need, _)) = &s.to { return if *need == Need::Chat { "Loading the model".into() } else { "Waits for the graphics card".into() }; }
-    if s.working.is_some() || !s.holds.is_empty() { return "Waits for the graphics card".into(); }
+    if let Some((need, _)) = &s.to { return if *need == Need::Chat { "Loading the model".into() } else { "Waiting for the GPU".into() }; }
+    if s.working.is_some() || !s.holds.is_empty() { return "Waiting for the GPU".into(); }
     if s.stage == crate::engines::Stage::Ready && s.loaded == Some(Need::Chat) { return String::new(); }
     "Loading the model".into()
 }

@@ -48,11 +48,11 @@ const wav = () => { const n = 44100, b = Buffer.alloc(44 + n * 4); b.write('RIFF
     const turn = Buffer.from('ffe10022457869660000' + '49492a0008000000' + '0100' + '1201030001000000' + '06000000' + '00000000', 'hex');
     r = await read('photo.jpg', 'image/jpeg', Buffer.concat([side.subarray(0, 2), turn, side.subarray(2)])); same(await look(r.url, [[.5, .2], [.5, .8]]), { size: '200x400', at: ['red', 'blue'] }, `${name}: a photo from a phone stands upright`);
     r = await page.evaluate(async () => tryRead(F('big.png', 'image/png', paint(3000, 2000, c => { c.fillStyle = '#00f'; c.fillRect(0, 0, 3000, 2000); }).toDataURL('image/png').split(',')[1]))); same(await look(r.url, [[.5, .5]]), { size: '1536x1024', at: ['blue'] }, `${name}: a big one is 1536 at its longest side`);
-    r = await read('photo.heic', '', 'not a picture'); check(/can't open photo\.heic/.test(r.error), `${name}: one that the browser can't open says so`, r);
+    r = await read('photo.heic', '', 'not a picture'); check(/cannot open photo\.heic/.test(r.error), `${name}: one that the browser can't open says so`, r);
 
     // Word, with the browser's own DOMParser
     r = await read('a.docx', '', docx(p('Title', 'berschrift1') + p('Grüße &amp; more') + `<w:tbl><w:tr><w:tc>${p('a')}</w:tc><w:tc>${p('b')}</w:tc></w:tr></w:tbl>`), { vision: false }); same(r.pages, ['# Title\n\nGrüße & more\n\n| a | b |\n| --- | --- |'], `${name}: a Word file`);
-    r = await read('a.docx', '', docx('<w:p>')); check(/may be broken/.test(r.error), `${name}: a broken one says so`, r);
+    r = await read('a.docx', '', docx('<w:p>')); check(/may be damaged/.test(r.error), `${name}: a broken one says so`, r);
 
     // PDF
     check(!asked.some(u => /pdf-/.test(u)), `${name}: nothing of pdf.js is fetched before the first PDF`, asked);
@@ -67,7 +67,7 @@ const wav = () => { const n = 44100, b = Buffer.alloc(44 + n * 4); b.write('RIFF
 
     // video and sound
     for (const [b, what] of [[VIDEO, 'a video'], [LIVE, 'one that doesn\'t say how long it is']]) { r = await read('v.webm', 'video/webm', Buffer.from(b, 'base64'), { frames: 4 }); const l = await Promise.all((r.frames || []).map(u => look(u, [[.5, .5]]))); same([r.kind, l.map(x => x.size + ' ' + x.at), r.times, r.error], ['video', ['64x48 red', '64x48 red', '64x48 blue', '64x48 blue'], ['0:00', '0:01', '0:01', '0:02'], undefined], `${name}: frames of ${what}`); }
-    r = await read('v.mp4', 'video/mp4', 'not a video'); check(/can't play v\.mp4/.test(r.error), `${name}: one that can't be played says so`, r);
+    r = await read('v.mp4', 'video/mp4', 'not a video'); check(/cannot play v\.mp4/.test(r.error), `${name}: one that can't be played says so`, r);
     r = await read('s.wav', 'audio/wav', Buffer.from(wav(), 'base64'), { audio: true }); const s = Buffer.from((r.sound || ',').split(',')[1], 'base64'); check(s.length > 31900 && s.length < 32200 && s.readUInt32LE(24) === 16000 && s.readUInt16LE(22) === 1 && Math.abs(s.readInt16LE(16044) - 8000) < 200, `${name}: a sound as 16 kHz mono`, [r.error, s.length]);
     same(wrong, [], `${name}: no script errors`);
   }

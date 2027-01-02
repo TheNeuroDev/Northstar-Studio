@@ -5,6 +5,7 @@ import { live, begin, LONG } from 'live';
 import { say, offline, cover, covers, uncover } from 'say';
 import * as activity from 'activity';
 import * as look from 'look';
+import * as sky from 'sky';
 
 const Way = typeof Entrance === 'undefined' ? null : Entrance;   // space.js: how all of this comes in. Without it the page is simply there
 Way?.here(); $('#splash').classList.remove('failed');   // slow, but there
@@ -18,7 +19,9 @@ const queue = [];                                               // what waits fo
 let inner = {}, shows = { view: '', part: '', title: '', menu: false, tabs: [], tab: '', acts: [], over: 0, full: false };
 
 /* ---------------- sections ---------------- */
-const NAMES = { chat: 'Chat', studio: 'Studio', code: 'Code', gallery: 'Gallery', manage: 'Manage' };
+const NAMES = { chat: 'Chat', studio: 'Studio', code: 'Code', gallery: 'Gallery', manage: 'Settings' };
+// What stands in the address: the section was called Manage before, and an address that somebody kept still opens it.
+const said = at => at === 'manage' ? 'settings' : at, asks = () => { const h = location.hash.slice(1); return h === 'settings' ? 'manage' : h; };
 const nav = [...$('#sections').querySelectorAll('button')];
 export function go(where, { back = false } = {}) {
   if (look.own.full && FULL.includes(where)) { location.href = '/?full=1#' + (where === 'gallery' ? 'archive' : where); return; }
@@ -36,24 +39,24 @@ export function go(where, { back = false } = {}) {
   if (!api) return void missing();
   const again = steps && steps.at === where;
   api.show(where);
-  if (!back && !again && where !== 'manage') note(where);   // Manage is a window over the section you are in
+  if (!back && !again && where !== 'manage') note(where);   // Settings is a window over the section you are in
 }
 for (const b of nav) b.onclick = () => go(b.dataset.go);
 arrows($('#sections'), () => nav);
 
-// The page inside didn't come (an update that went wrong). Then the ways out are here, not behind Manage.
+// The page inside didn't come (an update that went wrong). Then the ways out are here, not behind Settings.
 let gap = null;
 function missing(is = true) {
   if (!is) { if (gap) uncover(gap); gap = null; return; }
   if (gap || !up) return;
-  gap = cover('Northstar didn\'t open completely', 'Try it once more. If it stays like this, today\'s look still works.', button('btn main', 'Try again', () => location.reload()), button('btn', 'Back to the old look on this device', look.leave));
+  gap = cover('Northstar didn\'t open completely', 'Reload the page. If this happens again, the previous look is still available.', button('btn main', 'Reload', () => location.reload()), button('btn', 'Return to the previous look on this device', look.leave));
   covers(gap, c => old ? old.after(c) : page.prepend(c));   // under the words about a computer that doesn't answer
 }
 
 /* ---------------- what the page inside tells ---------------- */
 // Named here before the page inside opens: it looks for this at its start.
 window.NorthstarFrame = {
-  hello(a) { api = a; missing(false); flush(); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
+  hello(a) { api = a; missing(false); hears($('#old').contentWindow); flush(); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
   ready() { if (!inChat) ready(); },
   tell(o) {
     const manage = saw; inner = { ...inner, ...o }; saw = inner.part === 'manage'; if (below && manage && !saw) { below = false; return front(true); }
@@ -63,7 +66,7 @@ window.NorthstarFrame = {
   // One stream for both pages: what the page inside wants to hear of it (models.js, fit.js), at once and whenever it changes.
   hear(subject, f) { const now = () => { const v = live[subject]; if (v != null) f(v); }; now(); return live.on(kind => { if (kind === subject) now(); }); },
   // The space and the way in are the frame's (space.js). Its parts come in together with those of the page inside.
-  entrance: Way && { ...Way, resting: false, look() {}, come(short) { api?.tell(); Way.come(short); }, color(c) { if (c) { root.dataset.accent = ''; root.style.setProperty('--accent', c); } else { delete root.dataset.accent; root.style.removeProperty('--accent'); } Way.color(c); } },
+  entrance: Way && { ...Way, resting: false, look() {}, come(short) { api?.tell(); Way.come(short); }, color: look.tint },
   ui: uiNow,
   say, status: () => live.up === true && live.status, fly: activity.fly, hint: look.hint, settings: () => look.open(), ask: fresh ? url => { go('chat'); chat.picture(url); } : null,   // Studio's "Ask about this picture"
 };
@@ -80,12 +83,17 @@ function draw() {
   frame.classList.toggle('whole', !!shows.full);
   if (at && usable) look.hint(at);
 }
-// The sections lie beside each other in the space: what you open comes from its side, and the sky moves along. Manage is a window over a section and comes by itself.
-let was = '';
+// The sections lie in the space as they do on the screen: under each other beside a column, beside each other over a phone's row. What you open comes
+// from its side, and the sky moves along. Settings is a window over a section and comes by itself. Only what you do moves you: where a start puts you
+// (a section from last time, Settings that was open) is simply where you are.
+let was = '', yours = false;
+const press = () => { yours = yours || came; }; function hears(w) { sky.hears(w); for (const k of ['pointerdown', 'keydown']) w.addEventListener(k, press, true); } hears(window);
+let came = false; heard.addEventListener('open', () => { came = true; });
 function move(at) {
-  if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was || fresh && (at === 'chat' || was === 'chat'); was = at; Way?.look(n(at));
-  if (flat || !up || motion() === 'off' || !old?.animate) return;
-  old.animate([{ opacity: 0, transform: motion() === 'full' ? `translateX(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
+  if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was || fresh && (at === 'chat' || was === 'chat'), to = (n(at) - 2) / 2, how = { now: !yours, up: !phone.matches }; was = at;
+  Way?.look(to, how); sky.place(to, how);
+  if (flat || !yours || motion() === 'off' || !old?.animate) return;
+  old.animate([{ opacity: 0, transform: motion() === 'full' ? `translate${how.up ? 'Y' : 'X'}(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
 }
 // Chat or the page inside: the one steps back, the other comes.
 function front(is) {
@@ -97,7 +105,6 @@ function front(is) {
 const flush = () => { if (api && began) for (const f of queue.splice(0)) setTimeout(f); };
 function need(f) { if (api && began) return f && f(api); if (f) queue.push(() => f(api)); if (!old) { inside('studio'); setTimeout(() => { if (!api) missing(); }, 10000); } }
 const forChat = {
-  opened: new Promise(r => heard.addEventListener('open', r, { once: true })),
   tell(o) { if (!inChat) return; shows = { ...shows, ...o }; draw(); settle(); }, ready() { if (inChat) ready(); }, go: where => go(where),
   act: k => need(a => a.act(k)),
 };
@@ -138,14 +145,14 @@ $('#menuBtn').onclick = () => inChat ? chat.act('menu', $('#menuBtn')) : api?.me
 // st.n: how many were open at this step. It is set right a moment later, when a window has opened or closed for good.
 // st.i: its number, counted from the first,, so that Back is told from Forward.
 let steps = history.state && history.state.n != null ? { i: 0, ...history.state } : null, soon = 0, moving = 0, gaveUp = -1e9, long = 0;
-const open = () => over.length + (shows.over || 0), here = () => inChat || below ? 'chat' : shows.part === 'gallery' ? 'gallery' : shows.view;   // Manage is a window over a section
-function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + st.at); long = history.length; }
+const open = () => over.length + (shows.over || 0), here = () => inChat || below ? 'chat' : shows.part === 'gallery' ? 'gallery' : shows.view;   // Settings is a window over a section
+function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + said(st.at)); long = history.length; }
 function note(where) { if (!moving) put({ at: where, n: 0 }); }   // while a step is taken back, settle() does it afterwards: two at once can land anywhere
 heard.addEventListener('over', () => settle());
 function settle() { clearTimeout(soon); soon = setTimeout(() => {
   if (moving) return;
   const at = here(); if (!at) return;
-  if (!steps) { steps = { at, n: 0, i: 0 }; history.replaceState(steps, '', '#' + at); }
+  if (!steps) { steps = { at, n: 0, i: 0 }; history.replaceState(steps, '', '#' + said(at)); }
   if (steps.at !== at && !(at === 'gallery' && steps.at === 'studio')) return put({ at, n: open() });   // the page inside went there itself
   const n = open();
   if (n > steps.n) put({ ...steps, n });
@@ -159,8 +166,8 @@ function settle() { clearTimeout(soon); soon = setTimeout(() => {
   }
 }, 60); }
 addEventListener('popstate', e => {
-  const was = steps, own = moving; clearTimeout(moving); moving = 0;
-  steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[location.hash.slice(1)] ? location.hash.slice(1) : shows.view, n: 0 }) };
+  press(); const was = steps, own = moving; clearTimeout(moving); moving = 0;
+  steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[asks()] ? asks() : shows.view, n: 0 }) };
   if (own) return settle();   // the step taken back above. What was opened or chosen meanwhile stays, and gets a step of its own.
   if (open() > steps.n) { for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else api?.back(); } }
   else if (NAMES[steps.at] && steps.at !== here()) go(steps.at, { back: true });
@@ -186,8 +193,8 @@ if (window.visualViewport) {
 /* ---------------- start ---------------- */
 // The page may come from this device (sw.js). Then the star stays until your computer has said that it is still the right one.
 // own: the frame itself is. That is enough for Chat, which needs nothing of the page inside.
-const keep = navigator.serviceWorker; let up = false, usable = false, came = false, own = false, right = !(keep && keep.controller);
-function anyhow() { right = true; if (came) ready(); }   // a slow connection: open, and say it when there is a new one. Counted from the question, so a slow device doesn't pass it over
+const keep = navigator.serviceWorker; let up = false, usable = false, due = false, own = false, right = !(keep && keep.controller);
+function anyhow() { right = true; if (due) ready(); }   // a slow connection: open, and say it when there is a new one. Counted from the question, so a slow device doesn't pass it over
 let going = false;
 function renew() {
   if (going) return;
@@ -198,11 +205,11 @@ function renew() {
 }
 if (keep) {
   if (keep.controller) keep.controller.postMessage('first');   // another version by now: it opens before the page inside has even begun
-  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.first) { if (is === 'new' && !up && Date.now() - store.get('renewed', 0) > 20000) renew(); else { own = true; if (came) ready(); } return; } if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (came) ready(); } });
+  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.first) { if (is === 'new' && !up && Date.now() - store.get('renewed', 0) > 20000) renew(); else { own = true; if (due) ready(); } return; } if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (due) ready(); } });
   keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
 }
 function ready(anyway) {
-  came = true; if (up || (!right && !(own && inChat) && !anyway)) return; up = true; draw(); heard.dispatchEvent(new Event('ready'));
+  due = true; if (up || (!right && !(own && inChat) && !anyway)) return; up = true; draw(); heard.dispatchEvent(new Event('ready'));
   const m = performance.mark('northstar-ready');   // everything is in; `northstar-open`, when it can be used, is about 1.6 s later by design (main.js, tests\measure.js)
   const inIs = () => { setTimeout(() => { usable = true; draw(); }, 1200); heard.dispatchEvent(new Event('open')); if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const o = performance.mark('northstar-open'); const s = `opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight} usable=${Math.round(o.startTime)}`; if (api) api.log(s); else queue.push(() => api.log(s)); })); };
   if (Way) Way.ready(anyway || live.up !== true).then(inIs); else { $('#splash').classList.add('done'); inIs(); }   // plain, without the flash, when something is wrong
@@ -212,9 +219,9 @@ activity.start({ go, act: k => fresh ? need(a => a.act(k)) : api?.act(k), inside
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
 begin();
 {
-  const asked = location.hash.slice(1), under = asked === 'gallery' ? 'studio' : asked;   // to the page inside the gallery is a part of Studio
-  // Manage is a window over a section, so a reload (an update, too) has to be told that it was open.
-  if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
+  const asked = asks(), under = asked === 'gallery' ? 'studio' : asked === 'manage' ? '' : asked;   // to the page inside the gallery is a part of Studio
+  // Settings is a window over a section, so a reload (an update, too) has to be told that it was open.
+  if (asked === 'manage' || performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
   if (asked === 'gallery') heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
   if (look.own.full && FULL.includes(asked)) location.replace('/?full=1#' + asked);
   const first = fresh && import('chat'), late = () => { ready(true); if (!api && old) missing(); }, never = setTimeout(late, 20000);   // whatever happens, the star doesn't stay
@@ -222,9 +229,9 @@ begin();
   settings().then(() => {
     if (UI.installing) Way?.installs(UI.installing);
     if (fresh && (!asked || asked === 'chat' || !NAMES[asked]) && !UI.setup) {   // Chat first. The page inside follows once Chat stands there, so that another section opens at once.
-      inChat = true; setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); document.body.classList.add('in-chat'); look.HINT.chat = 'Photos, files and web search are under the + beside your message.';
+      inChat = true; setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); document.body.classList.add('in-chat'); look.HINT.chat = 'Photos, files and web search are in the + menu.';
       if (UI.brand?.accent) window.NorthstarFrame.entrance?.color(UI.brand.accent);   // else the page inside says it
-      first.then(m => { chat = m; Way?.start('Opening your chats'); return m.begin(forChat); }).catch(e => { console.error(e); chat = null; inChat = false; document.body.classList.remove('in-chat'); inside(''); }).then(standing);
+      first.then(m => { chat = m; Way?.start('Loading chats'); return m.begin(forChat); }).catch(e => { console.error(e); chat = null; inChat = false; document.body.classList.remove('in-chat'); inside(''); }).then(standing);
       heard.addEventListener('open', () => setTimeout(() => need(), 1200), { once: true });
     } else { inside(under); if (fresh) first.then(async m => { chat = m; await m.begin(forChat); m.visible(inChat); }).catch(e => { console.error(e); chat = null; }).then(standing); }
     clearTimeout(never); setTimeout(late, 10000);

@@ -1,4 +1,6 @@
 # Runs the fast tests (tests\run.ps1 fast: no desktop, no GPU) and the pre-push check on every pull request and on main.
+# A lower draft of a stack gets only "Fast tests (Windows)" (job "Which tests" says why); run all of them on its branch with
+# Actions > Tests > Run workflow, or give the draft the label "all tests".
 # Push a branch named ci/<anything> to run it without opening a PR. Windows PowerShell 5.1, Node, Python and Microsoft
 # Edge (for the page tests through playwright-core) are all on GitHub's windows-latest image.
 # Actions are pinned to full commit SHAs (the tag is in the comment) so a moved tag can't change what runs here.
@@ -13,21 +15,62 @@ on:
 permissions:
   contents: read
 
+# One run at a time per branch: a newer push, or a run started by hand on the branch, replaces the one before it. On main a
+# run that has begun is never stopped: the next one waits for it, and of those waiting only the newest is kept (a stack
+# merged in one go is many pushes within a minute). A pull request from another repository has its own group, so a
+# stranger's branch name can't stop a run here.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: tests-${{ github.event.pull_request.head.repo.full_name == github.repository && format('refs/heads/{0}', github.head_ref) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # All tests, or only the fast ones: scripts/which-tests.py says when and why. A draft with another draft of its own part
+  # built on it gets "Fast tests (Windows)" alone; the one on top runs everything with these changes in it.
+  plan:
+    name: Which tests
+    # Only a draft from this repository that does not go to main and has no "all tests" label can get fewer tests. For
+    # everything else this job is left out and the others start at once, without waiting in line for it first.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.base.ref != github.event.repository.default_branch && github.event.pull_request.head.repo.full_name == github.repository && !contains(github.event.pull_request.labels.*.name, 'all tests') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      all: ${{ steps.pick.outputs.all }}
+      fast: ${{ steps.pick.outputs.fast }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/which-tests.py
+            tests/which_tests_test.py
+          sparse-checkout-cone-mode: false
+
+      - name: The rule itself is tested first
+        run: python3 tests/which_tests_test.py
+
+      - name: All tests, or only the fast ones
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/which-tests.py
+
+  # A job that is left out never carries its real name (a skipped job would count as passed for a required check): GitHub
+  # shows the name of a skipped job as it is written here, formula and all.
   # Twice: with Node, and as on a computer that runs Northstar, which has no Node or Bun of its own (deploy.ps1 runs these
   # tests there, on the Bun inside Code's gate program).
   fast:
     name: Fast tests (${{ matrix.on }})
+    needs: plan
+    if: ${{ !cancelled() }}   # also when "Which tests" failed or was left out: then all of them
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        on: [Windows, 'Windows, no Node']
+        on: ${{ fromJSON(needs.plan.outputs.fast || '["Windows", "Windows, no Node"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,6 +99,10 @@ jobs:
           "BUN=$d\node_modules\bun\bin\bun.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "NORTHSTAR_CAD_PY=$((Get-Command python).Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: The rule for which tests a draft gets (which_tests_test.py)
+        shell: powershell
+        run: python tests\which_tests_test.py
+
       - name: Pre-push check (scripts parse, JSON valid, no secrets or personal values)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-before-push.ps1
@@ -75,6 +122,17 @@ jobs:
           }
           powershell -NoProfile -ExecutionPolicy Bypass -File tests\run.ps1 fast
 
+      # With a stale list the install line would have to ask GitHub's API, which refuses when it is busy. Also: the check notices.
+      - name: The list of files fits (files.sha256)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          python scripts/file-list.py --check
+          if ($LASTEXITCODE) { exit 1 }
+          Add-Content LICENSE 'x'; git add LICENSE; python scripts/file-list.py --check
+          if (-not $LASTEXITCODE) { Write-Host 'a changed file was not noticed'; exit 1 }
+          exit 0
+
       - name: Keep screenshots and logs from a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -89,7 +147,9 @@ jobs:
   # Code's wall for real: a Windows user of its own, folder permissions on every drive, then the break-out test as that
   # user. Its own job, because the computer is not fit for anything else afterwards.
   wall:
-    name: Code's wall (Windows)
+    name: "Code's wall (${{ needs.plan.outputs.all == 'false' && 'left to the draft on top' || 'Windows' }})"
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.all != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -104,7 +164,9 @@ jobs:
   # The install line in the README, pasted for real: download, install, update, back, remove. Its own job, because it
   # installs Northstar and adds a Windows user.
   install-line:
-    name: Install line (Windows)
+    name: "Install line (${{ needs.plan.outputs.all == 'false' && 'left to the draft on top' || 'Windows' }})"
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.all != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:

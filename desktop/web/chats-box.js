@@ -9,8 +9,8 @@ import * as talk from 'chat-talk';
 
 const MOST = 10, touch = matchMedia('(hover: none)');
 export const node = el('form', 'writer');
-const cards = el('div', 'cards'), editing = el('div', 'editing'), box = el('div', 'box'), chips = el('div', 'chips'), input = el('textarea'), go = el('button', 'go'), plus = sign('Add photos, files and more', '<path d="M12 5v14M5 12h14"/>', () => add(), 'ib plus'), pictures = el('input'), files = el('input');
-input.rows = 1; input.placeholder = 'Message Northstar'; input.setAttribute('aria-label', 'Your message'); input.dir = 'auto'; input.enterKeyHint = touch.matches ? 'enter' : 'send'; go.type = 'submit'; plus.setAttribute('aria-haspopup', 'menu'); plus.setAttribute('aria-expanded', 'false');
+const cards = el('div', 'cards'), editing = el('div', 'editing'), box = el('div', 'box'), chips = el('div', 'chips'), input = el('textarea'), go = el('button', 'go'), plus = sign('Attachments and options', '<path d="M12 5v14M5 12h14"/>', () => add(), 'ib plus'), pictures = el('input'), files = el('input');
+input.rows = 1; input.placeholder = 'Message Northstar'; input.setAttribute('aria-label', 'Message'); input.dir = 'auto'; input.enterKeyHint = touch.matches ? 'enter' : 'send'; go.type = 'submit'; plus.setAttribute('aria-haspopup', 'menu'); plus.setAttribute('aria-expanded', 'false');
 for (const [k, d] of [['mic', '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/>'], ['send', '<path d="M12 19V5M6 11l6-6 6 6"/>'], ['stop', '<rect x="7" y="7" width="10" height="10" rx="1.8"/>']]) { const i = icon(d); i.dataset.k = k; go.append(i); }
 for (const f of [pictures, files]) { f.type = 'file'; f.multiple = true; f.hidden = true; f.onchange = () => { take_(f.files); f.value = ''; }; } pictures.accept = 'image/*'; pictures.setAttribute('aria-label', 'Photos'); files.setAttribute('aria-label', 'Files');
 cards.hidden = editing.hidden = true; box.append(plus, chips, input, go); node.append(cards, editing, box, pictures, files);
@@ -55,14 +55,16 @@ const full = () => !!(input.value.trim() || now().length);
 export function stand() {
   if (!D) return; const is = hearing ? 'stop' : full() ? 'send' : writingNow() && !D.edit ? 'stop' : S.set.voice && navigator.mediaDevices ? 'mic' : 'send';
   go.dataset.is = is; go.disabled = is === 'send' && !full() || D.busy || hearing === 'writes'; input.readOnly = D.busy;
-  const name = hearing === 'writes' ? 'Writing down what you said' : { mic: 'Speak instead of typing', send: D.edit ? 'Send the changed message' : 'Send', stop: hearing ? 'Stop and write it down' : 'Stop the answer' }[is]; go.setAttribute('aria-label', name); go.title = name; box.classList.toggle('hears', !!hearing);
-  input.placeholder = hearing === 'listens' ? 'Listening' : hearing === 'writes' ? 'Writing it down' : 'Message Northstar';
-  chip('web', web(), 'Web search', I.globe); chip('think', on('think'), 'Think longer', I.think);
+  const name = hearing === 'writes' ? 'Transcribing speech' : { mic: 'Voice input', send: D.edit ? 'Send edited message' : 'Send', stop: hearing ? 'Stop recording' : 'Stop generating' }[is]; go.setAttribute('aria-label', name); go.title = name; box.classList.toggle('hears', !!hearing);
+  input.placeholder = hearing === 'listens' ? 'Listening' : hearing === 'writes' ? 'Transcribing' : 'Message Northstar';
+  chip('web', web(), 'Web search', I.globe); chip('think', on('think'), 'Extended reasoning', I.think);
 }
 function chip(k, is, name, d) {
   let c = chips.querySelector(`[data-k="${k}"]:not([data-goes])`); if (!is) { if (c) { c.dataset.goes = 1; leave(c, 'menu'); } return; } if (c) return;
-  c = button('chip', name, () => turn(k, false), d); c.dataset.k = k; c.title = `${name} is on. Press to turn it off.`; c.setAttribute('aria-label', c.title); c.append(icon(I.x)); k === 'web' ? chips.prepend(c) : chips.append(c); arrive(c, 'menu');
+  c = button('chip', name, () => turn(k, false), d); c.dataset.k = k; c.title = `Turn off ${name}`; c.setAttribute('aria-label', c.title); c.append(icon(I.x)); k === 'web' ? chips.prepend(c) : chips.append(c); arrive(c, 'menu');
 }
+// Connected or Offline first, switched somewhere: what was chosen here for the web is from before.
+export function otherNet() { for (const d of drafts.values()) d.web = null; }
 async function turn(k, is) { D[k] = is; stand(); if (S.id && S.win) try { await ask('set', { chat: S.id, [k]: is }); if (S.win) S.win[k] = is; D[k] = null; } catch (e) { D[k] = !is; stand(); trouble(e); } }   // one that hasn't begun takes it along with its first message
 input.addEventListener('input', () => { size(); stand(); later(); });
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); if (full()) submit(); } if (e.key === 'Escape' && D.edit) { e.preventDefault(); stopEdit(); } });
@@ -74,8 +76,8 @@ function add() {
   menu(plus, [
     { icon: icon('<rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l4.5-4 3 2.5 3-3L20 16"/>'), text: 'Photos', run: () => pictures.click() },
     { icon: icon(I.file), text: 'Files', note: 'PDF, Word, text, code', run: async () => { try { files.accept = (await reader()).accept(caps()); } catch {} files.click(); } },
-    { icon: icon(I.globe), text: 'Web search', note: S.set.web_ready === false ? 'Not set up yet. Chat settings say how.' : 'The model searches when it needs to', on: web(), off: S.set.web_ready === false, run: is => turn('web', is) },
-    { icon: icon(I.think), text: 'Think longer', note: 'Slower, better at hard questions', on: on('think'), run: is => turn('think', is) },
+    { icon: icon(I.globe), text: 'Web search', note: S.set.web_ready === false ? 'Not installed. See Chat settings.' : 'The model searches when a question requires it', on: web(), off: S.set.web_ready === false, run: is => turn('web', is) },
+    { icon: icon(I.think), text: 'Extended reasoning', note: 'Slower; improves results on complex questions', on: on('think'), run: is => turn('think', is) },
   ], { above: true });
 }
 const reader = () => import('chat-files');
@@ -87,13 +89,13 @@ function rest() { const l = now(); for (const c of [...cards.children]) if (!l.s
 function attach(a, l = now()) { l.push(a); const c = card(a); if (l !== now()) return a; if (cards.hidden) { cards.replaceChildren(c); cards.hidden = false; open(cards); } else { cards.append(c); arrive(c, 'menu'); } stand(); later(); return a; }
 function off(a, l = now()) { const i = l.indexOf(a); if (i < 0) return; l.splice(i, 1); const c = a.node; if (l !== now()) return; if (!l.length) shut(cards, 'row', { keep: true }).then(rest); else if (c) leave(c, 'menu'); stand(); later(); }
 function card(a) {
-  const x = sign(`Take ${a.name || 'it'} out`, I.x, () => off(a), 'mini off'); let c;
+  const x = sign(`Remove ${a.name || 'file'}`, I.x, () => off(a), 'mini off'); let c;
   if (a.kind === 'image') { c = el('div', 'pic-card'); if (a.url) { const i = el('img'); i.src = a.url; i.alt = a.name || 'A picture'; c.append(i); } c.append(x); } else c = fileCard({ ...a, open: null }, x);
-  c.classList.toggle('reads', !!a.reads); if (a.reads) c.querySelector('small') && (c.querySelector('small').textContent = 'Reading it'); a.node = c; return c;
+  c.classList.toggle('reads', !!a.reads); if (a.reads) c.querySelector('small') && (c.querySelector('small').textContent = 'Reading file'); a.node = c; return c;
 }
 function redraw(a) { const was = a.node, c = card(a); if (was && was.isConnected) swap(was.parentNode, () => was.replaceWith(c)); }
 async function take_(list) {
-  const l = [...list]; if (now().length + l.length > MOST) say(`Ten at a time. The rest was left out.`, { kind: 'info' });
+  const l = [...list]; if (now().length + l.length > MOST) say(`A message holds up to 10 files. The others were not added.`, { kind: 'info' });
   for (const f of l.slice(0, Math.max(0, MOST - now().length))) one(f);
 }
 export function picture(b) { take_([new File([b], 'picture.' + ((b.type.split('/')[1] || 'png').split('+')[0]), { type: b.type || 'image/png' })]); if (!input.value) { input.value = 'Describe this picture, then suggest three ways to make it better.'; size(); } stand(); focus(); }
@@ -114,7 +116,7 @@ async function one(f) {
 // Cells of a table come as words and as a picture of them: the words count. A picture that was copied has no words, and a file has its own name.
 node.addEventListener('paste', e => { const c = e.clipboardData, f = [...((c && c.files) || [])]; if (!f.length || c.getData('text/plain').trim() && f.every(x => /^image\/\w+$/.test(x.type) && /^image\.\w+$/.test(x.name))) return; e.preventDefault(); take_(f); });
 export function begin() {
-  const page = document.querySelector('#chat'), drop = el('div', 'drop'); drop.append(icon(I.file), el('p', null, 'Drop it here to add it to your message')); drop.hidden = true; page.append(drop); let over = 0;
+  const page = document.querySelector('#chat-page'), drop = el('div', 'drop'); drop.append(icon(I.file), el('p', null, 'Drop files to attach them')); drop.hidden = true; page.append(drop); let over = 0;
   const has = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files'), end = () => { over = 0; leave(drop, 'fade', { keep: true }).then(() => { if (!over) drop.hidden = true; }); };
   // Anywhere on the page, the bar too: a file that is let go beside the chat would open in this tab, and Northstar would be gone.
   const at = document, takes = () => !page.inert && !document.querySelector('dialog[open]');
@@ -126,12 +128,12 @@ export function begin() {
 let eyes = null, asks = null;
 const canSee = () => asks = asks || askEyes().finally(() => { asks = null; });
 async function askEyes() {
-  if (!eyes) { eyes = win('chat-eyes', 'This model can\'t see pictures', 'small-sheet'); } let l = []; try { l = (await models()).models.filter(m => m.sees && m.ready); } catch {}
+  if (!eyes) { eyes = win('chat-eyes', 'This model does not support images', 'small-sheet'); } let l = []; try { l = (await models()).models.filter(m => m.sees && m.ready); } catch {}
   return new Promise(done => {
     let is = false; const row = el('div', 'sheet-row'), no = button('btn', 'Cancel', () => eyes.close()), first = l[0];
-    const yes = button('btn main', first ? `Use ${first.name}` : 'Find a model that can', async () => { if (!first) { eyes.close(); document.querySelector('#sections [data-go="manage"]').click(); return; } is = true; eyes.close(); });
-    eyes.body.replaceChildren(el('p', null, first ? `${first.name} is on this computer and can. The change takes a moment, and what you wrote stays.` : 'What you wrote stays. There is no model on this computer yet that can see pictures.'));
-    if (l.length > 1) { const s = el('div', 'others'); s.append(...l.slice(1, 4).map(m => button('row', m.name, async () => { is = m; eyes.close(); }))); eyes.body.append(s); } row.append(no, yes); eyes.body.append(row); if (first) eyes.body.append(button('quiet', 'Find another model that can', () => { eyes.close(); document.querySelector('#sections [data-go="manage"]').click(); }));
+    const yes = button('btn main', first ? `Switch to ${first.name}` : 'Find a vision model', async () => { if (!first) { eyes.close(); document.querySelector('#sections [data-go="manage"]').click(); return; } is = true; eyes.close(); });
+    eyes.body.replaceChildren(el('p', null, first ? `${first.name} is installed and supports images. Your message is kept while the model loads.` : 'No installed model supports images. Your message is kept.'));
+    if (l.length > 1) { const s = el('div', 'others'); s.append(...l.slice(1, 4).map(m => button('row', m.name, async () => { is = m; eyes.close(); }))); eyes.body.append(s); } row.append(no, yes); eyes.body.append(row); if (first) eyes.body.append(button('quiet', 'Find another vision model', () => { eyes.close(); document.querySelector('#sections [data-go="manage"]').click(); }));
     eyes.d.addEventListener('close', async () => { if (is) { is = await pick(is === true ? first : is); if (is) S.set.model.vision = true; } done(!!is); }, { once: true }); eyes.open(); yes.focus();
   });
 }
@@ -141,11 +143,11 @@ function tooLong(a, r, l) {
   if (!long) { long = win('chat-long', '', 'small-sheet'); long.d.addEventListener('close', () => { const q = longs; longs = []; for (const x of q) { if (!long.is) off(x.a, x.l); else if (long.is === 'parts') x.a.parts = true; x.done(); } }); }
   return new Promise(done => {
     longs.push({ a, r, l, done }); const many = longs.length > 1, more = longs.map(x => x.r.longer).filter(Boolean).sort((a, b) => b.ctx - a.ctx)[0];
-    const names = longs.map(x => x.a.name), all = names.length < 2 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names.at(-1); long.title.textContent = `${many ? 'These files are' : 'This file is'} longer than the model can keep in mind`; const row = el('div', 'sheet-row stack');
-    row.append(button('btn main', 'Use the parts that fit my question', () => { long.is = 'parts'; long.close(); }));
-    if (more) row.append(button('btn', 'Use a longer context', async () => { const l = longs.map(x => x.a); long.is = 'longer'; long.close(); try { await ask('longer', { ctx: more.ctx }, 60000); say('The model is loaded anew with a longer context. Your message goes out when it is ready.', { kind: 'info' }); settings(); } catch (e) { for (const a of l) a.parts = true; trouble(e, 'The context was not changed. The parts that fit are used instead.'); } }));
-    row.append(button('btn quiet-btn', many ? 'Leave the files out' : 'Leave the file out', () => long.close()));
-    const put = () => long.body.replaceChildren(el('p', null, `${all}${!many && a.pages > 1 ? ` has ${a.pages} pages` : ''}. For each question Northstar can pick the parts that fit it, and the answer names the pages.${more ? ' A longer context takes in more at once, and uses more graphics memory.' : ''}`), row);
+    const names = longs.map(x => x.a.name), all = names.length < 2 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names.at(-1); long.title.textContent = `${many ? 'These files exceed' : 'This file exceeds'} the model\'s context length`; const row = el('div', 'sheet-row stack');
+    row.append(button('btn main', 'Use relevant sections', () => { long.is = 'parts'; long.close(); }));
+    if (more) row.append(button('btn', 'Increase context length', async () => { const l = longs.map(x => x.a); long.is = 'longer'; long.close(); try { await ask('longer', { ctx: more.ctx }, 60000); say('The model is reloading with a longer context. Your message is sent when it is ready.', { kind: 'info' }); settings(); } catch (e) { for (const a of l) a.parts = true; trouble(e, 'The context length was not changed. Relevant sections are used instead.'); } }));
+    row.append(button('btn quiet-btn', many ? 'Remove the files' : 'Remove the file', () => long.close()));
+    const put = () => long.body.replaceChildren(el('p', null, `${all}${!many && a.pages > 1 ? ` has ${a.pages} pages` : ''}. Northstar can select the relevant sections for each question and cite their pages.${more ? ' A longer context holds more at once and uses more VRAM.' : ''}`), row);
     if (long.d.open) trade(long.body, put); else { long.is = ''; put(); long.open(); } row.firstChild.focus();
   });
 }
@@ -156,7 +158,7 @@ export function edit(m) {
   input.value = D.edit.text; deal(now()); drawEdit(); size(); stand(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
 }
 function drawEdit() {
-  const is = !!D.edit; if (is && (editing.hidden || editing.inert)) { editing.replaceChildren(icon(I.pen), el('span', null, 'You change an earlier message. The old one stays as another version.'), sign('Leave it as it was', I.x, () => stopEdit(), 'mini')); editing.inert = false; editing.hidden = false; open(editing); }
+  const is = !!D.edit; if (is && (editing.hidden || editing.inert)) { editing.replaceChildren(icon(I.pen), el('span', null, 'Editing an earlier message. The original is kept as a version.'), sign('Cancel edit', I.x, () => stopEdit(), 'mini')); editing.inert = false; editing.hidden = false; open(editing); }
   if (!is && !editing.hidden) shut(editing, 'row', { keep: true }).then(() => { if (D.edit) editing.hidden = false; });
 }
 function stopEdit() { if (!D.edit || D.busy) return; D.edit = null; input.value = D.text; drawEdit(); deal(D.add); size(); stand(); }
@@ -164,13 +166,13 @@ function stopEdit() { if (!D.edit || D.busy) return; D.edit = null; input.value 
 /* ---------------- away with it ---------------- */
 // What is there at the press goes out, into the chat where it was pressed, also when another one is open by the time its files are read.
 async function submit() {
-  if (!D || D.busy || !full()) return; const d = D, e = d.edit, l = now(), took = [...l], chat = S.id, text = input.value.trim(), how = { web: web(), think: on('think') }, after = S.loaded && S.all.at(-1) || undefined, reads = took.filter(a => a.done), here = () => D === d;
-  if (reads.length) { d.busy = true; keep(); stand(); say(`It goes out as soon as ${reads.length > 1 ? 'your files are' : reads[0].name + ' is'} read.`, { kind: 'info' }); await Promise.all(reads.map(a => a.done)); d.busy = false; stand(); }
+  if (!D || D.busy || !full()) return; const d = D, e = d.edit, l = now(), took = [...l], chat = S.id, text = input.value.trim(), how = { web: web(), net: S.set.net, think: on('think') }, after = S.loaded && S.all.at(-1) || undefined, reads = took.filter(a => a.done), here = () => D === d;
+  if (reads.length) { d.busy = true; keep(); stand(); say(`Your message is sent once ${reads.length > 1 ? 'the files are' : reads[0].name + ' is'} read.`, { kind: 'info' }); await Promise.all(reads.map(a => a.done)); d.busy = false; stand(); }
   const mine = took.filter(a => l.includes(a)), fresh = mine.filter(a => a.old == null); if (S.ended.has(chat) || !text && !mine.length) return;
   const o = { text, images: fresh.filter(a => a.kind === 'image').map(a => a.url), files: fresh.filter(a => a.id).map(a => a.id), ...how, parts: mine.some(a => a.parts), after };
   if (e) {
     o.kept = mine.filter(a => a.old != null).map(a => a.old); d.busy = true; stand();
-    try { await change(chat, e.m, o); d.busy = false; if (here()) stopEdit(); else d.edit = null; } catch (x) { d.busy = false; trouble(x, 'The changed message was not sent. It is still in the box.'); } stand(); return;
+    try { await change(chat, e.m, o); d.busy = false; if (here()) stopEdit(); else d.edit = null; } catch (x) { d.busy = false; trouble(x, 'The edited message was not sent. Its text is still in the message box.'); } stand(); return;
   }
   o.spoke = d.spoke; d.spoke = false; o.show = mine.filter(a => a.kind !== 'image').map(({ kind, name, pages, id, parts }) => ({ kind, name, pages, id, parts })); const was = chat || 'new', id = chat || made('c_', 14), is = here(); if (navigator.vibrate && touch.matches) try { navigator.vibrate(5); } catch {}
   d.text = ''; for (const a of mine) l.splice(l.indexOf(a), 1); drafts.delete(was); drafts.set(id, d); told.delete(was); if (was === 'new') S.set.draft = null;

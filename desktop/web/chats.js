@@ -16,7 +16,8 @@ const root = document.documentElement;
 let frame = { tell() {}, ready() {}, need() {}, act() {} };
 const nodes = new Map();   // number -> its row
 const page = el('section', 'chats'), main = el('div', 'talk'), scroll = el('div', 'thread'), msgs = el('div', 'msgs'), start = el('div', 'start'), foot = el('div', 'foot'), late = el('div', 'late'), bar = el('div', 'standing');
-page.id = 'chat'; page.setAttribute('aria-label', 'Chat'); page.hidden = true; scroll.tabIndex = -1; late.hidden = true; late.setAttribute('role', 'status'); msgs.setAttribute('role', 'log'); msgs.setAttribute('aria-label', 'Conversation'); msgs.setAttribute('aria-live', 'off');
+// Not "chat": that stands in the address (#chat), and with each step back the browser would take the keyboard away from where it is.
+page.id = 'chat-page'; page.setAttribute('aria-label', 'Chat'); page.hidden = true; scroll.tabIndex = -1; late.hidden = true; late.setAttribute('role', 'status'); msgs.setAttribute('role', 'log'); msgs.setAttribute('aria-label', 'Conversation'); msgs.setAttribute('aria-live', 'off');
 const heard = el('p', 'only-heard'); heard.setAttribute('role', 'status');   // for a screen reader: that an answer is there, not every word of it as it comes
 
 /* ---------------- which chat ---------------- */
@@ -34,12 +35,12 @@ function waiting() {
 }
 function lateSays(k) {
   if ((late.dataset.is || '') === k) return; late.dataset.is = k; if (!k) return void (late.hidden || leave(late, 'fade', { keep: true }).then(() => { if (!late.dataset.is) late.hidden = true; }));
-  const put = () => late.replaceChildren(...(k === 'soon' ? [el('i', 'dot'), el('span', null, 'Opening the chat')] : [el('p', null, 'This chat takes longer than usual to come. It is safe on your computer.'), button('small', 'Try again', () => { lateSays('soon'); waiting(); live.again(); })]));
+  const put = () => late.replaceChildren(...(k === 'soon' ? [el('i', 'dot'), el('span', null, 'Opening chat')] : [el('p', null, 'This chat is taking longer than usual to load. It is stored on your PC.'), button('small', 'Try again', () => { lateSays('soon'); waiting(); live.again(); })]));
   if (late.hidden) { put(); late.hidden = false; arrive(late, 'fade'); } else trade(late, put);
 }
-const forgetTab = () => { try { sessionStorage.removeItem('northstar.chats.private'); } catch {} };
-// The page opens where you were. Of a private chat only this tab knows, so that it can be drawn anew.
-function remember(id) { try { if (isPrivate(id)) sessionStorage.setItem('northstar.chats.private', id); else { forgetTab(); store.set('chats.open', id); } } catch {} }
+const forgetTab = () => { try { sessionStorage.removeItem('northstar.chats.here'); } catch {} };
+// A page that is only drawn anew (after an update, or by the phone) opens where you were. Of a private chat only this tab knows.
+function remember(id) { try { sessionStorage.setItem('northstar.chats.here', id); if (!isPrivate(id)) store.set('chats.open', id); } catch {} }
 export const newChat = () => { openChat(''); if (matchMedia('(hover: hover)').matches) box.focus(); };
 // It opens without a word from your computer: there is nothing of it yet.
 export function newPrivate() { openChat(made('p_', 14)); forgetTab(); S.loaded = true; clearTimeout(S.slow); drawStart(); box.stand(); frame.ready(); if (matchMedia('(hover: hover)').matches) box.focus(); }
@@ -47,7 +48,7 @@ export function newPrivate() { openChat(made('p_', 14)); forgetTab(); S.loaded =
 const ends_ = new Map();
 function endPrivate(id, had) {
   const end = () => { ends_.delete(id); S.ended.add(id); S.sending = S.sending.filter(p => p.chat !== id); box.forget(id); ask('delete', { chat: id }).catch(() => {}); }; if (!had) return end();
-  ends_.set(id, setTimeout(end, 8000)); say('The private chat is closed. Nothing of it was kept.', { kind: 'info', seconds: 7, action: { label: 'Back to it', run: () => { if (!ends_.has(id)) return; clearTimeout(ends_.get(id)); ends_.delete(id); openChat(id); } } });
+  ends_.set(id, setTimeout(end, 8000)); say('Private chat closed. Nothing was saved.', { kind: 'info', seconds: 7, action: { label: 'Reopen', run: () => { if (!ends_.has(id)) return; clearTimeout(ends_.get(id)); ends_.delete(id); openChat(id); } } });
 }
 // The conversation that was open fades where it stands while the next one comes.
 function fade() {
@@ -61,7 +62,7 @@ function heardChat(o) {
   if (o.id !== S.id) return;
   if (o.gone) {
     if (S.sending.some(p => p.chat === o.id) || isPrivate() && S.loaded && !S.win) return; const was = S.loaded, p = isPrivate(); S.win = null; openChat('');
-    if (p) say('The private chat has ended. Nothing of it was kept.', { kind: 'info' }); else if (was) say('This chat was deleted. It waits in Recently deleted for 30 days.', { kind: 'info' }); return;
+    if (p) say('The private chat has ended. Nothing was saved.', { kind: 'info' }); else if (was) say('This chat was deleted. It is kept in Recently deleted for 30 days.', { kind: 'info' }); return;
   }
   const fresh = !S.loaded, end = nearEnd(), order = o.order || o.messages.map(m => m.n), had = new Set(S.all);
   if (fresh) { clear(); }
@@ -128,7 +129,7 @@ function fill(r, m, first) {
 function branches(m) {
   if (!m.at_of) return null; const [i, all] = m.at_of, b = el('div', 'branch'); b.setAttribute('role', 'group'); b.setAttribute('aria-label', `Version ${i} of ${all}`);
   const go = async d => { try { await ask('show', { chat: S.id, n: m.n, step: d }); } catch (e) { trouble(e); } };
-  const l = sign('The version before', I.left, () => go(-1), 'mini'), n = sign('The next version', I.right, () => go(1), 'mini'); l.disabled = i <= 1; n.disabled = i >= all;
+  const l = sign('Previous version', I.left, () => go(-1), 'mini'), n = sign('Next version', I.right, () => go(1), 'mini'); l.disabled = i <= 1; n.disabled = i >= all;
   b.append(l, el('span', null, `${i} of ${all}`), n); return b;
 }
 export async function copy(text, b) {
@@ -136,20 +137,33 @@ export async function copy(text, b) {
 }
 
 /* ----- your message ----- */
-export function fileCard(f, off) {
-  const what = { pdf: 'PDF', word: 'Word', video: 'Video', audio: 'Sound' }[f.kind] || 'Text', n = (f.pages > 1 && f.kind !== "text" ? `, ${f.pages} pages` : '') + (f.cut ? ', only its beginning' : '');
-  const c = el(f.open && !off ? 'a' : 'div', 'file-card'); if (f.open && !off) { c.href = f.open; c.target = '_blank'; c.rel = 'noopener noreferrer'; }
-  const t = el('span', 'file-t'); t.append(el('b', null, f.name), el('small', null, f.note || what + n)); c.append(icon(I.file), t); c.title = f.name; if (off) c.append(off); return c;
+// look: what a press does. A PDF is a link to its own address instead: the browser's viewer shows it in a window of its own, beside the chat.
+export function fileCard(f, off, look) {
+  const what = { pdf: 'PDF', word: 'Word', video: 'Video', audio: 'Audio' }[f.kind] || 'Text', n = (f.pages > 1 && f.kind !== "text" ? `, ${f.pages} pages` : '') + (f.cut ? ', beginning only' : '');
+  const pdf = !off && /\.pdf$/.test(f.open || ''), c = pdf ? el('a', 'file-card') : look ? button('file-card', '', () => look(c)) : el('div', 'file-card'); if (pdf) { c.href = f.open; c.target = '_blank'; c.rel = 'noopener noreferrer'; }
+  const t = el('span', 'file-t'); t.append(el('b', null, f.name), el('small', null, f.note || what + n)); c.append(icon(I.file), t); c.title = pdf || look ? `Open ${f.name}` : f.name; if (off) c.append(off); return c;
+}
+// A file that you sent, in a window over the chat: its words, the pictures that were taken from a video, a recording.
+let looks = null;
+async function lookAt(f, n, i, card) {
+  if (card.classList.contains('asked')) return; card.classList.add('asked'); let o; try { o = await get(`${API}look?chat=${encodeURIComponent(S.id)}&n=${n}&i=${i}`); } catch (e) { return trouble(e, 'The file could not be opened.'); } finally { card.classList.remove('asked'); } if (!card.isConnected) return;
+  if (!looks) looks = win('chat-look', ''); const l = [], note = t => l.push(el('p', 'note', t)), paged = f.kind === 'pdf' && o.pages.length > 1, drawn = f.kind === 'word' || /\.(md|markdown)$/i.test(f.name); looks.title.textContent = f.name;
+  if (o.sound) { const a = el('audio'); a.controls = true; a.src = o.sound; a.setAttribute('aria-label', f.name); l.push(a); looks.d.addEventListener('close', () => a.pause(), { once: true }); }
+  if (o.pictures.length) { const g = el('div', 'shots'); g.append(...o.pictures.map((u, k) => { const s = el('figure'), p = el('img'), t = (o.times || [])[k]; p.src = u; p.alt = t ? `At ${t}` : 'Video frame'; s.append(p); if (t) s.append(el('figcaption', null, t)); return s; })); l.push(g); note('Frames extracted from the video for the model. The video itself is not stored.'); }
+  if (drawn && o.pages.length) { const b = el('div', 'md'); b.append(safe(o.pages.join('\n\n'), {})); l.push(b); } else if (o.pages.length) { const b = el('div', 'pages'); o.pages.forEach((t, k) => { if (paged) b.append(el('h3', null, `Page ${k + 1}`)); b.append(el('pre', f.kind === 'pdf' ? 'prose' : null, t)); }); l.push(b); }
+  if (o.more) note('Only the beginning is shown.');
+  if (f.open) { const a = el('a', 'btn', f.kind !== 'text' && /\.txt$/.test(f.open) ? 'Save text' : 'Save file'), r = el('div', 'sheet-row'); a.href = f.open; a.download = f.kind !== 'text' && /\.txt$/.test(f.open) ? `${f.name}.txt` : f.name; r.append(a); l.push(r); }
+  looks.body.replaceChildren(...l); looks.open(); looks.body.scrollTop = 0;
 }
 function mine(r, m) {
   const k = JSON.stringify([m.text, m.images, m.files, m.at_of]); if (drawn.get(r) === k) return; drawn.set(r, k);
   const l = [];
   const had = r.adopt && r.querySelector('.pics'); r.adopt = false;   // the same pictures are there already: no second look at them
   if (had && m.images && had.children.length === m.images.length) l.push(had);
-  else if (m.images && m.images.length) { const p = el('div', 'pics'); for (const u of m.images) { const b = button('pic', '', () => show(u, b)); b.setAttribute('aria-label', 'Open the picture'); const i = el('img'); i.src = u; i.alt = 'A picture you sent'; i.loading = 'lazy'; i.decoding = 'async'; b.append(i); p.append(b); } l.push(p); }
-  if (m.files && m.files.length) { const p = el('div', 'files'); p.append(...m.files.map(f => fileCard(f))); l.push(p); }
+  else if (m.images && m.images.length) { const p = el('div', 'pics'); for (const u of m.images) { const b = button('pic', '', () => show(u, b)); b.setAttribute('aria-label', 'Open image'); const i = el('img'); i.src = u; i.alt = 'Attached image'; i.loading = 'lazy'; i.decoding = 'async'; b.append(i); p.append(b); } l.push(p); }
+  if (m.files && m.files.length) { const p = el('div', 'files'); p.append(...m.files.map((f, i) => fileCard(f, null, f.look && (c => lookAt(f, m.n, i, c))))); l.push(p); }
   if (m.text) { const b = el('div', 'bubble'); b.textContent = m.text; b.dir = 'auto'; l.push(b); }
-  const acts = el('div', 'acts'); if (m.n) { acts.append(sign('Edit this message', I.pen, () => box.edit(m), 'mini')); if (m.text) { const c = sign('Copy', I.copy, () => copy(m.text, c), 'mini'); acts.append(c); } const b = branches(m); if (b) { acts.append(b); acts.classList.add('stays'); } }
+  const acts = el('div', 'acts'); if (m.n) { acts.append(sign('Edit message', I.pen, () => box.edit(m), 'mini')); if (m.text) { const c = sign('Copy', I.copy, () => copy(m.text, c), 'mini'); acts.append(c); } const b = branches(m); if (b) { acts.append(b); acts.classList.add('stays'); } }
   const touch = matchMedia('(hover: none)').matches; acts.hidden = touch && !acts.classList.contains('stays') && !r.classList.contains('on'); l.push(acts); r.replaceChildren(...l);
   // A finger has no "over it": a tap on the message brings its buttons.
   const turn = (o, on) => { const a = o.querySelector('.acts'); o.classList.toggle('on', on); if (!a || a.classList.contains('stays')) return; if (on) { a.hidden = false; open(a); } else shut(a, 'row', { keep: true }).then(() => { if (o.classList.contains('on')) a.hidden = false; }); };
@@ -170,7 +184,7 @@ function its(r, m, first) {
     const f = soFar.get(m.n); soFar.delete(m.n); word2(p.line, '');
     thoughts(p, m.think || '', false, m);
     const text = m.text || ''; if (p.full !== text || p.src !== JSON.stringify(m.sources || 0)) { p.full = text; p.src = JSON.stringify(m.sources || 0); p.body.replaceChildren(safe(text, m)); } p.grows = null;
-    if (was && f) heard.textContent = m.cut ? m.cut.say : 'The answer is there.';
+    if (was && f) heard.textContent = m.cut ? m.cut.say : 'Answer complete.';
   }
   ends(p.steps, steps(m), first); ends(p.end, under(m), first); acts(p, m, writing);
 }
@@ -183,7 +197,7 @@ function grow(r, m) {
     p.full = f.text; p.src = '';
     try { const go = !p.grows, had = p.body.firstChild; if (go) p.grows = new Growing(p.body); p.grows.set(f.text); if (go && had) p.grows.end(); } catch (e) { console.error(e); p.grows = null; p.body.textContent = f.text; }
   }
-  word2(p.line, m.asks || f.text && !f.step ? '' : f.step || (m.state === 'waiting' ? 'Waiting for its turn' : f.think ? '' : 'Reading your message'));
+  word2(p.line, m.asks || f.text && !f.step ? '' : f.step || (m.state === 'waiting' ? 'Queued' : f.think ? '' : 'Processing prompt'));
 }
 function word2(e, text) { if (e.dataset.is === text) return; e.dataset.is = text; if (!text) { if (!e.hidden) shut(e, 'row', { keep: true }).then(() => { if (e.dataset.is) e.hidden = false; }); return; } if (e.hidden) { e.hidden = false; e.replaceChildren(el('i', 'dot'), el('span', null, text)); open(e); } else word(e.lastChild, text); }
 function thoughts(p, text, now, m) {
@@ -206,19 +220,19 @@ const link = (u, cls) => { const a = el('a', cls); if (/^https?:\/\//i.test(u)) 
 function steps(m) {
   const l = (m.steps || []).map((s, i) => [`${i}${s.do}${s.q || s.url}${s.found ?? s.ok}`, () => {
     const d = el('div', 'did'), bad = s.do === 'search' ? !s.found : !s.ok; d.append(icon(s.do === 'search' ? I.globe : I.file));
-    const t = el('span'); const q = el('b', null, s.q), why = s.why && s.why !== 'Nothing was found.' ? ' ' + s.why : ''; if (s.do === 'search' && !s.q) t.append('Nothing was searched.' + (why || ' There were no search words.')); else if (s.do === 'search') t.append(...(s.found ? ['Searched for ', q, `, ${s.found} result${s.found > 1 ? 's' : ''}${why && '.' + why}`] : !why ? ['Nothing found for ', q] : /^ You didn't let/.test(why) ? ['Not searched: ', q, '.' + why] : ['The search for ', q, ' failed.' + why])); else t.append(s.ok ? 'Read ' : 'Could not read ', el('b', null, s.title || host(s.url)), s.why ? `. ${s.why}` : '');
+    const t = el('span'); const q = el('b', null, s.q), why = s.why && s.why !== 'No results.' ? ' ' + s.why : ''; if (s.do === 'search' && !s.q) t.append('No search was made.' + (why || ' There were no search terms.')); else if (s.do === 'search') t.append(...(s.found ? ['Searched for ', q, `, ${s.found} result${s.found > 1 ? 's' : ''}${why && '.' + why}`] : !why ? ['No results for ', q] : /^ You declined/.test(why) ? ['Not searched: ', q, '.' + why] : ['The search for ', q, ' failed.' + why])); else t.append(s.ok ? 'Read ' : 'Could not read ', el('b', null, s.title || host(s.url)), s.why ? `. ${s.why}` : '');
     d.classList.toggle('bad', bad); d.append(t); return d;
   }]);
   if (m.asks) l.push(['asks' + m.asks.q, () => {
-    const d = el('form', 'asks'), i = el('input'), go = button('small main', 'Search'), no = button('small', 'Don\'t search', () => tell(null)); i.type = 'text'; i.value = m.asks.q; i.maxLength = 200; i.setAttribute('aria-label', 'Words to search for'); go.type = 'submit';
+    const d = el('form', 'asks'), i = el('input'), go = button('small main', 'Search'), no = button('small', 'Skip', () => tell(null)); i.type = 'text'; i.value = m.asks.q; i.maxLength = 200; i.setAttribute('aria-label', 'Search terms'); go.type = 'submit';
     const tell = async q => { try { await ask('preview', { chat: S.id, n: m.n, q }); } catch (e) { trouble(e); } }; d.onsubmit = e => { e.preventDefault(); if (i.value.trim()) tell(i.value.trim()); };
-    const row = el('div', 'row-2'); row.append(go, no); d.append(el('p', null, 'These words would go out to the search engines:'), i, row); return d;
+    const row = el('div', 'row-2'); row.append(go, no); d.append(el('p', null, 'Search terms to be sent:'), i, row); return d;
   }]);
   return l;
 }
 function under(m) {
   const l = [];
-  if (m.left) l.push(['left' + m.left, () => { const d = el('div', 'did'); d.append(icon(I.dots), el('span', null, `The model's memory is full: it didn't see the first ${m.left} message${m.left > 1 ? 's' : ''} of this chat.`)); return d; }]);
+  if (m.left) l.push(['left' + m.left, () => { const d = el('div', 'did'); d.append(icon(I.dots), el('span', null, `Context limit reached: the first ${m.left > 1 ? m.left + ' messages' : 'message'} of this chat ${m.left > 1 ? 'were' : 'was'} not included.`)); return d; }]);
   if (m.cut) l.push(['cut' + m.cut.why + m.cut.say, () => {
     const d = el('div', 'cut'), can = m.text || m.think; d.append(el('span', null, m.cut.say));
     d.append(can && m.cut.why !== 'model' ? button('small main', 'Continue', () => press('go-on', { n: m.n })) : button('small main', 'Try again', () => press('again', { n: m.n }))); return d;
@@ -233,8 +247,8 @@ function under(m) {
 export const spans = l => { const out = []; for (const n of [...l].sort((a, b) => a - b)) { const o = out.at(-1); if (o && n === o[1] + 1) o[1] = n; else out.push([n, n]); } return out.map(([a, b]) => a === b ? a : `${a} to ${b}`).join(', '); };
 function note(m, n) {
   const d = el('div', 'noted ' + n.state), t = el('span'), send = what => ask('note', { chat: S.id, n: m.n, i: n.i, do: what }).catch(trouble); d.append(icon(I.memory), t);
-  if (n.state === 'asks') { t.append('Remember this? ', el('b', null, n.text)); if (n.why === 'web' || n.why === 'file') t.append(el('small', null, n.why === 'web' ? 'This chat used a web page, so it waits for you.' : 'This chat used a file, so it waits for you.')); d.append(button('small main', 'Keep', () => send('keep')), button('small', 'Don\'t', () => send('no'))); }
-  else if (n.state === 'undone') t.append('Not remembered: ', el('b', null, n.text)); else { t.append('Saved: ', el('b', null, n.text)); d.append(button('small', 'Undo', () => send('undo'))); }
+  if (n.state === 'asks') { t.append('Save to memory? ', el('b', null, n.text)); if (n.why === 'web' || n.why === 'file') t.append(el('small', null, n.why === 'web' ? 'Requires confirmation because this chat contains a web page.' : 'Requires confirmation because this chat contains a file.')); d.append(button('small main', 'Keep', () => send('keep')), button('small', 'Discard', () => send('no'))); }
+  else if (n.state === 'undone') t.append('Not saved: ', el('b', null, n.text)); else { t.append('Saved: ', el('b', null, n.text)); d.append(button('small', 'Undo', () => send('undo'))); }
   return d;
 }
 function acts(p, m, writing) {
@@ -249,7 +263,7 @@ function acts(p, m, writing) {
 const names_ = new Map();
 async function once(k, run) { if (!names_.has(k)) names_.set(k, newAsk()); const a = names_.get(k); try { const r = await run(a); if (r && r.answer) mine_.add(r.answer); setTimeout(() => names_.delete(k), 2000); return r; } catch (e) { if (e.status) names_.delete(k); throw e; } }
 export async function press(what, more) { const chat = S.id; S.mine = true; try { if (what === 'again') await once('again ' + more.n, a => ask(what, { chat, ask: a, ...more })); else { await ask(what, { chat, ...more }); mine_.add(more.n); } } catch (e) { trouble(e); } }
-const codeCopy = e => { const b = e.target.closest('[data-copy]'), c = b && b.closest('.code'); if (c) copyText(c.querySelector('pre').textContent, b).then(ok => { if (ok) { word(b, 'Copied'); setTimeout(() => word(b, 'Copy'), 1500); } else say('Your browser didn\'t allow copying. Mark the text instead.', { kind: 'info' }); }); };
+const codeCopy = e => { const b = e.target.closest('[data-copy]'), c = b && b.closest('.code'); if (c) copyText(c.querySelector('pre').textContent, b).then(ok => { if (ok) { word(b, 'Copied'); setTimeout(() => word(b, 'Copy'), 1500); } else say('The browser blocked copying. Select the text instead.', { kind: 'info' }); }); };
 
 /* ---------------- sending ---------------- */
 // It stands in the thread at once. If your computer doesn't hear it, it stays, says so, and goes out again under the same name: never twice.
@@ -261,28 +275,28 @@ export async function send(o, chat, here) {
 }
 const drop = p => { S.sending = S.sending.filter(x => x !== p); };
 async function out(p) {
-  const { text, images, files, web, think, parts, after } = p.o, ms = images && images.length ? 60000 : 20000;
+  const { text, images, files, web, net, think, parts, after } = p.o, ms = images && images.length ? 60000 : 20000;
   for (let i = 0; ; i++) {
     const t0 = performance.now();
     try {
-      const r = await get(API + 'send', { body: { chat: p.chat, ask: p.ask, after, text, images, files, web, think, parts }, ms }); p.n = r.n; mine_.add(r.answer);
+      const r = await get(API + 'send', { body: { chat: p.chat, ask: p.ask, after, text, images, files, web, net, think, parts }, ms }); p.n = r.n; mine_.add(r.answer);
       if (S.id !== p.chat) drop(p); else if (nodes.has(p.n) && nodes.get(p.n) !== p.node) { drop(p); p.node.remove(); }   // the chat's own news have it
       if (S.id === p.chat) { live.chat(p.chat); if (p.o.spoke && S.set.aloud) talk.follow(r.answer, () => S.id === p.chat ? saidSoFar(r.answer) : null); } list.soon(); return;
     } catch (e) {
       if (S.ended.has(p.chat)) return drop(p);
       if (isPrivate(p.chat) && e.data && e.data.code === 'gone') {   // nothing of it can come back: a new one takes the words
-        drop(p); S.ended.add(p.chat); if (S.id !== p.chat) return; box.forget(p.chat); S.win = null; newPrivate(); box.put({ ...p.o, show: [] }); say('The private chat had ended, and nothing of it was kept. Your words are in the box of a new one.', { kind: 'info' }); return;
+        drop(p); S.ended.add(p.chat); if (S.id !== p.chat) return; box.forget(p.chat); S.win = null; newPrivate(); box.put({ ...p.o, show: [] }); say('The private chat had ended and nothing was saved. Your text is in the message box of a new one.', { kind: 'info' }); return;
       }
       // The phone slept, or changed its network: again. But not when your computer took it and said nothing all that time: then you hear it now, not in minutes.
       if (!e.status && i < 4 && (e.name !== 'TimeoutError' || performance.now() - t0 > ms + 3000)) { await wait(700 * (i + 1)); while (document.hidden) await wait(400); continue; }
       if (!S.sending.includes(p)) return;   // it was heard all the same, and stands in the chat
-      p.node.classList.add('unsent'); const row = el('div', 'unsent-row'), again = button('small main', 'Send again', async () => { await shut(row); p.node.classList.remove('unsent'); out(p); }), back = button('small', 'Back into the box', () => { drop(p); shut(p.node, 'message').then(() => drawStart()); box.put(p.o); });
-      row.append(el('span', null, e.status ? e.message : 'Not sent. Your computer didn\'t answer.'), again, back); p.node.append(row); open(row); if (S.id === p.chat) toEnd(true);
-      else say(`A message was not sent. It waits in its chat${list.title(p.chat) ? `, \u201c${list.title(p.chat)}\u201d` : ''}.`, { kind: 'error', action: { label: 'Open it', run: () => openChat(p.chat) } }); return;
+      p.node.classList.add('unsent'); const row = el('div', 'unsent-row'), again = button('small main', 'Resend', async () => { await shut(row); p.node.classList.remove('unsent'); out(p); }), back = button('small', 'Move to message box', () => { drop(p); shut(p.node, 'message').then(() => drawStart()); box.put(p.o); });
+      row.append(el('span', null, e.status ? e.message : 'Not sent. Your PC did not respond.'), again, back); p.node.append(row); open(row); if (S.id === p.chat) toEnd(true);
+      else say(`A message was not sent. It is kept in its chat${list.title(p.chat) ? `, \u201c${list.title(p.chat)}\u201d` : ''}.`, { kind: 'error', action: { label: 'Open chat', run: () => openChat(p.chat) } }); return;
     }
   }
 }
-export const change = (chat, m, o) => { if (S.id === chat) S.mine = true; const b = { chat, n: m.n, text: o.text, images: o.images, files: o.files, keep: o.kept, web: o.web, think: o.think, parts: o.parts }; return once('edit ' + JSON.stringify(b), a => ask('edit', { ...b, ask: a }, 60000)); };
+export const change = (chat, m, o) => { if (S.id === chat) S.mine = true; const b = { chat, n: m.n, text: o.text, images: o.images, files: o.files, keep: o.kept, web: o.web, net: o.net, think: o.think, parts: o.parts }; return once('edit ' + JSON.stringify(b), a => ask('edit', { ...b, ask: a }, 60000)); };
 
 /* ---------------- scrolling ---------------- */
 const nearEnd = () => scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 90; let held = false, run = 0, busy = 0, pin = true;   // pin: you are at the end, so the end stays in view whatever grows
@@ -305,9 +319,9 @@ function earlier() {
     const first = nodes.get(n), top = first.getBoundingClientRect().top, d = document.createDocumentFragment(); scroll.style.overflowAnchor = 'none';
     for (const m of o.messages) { const r = el('article', 'msg'); r.dataset.n = m.n; nodes.set(m.n, r); fill(r, m, true); d.append(r); } msgs.prepend(d); more.hidden = S.at === 0;
     scroll.scrollTop += first.getBoundingClientRect().top - top; skim(); requestAnimationFrame(() => { scroll.style.overflowAnchor = ''; }); return true;
-  })().catch(e => { trouble(e, 'The earlier messages didn\'t come. Scroll up to try again.'); return false; }).finally(() => { fetching = null; });
+  })().catch(e => { trouble(e, 'Earlier messages could not be loaded. Scroll up to retry.'); return false; }).finally(() => { fetching = null; });
 }
-const jump = sign('To the end', I.down, () => { toEnd(true); box.focus(true); }, 'jump'); jump.hidden = true; let jumps = false;
+const jump = sign('Scroll to latest', I.down, () => { toEnd(true); box.focus(true); }, 'jump'); jump.hidden = true; let jumps = false;
 scroll.addEventListener('scroll', () => {
   if (performance.now() > busy) pin = nearEnd();
   if (scroll.scrollTop < 900 && S.at && S.loaded && !fetching) earlier();
@@ -323,13 +337,13 @@ async function goTo(n) {
 let big = null;
 export function show(u) {
   if (!big) { big = win('chat-pic', 'Picture', 'big-pic'); big.img = el('img'); big.body.append(big.img); }
-  big.img.src = u; big.img.alt = 'The picture, large'; big.open();
+  big.img.src = u; big.img.alt = 'Image viewer'; big.open();
 }
 
 /* ---------------- before the first message ---------------- */
 function drawStart() {
   const is = () => !S.id || S.loaded && !S.all.length && !S.sending.length; if (!is()) { if (!start.hidden) leave(start, 'fade', { keep: true }).then(() => { if (!is()) start.hidden = true; }); return; }
-  const p = isPrivate(), l = p ? [el('h2', null, 'Private chat'), el('p', 'start-note', 'Nothing here is kept: not in your chats, not in memory, not in a copy. It is gone when you leave it.'), button('quiet', 'Leave it', newChat)] : [el('h2', null, 'What\'s on your mind?'), button('quiet', 'Private chat', newPrivate, I.moon)], recent = list.recent(4);
+  const p = isPrivate(), l = p ? [el('h2', null, 'Private chat'), el('p', 'start-note', 'This chat is not saved to your chats, memory or backups. It is deleted when you leave it.'), button('quiet', 'Leave private chat', newChat)] : [el('h2', null, 'What\'s on your mind?'), button('quiet', 'Private chat', newPrivate, I.moon)], recent = list.recent(4);
   if (!p && narrow.matches && recent.length) { const r = el('div', 'recent'); r.setAttribute('role', 'group'); r.setAttribute('aria-label', 'Recent chats'); r.append(...recent.map(c => { const b = button('recent-b', c.title || 'New chat', () => openChat(c.id)); b.title = c.title; return b; })); l.push(r); }
   const was = start.hidden, k = JSON.stringify([p, l.length > 2 && recent.map(c => [c.id, c.title])]), put = () => start.replaceChildren(...l); if (was) put(); else if (start.dataset.k !== k) trade(start, put); start.dataset.k = k; start.hidden = false; if (was && S.loaded && !page.hidden) arrive(start, 'up');
 }
@@ -351,25 +365,25 @@ function drawStanding() {
   if (k === 'coming' && stood === key) return coming(x); if (key === stood) return; stood = key;
   const put = () => {
     bar.className = 'standing ' + k; bar.replaceChildren();
-    if (k === 'off') bar.append(el('span', null, 'The model isn\'t loaded. It loads when you send.'), button('small', 'Load it now', () => get('/gw/use', { body: { engine: 'llm', profile: '', force: false } }).catch(trouble)));
+    if (k === 'off') bar.append(el('span', null, 'The model is not loaded. It loads when you send a message.'), button('small', 'Load now', () => get('/gw/use', { body: { engine: 'llm', profile: '', force: false } }).catch(trouble)));
     if (k === 'loads') { const m = el('div', 'meter turns'); m.append(el('i')); bar.append(el('span', null, `Loading ${x}`), m); }
-    if (k === 'failed') bar.append(el('span', null, 'The model didn\'t load.'), button('small main', 'Try again', () => get('/gw/use', { body: { engine: 'llm', profile: '', force: false } }).catch(trouble)), button('small', 'Show details', () => say('The model didn\'t load.', { kind: 'error', details: x || 'No reason was given.' })));
-    if (k === 'none') bar.append(el('span', null, 'There is no chat model yet. What you write waits for it.'), button('small main', 'Choose a model', () => frame.go('manage')));
-    if (k === 'coming') { const t = el('div'), m = el('div', 'meter'); t.append(el('b', null, 'Your chat model is being downloaded'), el('small')); m.append(el('i')); bar.append(t, m); coming(x); }
+    if (k === 'failed') bar.append(el('span', null, 'The model could not be loaded.'), button('small main', 'Try again', () => get('/gw/use', { body: { engine: 'llm', profile: '', force: false } }).catch(trouble)), button('small', 'Show details', () => say('The model could not be loaded.', { kind: 'error', details: x || 'No error details are available.' })));
+    if (k === 'none') bar.append(el('span', null, 'No chat model is installed. Messages are queued until one is.'), button('small main', 'Choose a model', () => frame.go('manage')));
+    if (k === 'coming') { const t = el('div'), m = el('div', 'meter'); t.append(el('b', null, 'Downloading the chat model'), el('small')); m.append(el('i')); bar.append(t, m); coming(x); }
   };
   if (!k) return void shut(bar, 'row', { keep: true }).then(() => { if (!stood) bar.replaceChildren(); else bar.hidden = false; }); if (bar.hidden) { put(); bar.hidden = false; open(bar); } else trade(bar, put);
 }
-function coming(d) { const f = d.bytes ? (d.have || 0) / d.bytes : null; bar.querySelector('small').textContent = [d.bytes ? `${GB(d.have || 0)} of ${GB(d.bytes)} GB` : '', d.left ? left(d.left) + ' left' : ''].filter(Boolean).join(', ') + '. What you write now is sent when it\'s ready.'; bar.querySelector('.meter').classList.toggle('turns', f == null); if (f != null) bar.querySelector('i').style.width = f * 100 + '%'; }
+function coming(d) { const f = d.bytes ? (d.have || 0) / d.bytes : null; bar.querySelector('small').textContent = [d.bytes ? `${GB(d.have || 0)} of ${GB(d.bytes)} GB` : '', d.left ? left(d.left) + ' left' : ''].filter(Boolean).join(', ') + '. Messages are sent when it is ready.'; bar.querySelector('.meter').classList.toggle('turns', f == null); if (f != null) bar.querySelector('i').style.width = f * 100 + '%'; }
 
 /* ---------------- the model, once, at the top ---------------- */
 export async function models() { return await get(API + 'models'); }
 export async function pick(m) {
-  if ((live.status && live.status.answering) || writingNow()) return say('An answer is still being written. Stop it or let it finish, then change the model.', { kind: 'info' });
-  try { await get('/gw/models/use', { body: { role: 'chat', path: m.file } }); await get('/gw/use', { body: { engine: 'llm', profile: '', force: false } }); say(`Chat uses ${m.name} now.`); await settings(); return true; } catch (e) { trouble(e, 'The model was not changed.'); }
+  if ((live.status && live.status.answering) || writingNow()) return say('An answer is still being generated. Stop it or wait for it to finish, then change the model.', { kind: 'info' });
+  try { await get('/gw/models/use', { body: { role: 'chat', path: m.file } }); await get('/gw/use', { body: { engine: 'llm', profile: '', force: false } }); say(`Chat model changed to ${m.name}.`); await settings(); return true; } catch (e) { trouble(e, 'The model was not changed.'); }
 }
 async function modelMenu(by) {
   let o; try { o = await models(); } catch (e) { return trouble(e); }
-  const runs = { slowly: 'Runs, but slowly', no: 'Not recommended' }, takes = m => [m.sees && [I.eye, 'Takes pictures'], m.sees && [I.film, 'Takes videos, as single pictures'], m.hears && [I.ear, 'Takes sound']].filter(Boolean);
+  const runs = { slowly: 'Runs, but slowly', no: 'Not recommended' }, takes = m => [m.sees && [I.eye, 'Image input'], m.sees && [I.film, 'Video input, as frames'], m.hears && [I.ear, 'Audio input']].filter(Boolean);
   menu(by, [...o.models.map(m => ({ icon: icon(m.current ? I.check : ''), text: m.name, marks: takes(m), note: [m.ready ? `${GB(m.bytes)} GB` : 'Downloading', m.ctx && `Context: ${Math.round(m.ctx / 1024)}K`, runs[m.runs]].filter(Boolean).join(', '), off: !m.ready, run: () => { if (!m.current) pick(m); } })), { icon: icon(I.set), text: 'Get another model', run: () => frame.go('manage') }]);
 }
 // Another model, chosen here, in Manage or on another device, or one that is loaded now: what it takes is asked anew.
@@ -378,20 +392,19 @@ export async function settings() { try { S.set = await get(API + 'settings'); ke
 
 /* ---------------- the frame around it ---------------- */
 const ACTS = [{ k: 'new', l: 'New chat', i: I.pen }, { k: 'set', l: 'Chat settings', i: I.set }];
-function tellFrame() { frame.tell({ view: 'chat', part: '', title: isPrivate() && !(S.win && S.win.named) ? 'Private chat' : (S.win && S.win.title) || (S.id && list.title(S.id)) || 'New chat', sub: modelName() || (coming_() ? 'Downloading' : 'No model yet'), menu: narrow.matches, acts: ACTS, tabs: [], over: 0, full: false }); }
+function tellFrame() { frame.tell({ view: 'chat', part: '', title: isPrivate() && !(S.win && S.win.named) ? 'Private chat' : (S.win && S.win.title) || (S.id && list.title(S.id)) || 'New chat', sub: modelName() || (coming_() ? 'Downloading' : 'No model'), menu: narrow.matches, acts: ACTS, tabs: [], over: 0, full: false }); }
 export const visible = on => { page.hidden = false; page.classList.toggle('away-now', !on); page.inert = !on; if (on) { tellFrame(); box.stand(); } else { box.keep(); talk.hush(); } };
 export function act(k, by) { if (k === 'new') newChat(); if (k === 'set') import('chat-set').then(m => m.open()); if (k === 'model') modelMenu(by); if (k === 'menu') list.toggle(); }
-export async function picture(url) { newChat(); try { box.picture(await (await fetch(url)).blob()); } catch (e) { trouble(e, 'The picture didn\'t come.'); } }
+export async function picture(url) { newChat(); try { box.picture(await (await fetch(url)).blob()); } catch (e) { trouble(e, 'The image could not be loaded.'); } }
 export async function begin(f) {
   frame = f; foot.append(jump, bar, box.node); bar.hidden = true; scroll.append(more, msgs); main.append(scroll, late, start, foot, heard); page.append(list.node, main); start.hidden = true; $('#page').append(page); page.hidden = false;
-  live.on((kind, o) => { if (kind === 'chat') heardChat(o); else if (kind === 'piece') heardPiece(o); else { if (kind === 'chats') list.news(o); if (['status', 'downloads', 'up'].includes(kind)) { drawStanding(); tellFrame(); if (kind === 'status') other(); } } });
+  live.on((kind, o) => { if (kind === 'chat') heardChat(o); else if (kind === 'piece') heardPiece(o); else { if (kind === 'chats') { list.news(o); if (o && o.net != null && S.set.net != null && o.net !== S.set.net) { S.set.net = o.net; box.otherNet(); settings(); } } if (['status', 'downloads', 'up'].includes(kind)) { drawStanding(); tellFrame(); if (kind === 'status') other(); } } });
   narrow.addEventListener('change', () => { tellFrame(); drawStart(); });
   foot.inert = true;   // until a chat is open
   box.begin(); const set = settings(), first = list.load();
   if (!store.get('chats.set', null)) await Promise.race([set, wait(1500)]);
-  let id = S.set.open === 'new' ? '' : store.get('chats.open', null); try { id = sessionStorage.getItem('northstar.chats.private') || id; } catch {}
+  let id = S.set.open === 'last' ? store.get('chats.open', null) : ''; try { id = sessionStorage.getItem('northstar.chats.here') ?? id; } catch {}
   if (id === null) { await Promise.race([first, wait(1500)]); id = (list.recent(1)[0] || {}).id || ''; }   // this device was never here: the newest one
   S.id = '\n'; openChat(id); foot.inert = false; first.then(() => { drawStart(); tellFrame(); });
   setTimeout(() => import('chat-set').catch(() => {}), 2500);   // so that the first press on it shows at once
-  set.then(async () => { if (!S.set.first) return; const m = await import('chat-set'); await frame.opened; m.first(); });   // after the entrance, not in it
 }
