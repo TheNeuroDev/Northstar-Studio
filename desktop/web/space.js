@@ -143,6 +143,7 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
   }
   function toPoint(t) { const e = glide(t); return { r: from.r * (POINT.r / from.r) ** e, white: mix(from.white, 1, e), light: mix(from.light, POINT.light, e), a: mix(from.a, POINT.a, soft(.55, 1, t)), ray: 0 }; }
   function step(dt) {
+    if (!(dt > 0)) return;   // two pictures of the same moment: a speed worked out of no time is no number, and then the star is gone and the space never rests
     at += dt; age += dt; const full = motion === 'full';
     skyA = near(skyA, bright(), dt, phase === 'rest' ? 700 : 420); flow = near(flow, stopped ? 0 : 1, dt, 420); float = near(float, full && phase !== 'rest' ? flow : 0, dt, phase === 'rest' ? 500 : 900);
     if (phase === 'load') {
@@ -215,7 +216,9 @@ const Entrance = (() => {
 
   // The line: what is waited for right now, and how much of everything is in. Both only from what really arrived, never from a clock.
   // A name fades when it changes, a number just counts. What is being installed (the gateway puts it there) stays instead: that takes longest.
-  const put = (e, text) => { if (e.to === text) return; e.to = text; e.classList.add('turn'); setTimeout(() => { e.textContent = e.to; e.classList.remove('turn'); }, 150); };
+  const put = (e, text) => { if (e.to === text) return; e.to = text; e.classList.add('turn'); setTimeout(() => turn(e, performance.now()), 150); };
+  // Changed only once it is really out of sight: on a busy computer the fade begins later than the clock says.
+  const turn = (e, from) => { if (+getComputedStyle(e).opacity > .1 && performance.now() - from < 1000 && !document.hidden) return requestAnimationFrame(() => turn(e, from)); e.textContent = e.to; e.classList.remove('turn'); };
   const both = () => { line.replaceChildren(name, num); name.classList.remove('turn'); num.classList.remove('turn'); name.textContent = name.to = now; num.textContent = ` · ${Math.floor(p * 100 + 1e-6)}%`; };
   num.setAttribute('aria-hidden', 'true'); if (!installing) both();
   function step(to) {

@@ -162,11 +162,14 @@ function gateway(G) {
     await page.waitForTimeout(3200); ok('and nothing is asked for meanwhile', G.uses.length <= asked + 1, G.uses.length - asked);
     G.use = null; G.st = {}; await page.evaluate(() => { V.load = null; Chat.unqueue(); goView('studio'); }); await page.evaluate(() => refreshStatus());
 
-    const est = await page.evaluate(() => { S.gallery = [{ id: '1', job: 'a', kind: 'video', mode: 'clip', ms: 9e6, width: 1024, height: 1024 }, { id: '2', job: 'b', kind: 'video', ms: 6e4, width: 1024, height: 1024, frames: 49, steps: 20 }];
-      const both = estimate('video'); S.gallery.shift(); return [both, estimate('video')]; });
-    ok('clips do not spoil the time of a video (238)', est[0] && est[0] === est[1], est);
-    await page.click('#modes button[data-mode="voice"]'); await page.waitForTimeout(200);
-    ok('a time says what it is based on', await page.isVisible('#goWhy') && /based on your compute/.test(await page.textContent('#goWhy')));
+    G.st = {}; await page.evaluate(() => { S.gallery = [{ id: '1', job: 'a', kind: 'voice', ms: 6e4, prompt: 'hello' }]; goView('studio'); }); await page.click('#modes button[data-mode="voice"]'); await page.fill('#voiceText', 'a text of some length'); await page.waitForTimeout(200);
+    ok('Generate names no time: nothing is measured yet', !/≈|\d ?s\b|\bmin|compute/.test(await page.textContent('#goBtn')), await page.textContent('#goBtn'));
+    const hud = await page.evaluate(() => { const w = { id: 'x', kind: 'img_gen', mode: 'image', status: 'generating', body: { prompt: 'p', width: 64, height: 64, seed: 1, sample_params: { sample_steps: 20 } }, progress: { stage: 'sampling', completed: 5, total: 20 } }, t = () => document.querySelector('#hudText').textContent, r = [];
+      for (const left of [undefined, null, 40, 130]) { w.left = left; showProgress(w); r.push(t()); }
+      for (const [kind, label, stage] of [['music', 'Composing', 'composing'], ['upscale', 'Upscaling', 'upscaling'], ['voice', 'Speaking', 'waiting']]) { const k = { id: 'y', kind, label, title: 'hello', stage, t0: Date.now() - 3e4 }; S.tasks.set('y', k); showProgress(k); r.push(document.querySelector('#bar').classList.contains('any')); S.tasks.delete('y'); }
+      showProgress(w); r.push(document.querySelector('#bar').classList.contains('any')); hideProgress(); return r; });
+    ok('a picture says a time only when it was measured', hud[0] === hud[1] && !/remaining/.test(hud[0]) && /step 6 of 20 · under a minute for the remaining steps/.test(hud[2]) && /about 2 min for the remaining steps/.test(hud[3]), hud);
+    ok('the bar of a song and of an upscale claims no share that is done', hud[4] && hud[5] && !hud[6] && !hud[7], hud);
     ok('no script errors', !errs.length, errs);
     await ctx.close();
   }));

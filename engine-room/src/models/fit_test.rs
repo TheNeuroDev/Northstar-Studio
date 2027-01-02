@@ -111,7 +111,7 @@ fn a_small_card_gets_picture_models() {
     }
     // Ten bytes too many on the card is slower, not impossible. Too much for the memory is.
     assert_eq!((picture(room(6.0, 8.0), stages(2.5, 3.9, 0.33), gb(1.5)).runs, picture(room(4.0, 32.0), stages(3.7, 9.0, 0.25), gb(5.0)).runs), (No, No));
-    assert!(picture(room(6.0, 8.0), stages(2.5, 3.9, 0.33), gb(1.5)).why.starts_with("It needs about 7.3 GB of this computer's memory, and about 3.0 GB can be free"));
+    assert!(picture(room(6.0, 8.0), stages(2.5, 3.9, 0.33), gb(1.5)).why.starts_with("Requires about 7.3 GB of RAM. About 3.0 GB can be made available"));
     // Without a card: small ones take minutes, a film would take a day.
     assert_eq!([(1.6, 2.6, 1.5), (3.7, 9.0, 5.0)].map(|(t, m, w)| picture(room(0.0, 32.0), stages(t, m, 0.3), gb(w)).runs), [Slowly, No]);
     // The memory can't be read: the card alone decides.

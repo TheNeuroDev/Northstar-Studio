@@ -86,17 +86,17 @@ async fn family(site: &Site, fam: &Value, l: &Look<'_>, open: &Open) -> (Value, 
     let no = |why: String| (about(fam, Some(&why)), Vec::new());
     let list = |v: Option<&Value>| v.and_then(Value::as_array).cloned().unwrap_or_default();
     let main = fam.get("main").cloned().unwrap_or_default();
-    let Some(which) = Which::new(&main) else { return no("Its rules can't be read (gw\\picker-families.json).".into()) };
+    let Some(which) = Which::new(&main) else { return no("The model rules could not be read (gw\\picker-families.json).".into()) };
     let (parts, repos) = tokio::join!(all(list(fam.get("parts")).into_iter().map(|p| part(site, p))), async { all(candidates(site, &main, l).await.into_iter().map(|(r, official)| { let main = &main; async move { (licensed(site, main, r).await, official) } })).await });
     let mut have = Vec::new();
-    for p in parts { match p { Ok(p) => have.push(p), Err(slot) => return no(nothing(site, &format!("Couldn't find its {slot} file."))) } }
+    for p in parts { match p { Ok(p) => have.push(p), Err(slot) => return no(nothing(site, &format!("The {slot} file was not found."))) } }
     let mut picks = own(fam, l, open);
     // A copy of a maker's own file elsewhere isn't offered a second time.
     let twice: HashSet<String> = picks.iter().flat_map(|p| p.files.iter().map(|f| f.sha.clone())).collect();
     for (r, official) in repos {
         for f in r.files.iter().filter(|f| which.has(&f.path) && !piece_of_many(&f.path) && !beside(&r.id, &f.path) && !twice.contains(&f.sha)) { picks.extend(one(site.place, fam, &main, &have, &r, f, official, l, open)); }
     }
-    if picks.is_empty() { return no(nothing(site, "No file found that this engine can load.")); }
+    if picks.is_empty() { return no(nothing(site, "No file compatible with this engine.")); }
     (about(fam, None), picks)
 }
 /// A repack can't change the license of what is in it: its original's counts where that is known, and one that states none has it too.

@@ -37,7 +37,7 @@ async fn every_engine_starts_with_its_own_port_and_key_and_ends_whole() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_that_cant_load_says_why() {
     let r = root();
-    for (engine_says, we_say) in [("ggml_vulkan: Device memory allocation failed: ErrorOutOfDeviceMemory", "too big for the memory"), ("error loading model architecture: unknown model architecture: 'made-up'", "newer than the engine"), ("tensor 'x' data is not within the file bounds, model is corrupted or incomplete", "not whole"), ("error: something new", "It said: load: error: something new"), ("goodbye", "didn't say why")] {
+    for (engine_says, we_say) in [("ggml_vulkan: Device memory allocation failed: ErrorOutOfDeviceMemory", "too big for the memory"), ("error loading model architecture: unknown model architecture: 'made-up'", "newer than the engine"), ("tensor 'x' data is not within the file bounds, model is corrupted or incomplete", "not whole"), ("error: something new", "Last error: load: error: something new"), ("goodbye", "without an error message")] {
         r.do_this(&json!({ "refuse": engine_says }));
         let e = go(&r, &Need::Chat).await.err().unwrap();
         assert!(e.contains(we_say), "{engine_says}: {e}");
@@ -119,7 +119,7 @@ async fn it_says_when_an_engine_ends_by_itself_and_only_ends_its_own() {
     let mut a = go(&r, &Need::Chat).await.unwrap();
     a.group.end(); // from outside: Task Manager
     tokio::time::timeout(Duration::from_secs(5), a.ended.wait_for(Option::is_some)).await.unwrap().unwrap();
-    assert!(a.why().contains("stopped by itself"), "{}", a.why());
+    assert!(a.why().contains("stopped unexpectedly"), "{}", a.why());
     a.stop().await.unwrap();
     let b = go(&r, &Need::Chat).await.unwrap();
     b.stop().await.unwrap();

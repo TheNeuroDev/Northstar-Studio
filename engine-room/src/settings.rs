@@ -106,7 +106,9 @@ pub fn read_owner(status: &str) -> String {
 }
 /// Asks Tailscale who that is, and writes it down for Code's sign-in gate (config\tailnet-owner.txt), which has the same rule.
 pub async fn refresh_owner(s: &Settings) {
-    let Some(exe) = platform::tailscale() else { return };
+    // The tests bring their own. A finished program never listens to this.
+    let made_up = if cfg!(debug_assertions) { std::env::var_os("NORTHSTAR_TEST_TAILSCALE").map(PathBuf::from) } else { None };
+    let Some(exe) = made_up.or_else(platform::tailscale) else { return };
     let mut c = tokio::process::Command::new(exe);
     c.args(["status", "--json"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
     platform::hide(&mut c);
