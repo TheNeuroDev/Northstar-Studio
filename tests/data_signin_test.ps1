@@ -45,7 +45,7 @@ try {
     Say ($null -ne $s -and (Last) -match 'The store is locked' -and (Last) -match 'opens it by itself after that') "before the sign-in it says that the store is locked, and shows the chats from the old files" (Last)
     Start-Sleep 12; Say ((Last) -match 'The store is locked') 'and it doesn''t start again for nothing' (Last)
     # A sign-in without a desktop (runas) doesn't always open Windows' lock. Northstar starts again for it once, not again and again.
-    function Restarts { return @(Select-String -LiteralPath "$root\logs\front-door.log" -Pattern 'you have signed in' -ErrorAction SilentlyContinue).Count }
+    function Restarts { return @(Select-String -LiteralPath "$root\logs\front-door.log" -Pattern 'starting again, to open the store' -ErrorAction SilentlyContinue).Count }
     $r = Start-Process powershell.exe -Credential (New-Object PSCredential $u, $pw) -WorkingDirectory C:\ -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 600' -PassThru
     $s = Until 60 { (Restarts) -eq 1 }; Start-Sleep 40; Say ($null -ne $s -and (Restarts) -eq 1) 'it starts again once for a sign-in, whether that opens the store or not' "$(Restarts) times"
     if ((Last) -match 'The store is locked') {   # that sign-in came while the task was still loading: once more, and only once
