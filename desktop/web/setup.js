@@ -20,7 +20,7 @@ const Setup = (() => {
     again = !!opts.again; feature = opts.feature || ''; step = Math.max(!again && store.get('setupAtPc') ? PC : 0, STEPS.findIndex(x => x[1].name === opts.step));   // closed there before Next: there again
     name0 = BRAND.appName; drawn = -1; box.hidden = false; $('.shell').inert = true;
     box.replaceChildren(el('p', 'wc-wait', 'Checking this computer…'));
-    try { info = await req('/gw/setup'); models = await req('/gw/models'); if (!offered) { offered = true; if (noChat()) ticked.add('llm'); } icons = null; draw(); sizes(); }
+    try { info = await req('/gw/setup'); models = await req('/gw/models'); if (!offered) { offered = true; if (noChat()) ticked.add('llm'); } icons = null; draw(); sizes(); if (!again) post('/gw/setup', { done: false }).catch(() => {}); }   // begun: it opens by itself until it is finished
     catch (e) {
       const retry = btn('Try again', () => open({ again })), later = btn('Close', hide);
       box.replaceChildren(el('p', 'wc-wait', 'Setup could not start: ' + e.message), retry, later);

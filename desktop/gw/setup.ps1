@@ -9,10 +9,12 @@
 #   POST /gw/setup/remove {key, models?}   removes an optional part's folders (image, voice, music, clip, cad) -> {ok}; models = 'stay':
 #                    without the models that lie in them (Voice, Music). Only at this
 #                    computer, as uninstalling: gigabytes that a phone can't put back
-#   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView)
+#   POST /gw/setup   {done?, appName?, accent?, density?, startView?}   -> config\northstar.json (setupDone, brand, startView).
+#                    done false = setup was begun here (the page says so when it opens by itself), true = finished or skipped
 #                    {ctx?, cpu_moe?}                          -> chat-model.json and code-model.json (next model load)
-# "First start" = setup was never finished or skipped, and no Chat, Code or image model is configured: an install that
-# already works never sees the screen by itself. Manage > "Run setup again" opens it any time.
+# "First start" = setup was begun and not finished or skipped. Where nothing says that it was begun: no Chat, Code or image
+# model is configured, so an install that already works never sees the screen by itself. (By the models alone, setup that was
+# closed after its first model never came back.) Manage > "Run setup again" opens it any time.
 
 # The icons on this computer's Desktop and in its Start menu. Setup asks once (iconsAsked), Manage changes them later.
 . "$PSScriptRoot\..\tools\shortcuts.ps1"
@@ -34,7 +36,8 @@ function Handle-Shortcuts($ctx, $m) {
     Send-Json $ctx 200 (Get-Icons $ctx.Request); return $true
 }
 function Test-FirstStart {
-    if ($NorthstarCfg['setupDone'] -or $Profiles.Count) { return $false }
+    if (@($NorthstarCfg.Keys) -contains 'setupDone') { return -not $NorthstarCfg['setupDone'] }
+    if ($Profiles.Count) { return $false }
     return -not ((Get-LlmCfg 'chat').gguf -or (Get-LlmCfg 'code').gguf)
 }
 # The page to open on: Studio until one is picked; '' = the view this device had open last ("Where I left off").
