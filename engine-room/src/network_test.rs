@@ -23,6 +23,17 @@ fn it_goes_off_and_comes_back_as_it_was() {
     assert!(!offline(r) && weekly(r) && !was(r, "picks"));
 }
 #[test]
+fn what_setup_asks_for() {
+    let h = home(); let r = &h.0.join("Engine");
+    first(r, false).unwrap(); assert!(!offline(r) && weekly(r), "Connected has on what its card says");
+    first(r, true).unwrap(); assert!(offline(r) && !weekly(r) && was(r, "picks"));
+    first(r, true).unwrap(); assert!(offline(r) && !weekly(r), "chosen once more, after Back");
+    switch(r, false).unwrap(); assert!(!offline(r) && weekly(r), "Connected is the same when it is chosen later");
+    // Offline first from the beginning.
+    let h = home(); let r = &h.0.join("Engine");
+    first(r, true).unwrap(); assert!(offline(r) && !weekly(r)); first(r, false).unwrap(); assert!(!offline(r) && weekly(r) && !was(r, "picks"));
+}
+#[test]
 fn a_switch_that_a_person_turned_counts() {
     let h = home(); let r = &h.0.join("Engine");
     language::set_weekly(r, true).unwrap();

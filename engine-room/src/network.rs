@@ -12,9 +12,10 @@ const FILE: &str = "network.json";
 /// A switch that goes off with Offline first. Whoever owns one adds it to ROWS, and calls `touched` when a person turns it themselves. A part
 /// that isn't there has no row.
 struct Row { key: &'static str, name: &'static str, /// What it is in Offline first: "off", or "unavailable" when it can't be turned on there.
-    gone: &'static str, on: fn(&Path) -> bool, set: fn(&Path, bool) -> Result<(), String> }
+    gone: &'static str, /// Setup's Connected turns it on. What needs more than a yes (a phone that isn't paired yet) says false.
+    first: bool, on: fn(&Path) -> bool, set: fn(&Path, bool) -> Result<(), String> }
 /// In the order of the notice: chat_search, code_web, updates, picks, phone.
-const ROWS: [Row; 1] = [Row { key: "picks", name: "Weekly refresh of model recommendations", gone: "off", on: language::weekly, set: |root, on| language::set_weekly(root, on).map_err(|e| e.to_string()) }];
+const ROWS: [Row; 1] = [Row { key: "picks", name: "Weekly refresh of model recommendations", gone: "off", first: true, on: language::weekly, set: |root, on| language::set_weekly(root, on).map_err(|e| e.to_string()) }];
 /// For a request that needs the internet, in Offline first.
 pub const NO: &str = "Model search and links are unavailable in Offline first. Add a local model file, or change the network mode in Settings.";
 static ONE: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(tokio::sync::Mutex::default);
@@ -42,6 +43,13 @@ fn switch(root: &Path, off: bool) -> Result<(), &'static str> {
     if r.is_err() { for x in done { if let Err(e) = (x.set)(root, off) { bad(x.name, e); } } if off { let _ = mode(false); } }
     r
 }
+/// What setup asks for, where nobody has turned a switch yet: Connected has on what its card says. Offline first has all of that off and
+/// remembers it, so that Connected is the same whenever it is chosen later.
+fn first(root: &Path, off: bool) -> Result<(), &'static str> {
+    if offline(root) { switch(root, false)?; }
+    for r in ROWS.iter().filter(|r| r.first && !(r.on)(root)) { (r.set)(root, true).map_err(|e| { log::line(&format!("network mode, {}: {e}", r.key)); r.name })?; }
+    if off { switch(root, true) } else { Ok(()) }
+}
 /// The mode, and exactly what the other one would change now. `models`: the names of the downloads that it holds or lets go on.
 fn now(root: &Path, models: Option<Vec<String>>) -> Value {
     let off = offline(root);
@@ -55,11 +63,11 @@ async fn state(root: &Path, f: Option<&Arc<Fetch>>) -> Result<Value, String> {
     let root = root.to_path_buf();
     tokio::task::spawn_blocking(move || now(&root, n)).await.map_err(|e| e.to_string())
 }
-async fn change(root: &Path, f: Option<&Arc<Fetch>>, off: bool) -> Result<(), String> {
+async fn change(root: &Path, f: Option<&Arc<Fetch>>, off: bool, setup: bool) -> Result<(), String> {
     let _one = ONE.lock().await;
     let (r, was) = (root.to_path_buf(), offline(root));
-    let set = |off: bool| { let r = r.clone(); async move { tokio::task::spawn_blocking(move || switch(&r, off)).await.unwrap_or(Err("The mode setting")) } };
-    let mut done = if was == off { Ok(()) } else { set(off).await };
+    let set = |off: bool| { let r = r.clone(); async move { tokio::task::spawn_blocking(move || if setup { first(&r, off) } else { switch(&r, off) }).await.unwrap_or(Err("The mode setting")) } };
+    let mut done = if was == off && !setup { Ok(()) } else { set(off).await };
     if done.is_ok() && let Some(f) = f && let Err(e) = f.hold(off).await {
         log::line(&format!("network mode, downloads: {e}"));
         let _ = f.hold(was).await;
@@ -79,8 +87,9 @@ pub async fn serve(door: &Arc<Door>, own: bool, req: Request<Body>) -> Response<
         Method::GET => {}
         Method::POST => {
             let Ok(b) = Limited::new(req.into_body(), 4096).collect().await else { return files::problem(413, "Request too large.") };
-            let off = match json::read(&b.to_bytes()).as_ref().and_then(|(v, _)| v.get("mode")).and_then(Value::as_str) { Some("offline") => true, Some("connected") => false, _ => return files::problem(400, "mode must be connected or offline.") };
-            if let Err(e) = change(&root, f, off).await { return files::problem(500, &e); }
+            let asked = json::read(&b.to_bytes()).map(|(v, _)| v).unwrap_or(Value::Null);
+            let off = match asked.get("mode").and_then(Value::as_str) { Some("offline") => true, Some("connected") => false, _ => return files::problem(400, "mode must be connected or offline.") };
+            if let Err(e) = change(&root, f, off, asked.get("first") == Some(&Value::Bool(true))).await { return files::problem(500, &e); }
             tell(door);
         }
         _ => return files::problem(405, "method"),

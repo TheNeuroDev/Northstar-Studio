@@ -4,7 +4,7 @@
 <!-- The head of index.html, up to its closing mark: page.rs puts it here, so there is one of it. -->
 <script>/* How much moves on this device (frame-look.js), known before the first picture. */ try { document.documentElement.dataset.motion = (JSON.parse(localStorage.getItem('northstar.look')) || {}).motion || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'calm' : 'full'); } catch {}</script>
 <style>#splashBack { display: none; margin-left: 8px; background: rgba(255,255,255,.1); color: #d6d2de; } .failed #splashBack { display: inline-block; }</style>
-<script type="importmap">{ "imports": { "kit": "/frame-kit.js", "live": "/frame-live.js", "say": "/frame-say.js", "activity": "/frame-activity.js", "look": "/frame-look.js", "sky": "/frame-sky.js" } }</script>
+<script type="importmap">{ "imports": { "kit": "/frame-kit.js", "live": "/frame-live.js", "say": "/frame-say.js", "activity": "/frame-activity.js", "look": "/frame-look.js", "sky": "/frame-sky.js", "setup": "/setup-new.js", "setup-css": "/setup-new.css" } }</script>
 </head>
 <body>
 <!-- The space and the way in, as in index.html: here they are for both pages (space.js). data-files: this page's own files and those of the page inside. -->

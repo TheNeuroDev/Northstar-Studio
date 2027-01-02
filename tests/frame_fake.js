@@ -35,6 +35,7 @@ exports.start = async (port = 0) => {
     let t = web(name);
     if (name === 'frame.html') { const i = web('index.html'); t = t.replace(/<!-- The head of index\.html[^]*?-->/, () => i.slice(i.indexOf('<head>') + 6, i.indexOf('<!-- end of what frame.html takes over -->'))); }
     if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"`);
+    if (G.setup && name === 'frame.html') t = t.replace('<html lang="en"', `<html lang="en" data-setup="${G.setup}"`);   // setup's screens are the frame's own (setup-new.js)
     t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
     const word = k => new RegExp(`const ${k}: &str = "(.+)";`).exec(RS)[1].replace(/\\"/g, '"');   // as page.rs writes it
     { const set = (G.ui && G.ui.brand || UI.brand).accent, c = /^#[0-9a-f]{6}$/i.test(set || '') ? set : how === 'ASKS' || how === 'HANDED' || how === 'FULL' ? word('COLOR') : ''; if (c) t = t.replace('<html lang="en"', `<html lang="en" data-accent style="--accent:${c}"`); }
@@ -67,6 +68,7 @@ exports.start = async (port = 0) => {
     let body = ''; q.on('data', d => { body += d; }); q.on('end', () => {
       let b = {}; try { b = JSON.parse(body); } catch {}
       if (p === '/gw/ui.js') return G.noUi ? json({ error: 'starting' }, 503) : json({ ...UI, ...G.ui });
+      if (p === '/api/v1/network') { if (post && G.netFails) return json({ error: 'The network mode was not changed.' }, 500); if (post) { G.did.push([p, b]); G.net = b.mode; } return json({ mode: G.net || 'connected', remembered: false, changes: [] }); }
       if (p === '/gw/debug') { G.debug.push(...(b.lines || [])); return json({ ok: true }); }
       if (p === '/gw/status') return json(status());
       if (p === '/api/v1/jobs') return json(said.jobs());

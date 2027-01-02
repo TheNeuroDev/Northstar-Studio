@@ -17,7 +17,7 @@ buildComposer(); buildFilters(); layoutStage();
 window.NorthstarKit = { $, el, svg, IC, store, toast, copyText, itemTitle, fmtDur, renderClips, post, ensure, isReady, needFor };
 const Way = typeof Entrance === 'undefined' ? null : Entrance;   // space.js didn't come: the page then shows without it
 const filesIn = performance.now(); if (Way) Way.start('Checking engine status');
-const setup = UI.setup && Setup.open();   // first start (gw\setup.ps1)
+const newSetup = Inside && parent.document.documentElement.dataset.setup === 'new', setup = UI.setup && !newSetup && Setup.open();   // first start (gw\setup.ps1). In the new look the frame has it (setup-new.js)
 // The loading screen (#splash) stays until this page shows your own things: the first status answer, then what the open
 // view lists, and has its styles (stylesAgain, index.html). A gateway that is off or slow doesn't hold it: the page says so itself, and it never waits past 8 s from opening the page.
 (async () => {
