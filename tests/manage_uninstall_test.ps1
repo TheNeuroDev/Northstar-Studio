@@ -205,7 +205,7 @@ try {
     Run-It @('-Yes'); Say ($code -eq 0 -and $end.end -eq 'good') 'M1: it ends well' $out
     Say (Has-Rule 'X:\family\private.txt') 'M1: nothing on that drive lost its rule'; Say (Has-Rule "$top\Projects\old\private.txt") 'M1: nor did a file in a folder that the set-up had locked'
     Say (-not (Get-Acl "$top\Projects").AreAccessRulesProtected -and -not (Get-Acl $dir).AreAccessRulesProtected) 'M1: those folders themselves have their usual rights again'; Clean
-    Make -Agent; & icacls.exe "$top\Projects" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-546:(OI)(CI)R' /Q | Out-Null; Own-Rule "$top\Projects\old\private.txt"; Put "$root\config\paths.json" (@{ code = "$top\Projects"; studio = "$dir\Studio"; chats = "$dir\Chats" } | ConvertTo-Json)
+    Make -Agent; Own-Rule "$top\Projects\old\private.txt"; & icacls.exe "$top\Projects" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-546:(OI)(CI)R' /Q | Out-Null; Put "$root\config\paths.json" (@{ code = "$top\Projects"; studio = "$dir\Studio"; chats = "$dir\Chats" } | ConvertTo-Json)
     Run-It @('-Yes'); Say ((Get-Acl "$top\Projects").AreAccessRulesProtected -and (Has-Rule "$top\Projects\old\private.txt")) 'M1: a folder with a lock of your own keeps it' ((& icacls.exe "$top\Projects" | Out-String)); Clean
 
     "`n== M2: delete my files, in folders with other things in them"
