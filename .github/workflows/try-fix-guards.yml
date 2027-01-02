@@ -1,0 +1,48 @@
+name: Try fix-guards
+on:
+  push:
+    branches: ['try/fix-guards']
+permissions:
+  contents: read
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, tests: '--bin northstar --test guards --test manage --test door' , perl: 'C:\Strawberry\perl\bin\perl.exe', lint: '1' }
+          - { os: ubuntu-latest, tests: '--test guards --test downloads --test updates', perl: perl, lint: '' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: never
+      OPENSSL_SRC_PERL: ${{ matrix.perl }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine-room
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo build --locked --examples
+      - run: cargo test --locked --no-fail-fast ${{ matrix.tests }}
+      - if: ${{ !cancelled() && matrix.lint }}
+        run: cargo clippy --locked --all-targets -- -D warnings
+  page:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - shell: powershell
+        run: |
+          $d = "$env:TEMP\northstar-e2e"; npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error; $env:NODE_PATH = "$d\node_modules"; $bad = 0
+          foreach ($t in 'clean_test.js', 'manage_logs_e2e.js', 'manage_here_e2e.js', 'manage_uninstall_e2e.js', 'manage_page_e2e.js') { "== $t"; node "tests\$t"; "== exit $LASTEXITCODE $t"; if ($LASTEXITCODE) { $bad++ } }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\gateway_log_test.ps1; if ($LASTEXITCODE) { $bad++ }
+          exit $bad
