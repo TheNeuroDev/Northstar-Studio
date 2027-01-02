@@ -47,12 +47,12 @@ export default async function make(box, { go, today }) {
   // browsers do for this by themselves ends at the top of the page, and an iPhone doesn't do it at all.) aim: where a jump goes meanwhile.
   // held stands at y. In a frame the browser may tell of a scroll before the observer hears of the room that opened, and then a look at held
   // would take the new place for the right one: so a scroll moves y by as much as it scrolled, and only the observer measures again. gone: out of sight meanwhile, where nothing scrolls.
-  let over = null, held = null, y = 0, was = 0, aim = 0, gone = false;
+  let over = null, held = null, y = 0, was = 0, aim = 0, gone = false; const at = n => top(n) - top(box);   // from the top of the section, which slides itself when it comes in
   const moved = () => { const by = gone ? 0 : box.scrollTop - was; y -= by; was += by; return by; };
   const seen = n => { if (!n || !page.contains(n) || !n.checkVisibility()) return false; const r = n.getBoundingClientRect(), b = box.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom; };
-  function hold(anew) { if (box.hidden) return; moved(); const b = box.getBoundingClientRect(), n = [over, document.activeElement, document.elementFromPoint(b.left + b.width / 2, b.top + 24)].find(seen)?.closest('button, a, input, select, .mrow, h2, h3, .mg-sec') || shown().map(p => p.sec).find(seen); if (n !== held || anew && n && Math.abs(top(n) - y) >= 1) { held = n; y = n ? top(n) : 0; } }
+  function hold(anew) { if (box.hidden) return; moved(); const b = box.getBoundingClientRect(), n = [over, document.activeElement, document.elementFromPoint(b.left + b.width / 2, b.top + 24)].find(seen)?.closest('button, a, input, select, .mrow, h2, h3, .mg-sec') || shown().map(p => p.sec).find(seen); if (n !== held || anew && n && Math.abs(at(n) - y) >= 1) { held = n; y = n ? at(n) : 0; } }
   box.style.overflowAnchor = 'none';
-  new ResizeObserver(() => { if (box.hidden) { gone = true; return; } moved(); gone = false; if (aim) to(aim, true); else if (held && held.isConnected && Math.abs(top(held) - y) >= .5) box.scrollTop += top(held) - y; was = box.scrollTop; hold(true); mark(); }).observe(page);
+  new ResizeObserver(() => { if (box.hidden) { gone = true; return; } moved(); gone = false; if (aim) to(aim, true); else if (held && held.isConnected && Math.abs(at(held) - y) >= .5) box.scrollTop += at(held) - y; was = box.scrollTop; hold(true); mark(); }).observe(page);
   box.addEventListener('scroll', () => { if (!box.hidden && moved()) { if (over) over = document.elementFromPoint(px, py); hold(); } mark(); }, { passive: true });
   // A mouse that rests gets a pointerover too, whenever something moves under it, and before the observer could move it back: that is no pointing.
   let px = -1, py = -1;
