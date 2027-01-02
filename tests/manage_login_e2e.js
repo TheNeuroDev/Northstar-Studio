@@ -1,6 +1,6 @@
 // Manage > Sign-in (desktop\web\manage-login.js), wide and on a phone, against the made-up computer of tests\manage_fake\login.js, with the
 // browser's own made-up security key. The program itself: engine-room\tests\login.rs. The page before you are in: tests\login_page_test.js.
-//   node tests\manage_login_e2e.js [part ...] [--shots]     parts: on keys devices code after files lock far
+//   node tests\manage_login_e2e.js [part ...] [--shots]     parts: on keys devices code after files phone lock far
 const { part, wait, run, PHONE, WIDE } = require('./frame_e2e');
 const SIZES = [['wide', WIDE], ['phone', PHONE]], WORD = 'seven blue herons';
 const DEVICE = (id, more = {}) => ({ id, name: 'iPhone, Safari', where: 'Over Tailscale', how: 'password', made: Date.now() - 9e8, used: Date.now() - 864e5, this: false, ...more });
@@ -39,10 +39,14 @@ const PARTS = {
     await at('at a number', WIDE, async ({ S, L, until, pick }) => { L.address = { name: null, open: 'http://localhost:1240' }; L.recovery = 'checked'; await S.page().reload(); await S.page().waitForSelector('#mg-login .choice-row button'); await pick('passkey').click(); await until('it says where to go', async () => /http:\/\/localhost:1240/.test(await S.innerText())); });
   },
   async devices() {
-    for (const [sz, dev] of SIZES) await at('devices, ' + sz, dev, async ({ p, S, L, ok, until, fits, posted }) => {
+    for (const [sz, dev] of SIZES) await at('devices, ' + sz, dev, async ({ p, f, S, box, L, ok, until, fits, posted }) => {
       Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { name: 'Windows, Edge', this: true }), DEVICE('bbbb000011112222'), DEVICE('cccc000011112222', { name: 'iPad, Safari' })] }); await p.reload(); await until('all three', () => S.locator('text=iPad, Safari').isVisible()); await fits('devices');
-      await S.locator('[aria-label="Sign out iPad, Safari"]').click(); await until('one is signed out, the others stay', async () => !(await S.locator('text=iPad, Safari').count()) && await S.locator('text=iPhone, Safari').isVisible()); ok('that one', posted('device')[0].id === 'cccc000011112222'); ok('how the phone gets its own passkey', /once with the password/.test(await S.innerText()));
-      await p.route('**/login?to=*', r => r.fulfill({ contentType: 'text/html', body: '<title>in</title>' })); await S.getByRole('button', { name: 'Lock now' }).click(); await until('Lock now leads to the sign-in page, and back here', () => p.url().endsWith('/login?to=%2F%23settings') && L.locked === 'this');
+      const out = S.locator('[aria-label="Sign out iPad, Safari"]'), send = async w => { await box.locator('input[type="password"]').fill(w); await box.locator('button', { hasText: 'Sign out' }).click(); };
+      await out.click(); await box.waitFor(); ok('it says which one', /iPad, Safari/.test(await box.innerText())); await fits('signing one out'); await send('something else'); await until('not without a proof', async () => /isn't right/.test(await box.innerText()) && L.devices.length === 3); await p.keyboard.press('Escape'); await until('called off: it is still there', async () => !(await box.isVisible()) && await out.isVisible());
+      await out.click(); await send(WORD); await until('one is signed out, the others stay', async () => !(await S.locator('text=iPad, Safari').count()) && await S.locator('text=iPhone, Safari').isVisible()); ok('that one', posted('device').at(-1).id === 'cccc000011112222'); ok('how the phone gets its own passkey', /once with the password/.test(await S.innerText()));
+      await p.route('**/login?to=*', r => r.fulfill({ contentType: 'text/html', body: '<title>in</title>' }));
+      await S.getByRole('button', { name: 'Sign out all devices' }).click(); await box.waitFor(); await p.keyboard.press('Escape'); await until('all of them: it asks first', async () => !(await box.isVisible()) && !L.locked && !posted('lock').length); await S.getByRole('button', { name: 'Lock now' }).click(); await until('Lock now leads to the sign-in page, and back here', () => p.url().endsWith('/login?to=%2F%23settings') && L.locked === 'this' && posted('lock').length === 1);
+      await p.goto(f.url + '/#settings'); await until('back in Settings', () => S.getByRole('button', { name: 'Sign out all devices' }).isVisible(), 25000); await S.getByRole('button', { name: 'Sign out all devices' }).click(); await box.waitFor(); await send(WORD); await until('with the password all are out, this browser too', () => L.locked === 'all' && p.url().endsWith('/login?to=%2F%23settings'));
     });
   },
   async code() {
@@ -54,10 +58,11 @@ const PARTS = {
     });
   },
   async after() {
-    for (const [sz, dev] of SIZES) await at('locks by itself, ' + sz, dev, async ({ p, S, L, ok, until, fits, posted, shot }) => {
+    for (const [sz, dev] of SIZES) await at('locks by itself, ' + sz, dev, async ({ p, S, box, L, ok, until, fits, posted, shot }) => {
       Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { this: true })] }); await p.reload(); const b = m => S.locator(`[data-m="${m}"]`); await until('it starts at Never', async () => await b(0).getAttribute('aria-pressed') === 'true' && (await S.locator('[data-m]').allInnerTexts()).join() === 'Never,5 minutes,15 minutes,1 hour,4 hours');
       await fits('the times'); await b(15).click(); await until('15 minutes, and it says what that means', async () => await b(15).getAttribute('aria-pressed') === 'true' && L.after === 15 && /after this time without input/.test(await S.innerText())); await shot('login-after');
-      await b(15).click(); await b(0).click(); await until('and back', () => L.after === 0); ok('pressing what is on asks nothing', posted('after').map(x => x.minutes).join() === '15,0', posted('after'));
+      await b(15).click(); await b(5).click(); await until('sooner needs no password', () => L.after === 5); await b(60).click(); await box.waitFor(); await fits('later'); await p.keyboard.press('Escape'); await until('later does, and called off it stays', async () => !(await box.isVisible()) && L.after === 5 && await b(5).getAttribute('aria-pressed') === 'true');
+      await b(0).click(); await box.locator('input[type="password"]').fill(WORD); await box.locator('button', { hasText: 'Turn off' }).click(); await until('and never', async () => L.after === 0 && await b(0).getAttribute('aria-pressed') === 'true'); ok('pressing what is on asks nothing', posted('after').map(x => x.minutes).join() === '15,5,0', posted('after'));
     });
   },
   async files() {
@@ -66,6 +71,14 @@ const PARTS = {
       L.recovery = 'checked'; L.files = { on: false, can: true, why: '' }; await p.reload(); await until('now it can', () => sw.isEnabled()); await sw.click(); await box.waitFor(); ok('it says what a forgotten password means', /only the recovery code opens the files/.test(await box.innerText()));
       await p.keyboard.press('Escape'); await until('called off: the switch goes back', async () => await sw.getAttribute('aria-checked') === 'false' && !posted('files').length);
       await sw.click(); await box.locator('input[type="password"]').fill(WORD); await box.locator('text=Lock files').click(); await until('on', async () => await sw.getAttribute('aria-checked') === 'true' && L.files.on);
+    });
+  },
+  // A device of your own, from afar: it can't turn it on, and says so where the choice would be.
+  async phone() {
+    await at('on your phone', PHONE, async ({ p, G, S, box, L, ok, until, pick, pressed, fits, shot }) => {
+      G.m.here = false; await p.reload(); await until('off: it says where it is turned on', async () => /can be turned on only on the PC/.test(await S.innerText())); ok('in place of the choice', !(await S.locator('.choice-row button').count())); await fits('off'); await shot('login-phone-off');
+      Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { this: true })] }); await p.reload(); await until('on: it can be changed there', () => pressed('password'));
+      await pick('none').click(); await box.waitFor(); ok('turning it off says that it can\'t be turned on again from here', /again only on the PC/.test(await box.innerText())); await box.locator('input[type="password"]').fill(WORD); await box.locator('button', { hasText: 'Turn off' }).click(); await until('then the choice goes, and the words are there', async () => !(await S.locator('.choice-row button').count()) && /can be turned on only on the PC/.test(await S.innerText()));
     });
   },
   // Locked from another device: nothing stays on this one, not on the screen, not in its store, not behind Back.

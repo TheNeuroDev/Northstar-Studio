@@ -403,7 +403,6 @@ impl Login {
     async fn public(self: &Arc<Self>, at: &At<'_>, post: bool, path: &str, b: &Value) -> Result<Said, No> {
         if !post { if self.state().broken { let _ = self.beside(|l| l.look()).await; } let mut v = self.looks(at, false); put(&mut v, "wait", (self.left(&whose(at)) + 999) / 1000); return if path.is_empty() || path == "state" { Ok(v.into()) } else { Err(no(404, "not found")) }; }
         if path == "here" { return if !self.on() { Ok(json!({ "on": false }).into()) } else if self.used(at.who, &at.cookies).await { Ok(json!({ "on": true, "after": self.state().idle() / MINUTE, "raw": self.raw(&at.cookies) }).into()) } else { Err(No { code: 401, say: FIRST.into(), more: Value::Null }) }; }
-        if path == "out" { let n = self.sign_out(|d| at.cookies.iter().any(|(_, h)| *h == d.hash)).await?; return Ok(Said { value: json!({ "ok": true, "out": n }), cookie: Some(cookie("", at.https(), 0)), forget: true }); }
         if !self.on() { return Err(no(409, "The sign-in is off. Open Northstar.")); }
         match path {
             "in" => {

@@ -1,6 +1,7 @@
 // Settings > App lock: nothing, a password or a passkey before Northstar opens, on every device and on this computer too. Which devices are
-// signed in, "Lock now", locking by itself, and "Password locks files too". Whatever makes it weaker or stronger asks once more who you are, in the same
-// window. Program: engine-room\src\login\settings.rs. The page before you are in: login.html. Map: AGENTS.md "Code map".
+// signed in, "Lock now", locking by itself, and "Password locks files too". Whatever makes it weaker or stronger, or signs others out, asks
+// once more who you are, in the same window. It is turned on at the computer alone: another device only says so. Program:
+// engine-room\src\login\settings.rs. The page before you are in: login.html. Map: AGENTS.md "Code map".
 import { el, button, arrows, sheet } from 'kit';
 import { say } from 'say';
 import { ask, post, row, words, list, toggle, note, come, there, reveal, trouble, wrong, dot } from 'manage-kit';
@@ -57,7 +58,7 @@ export default { id: 'login', title: 'App lock', make(body, m, sec) {
   async function choose(k) {
     try {
       if (k === is()) return;
-      if (k === 'none') { if (await proof('Turn off App lock?', s.files.on ? 'Every device can open Northstar without a password, and your files are no longer locked with it.' : 'Every device can open Northstar without a password. Registered passkeys are removed.', 'Turn off', async p => take(await post('login/off', { proof: p })))) say('App lock is off.'); return; }
+      if (k === 'none') { if (await proof('Turn off App lock?', (s.files.on ? 'Every device can open Northstar without a password, and your files are no longer locked with it.' : 'Every device can open Northstar without a password. Registered passkeys are removed.') + (s.here ? '' : ' App lock can be turned on again only on the PC that runs Northstar.'), 'Turn off', async p => take(await post('login/off', { proof: p })))) say('App lock is off.'); return; }
       if (k === 'password') { if (!s.on) return void await password(); return void say(s.password ? 'A password is already set. To use it alone, remove the passkeys below.' : 'Set a password below first.'); }
       if (!s.on && s.recovery !== 'checked') { if (!s.address.name) return void words(says, nameless()); if (!await password('A password is required first, as a fallback if the passkey is lost.')) return; }
       await passkey();
@@ -82,7 +83,9 @@ export default { id: 'login', title: 'App lock', make(body, m, sec) {
     return { row: r.row, set(k) { r.say('name', 'Passkey: ' + k.name); r.say('note', dot(k.here ? 'for this address' : `for ${k.at}`, 'used ' + day(k.used))); } };
   });
   const times = el('fieldset', 'choice'), timeRow = el('div', 'choice-row wrap'); times.append(el('legend', null, 'Auto-lock'), timeRow);
-  for (const [n, t] of [[0, 'Never'], [5, '5 minutes'], [15, '15 minutes'], [60, '1 hour'], [240, '4 hours']]) { const b = button('', t, async () => { if (s.after === n) return; try { take(await post('login/after', { minutes: n })); } catch (e) { wrong(e); } }); b.dataset.m = n; timeRow.append(b); }
+  // Sooner needs nothing more; later or never does.
+  const later = async (n, t) => { if (s.after === n) return; const set = async p => take(await post('login/after', { minutes: n, proof: p })); if (s.after && (!n || n > s.after)) await proof(n ? `Auto-lock after ${t}?` : 'Turn off Auto-lock?', n ? 'Each device stays signed in for this long without input.' : 'Each device stays signed in until it is locked, or for 30 days.', n ? 'Save' : 'Turn off', set); else await set(); };
+  for (const [n, t] of [[0, 'Never'], [5, '5 minutes'], [15, '15 minutes'], [60, '1 hour'], [240, '4 hours']]) { const b = button('', t, () => later(n, t).catch(wrong)); b.dataset.m = n; timeRow.append(b); }
   arrows(timeRow, () => [...timeRow.children]); const rested = note('');
   const files = toggle('Lock files with the password', 'After a restart, chats, notes and settings stay encrypted until the password is entered; a passkey is not sufficient. Images, projects and models are not included. "Lock now" does not close the files.', false, async on => {
     const ok = await proof(on ? 'Lock data files with the password?' : 'Stop locking data files?', on ? 'If the password is lost, only the recovery code opens the files. Without both, they cannot be recovered. Copies of the data folder made before this change open without the password.' : 'Northstar opens the files automatically when this PC starts.', on ? 'Lock files' : 'Stop locking', async p => take(await post('login/files', { on, proof: p })), true);
@@ -90,10 +93,11 @@ export default { id: 'login', title: 'App lock', make(body, m, sec) {
   });
   const lockCard = el('div', 'card'), why = note(''); lockCard.append(files); const timeCard = el('div', 'card pad'); timeCard.append(times, rested);
   const locks = el('div', 'mg-acts'); locks.append(button('btn main', 'Lock now', () => out(false)), button('btn', 'Sign out all devices', () => out(true)));
-  async function out(all) { try { await post('login/lock', { all }); try { await caches.delete('northstar-page'); } catch {} location.replace('/login?to=' + encodeURIComponent('/#settings')); } catch (e) { wrong(e); } }
+  async function out(all) { try { if (all) return void await proof('Sign out all devices?', 'Every device, including this one, has to sign in again.', 'Sign out', p => gone({ all, proof: p })); await gone({ all }); } catch (e) { wrong(e); } }
+  async function gone(b) { await post('login/lock', b); try { await caches.delete('northstar-page'); } catch {} location.replace('/login?to=' + encodeURIComponent('/#settings')); }
   const head = el('h3', null, 'Signed-in devices'), devices = el('div', 'card');
   const deviceRows = list(devices, d => d.id, d => {
-    const r = row(), b = button('small', 'Sign out', async () => { b.disabled = true; try { take(await post('login/device', { id: d.id })); } catch (e) { wrong(e); b.disabled = false; load(); } }); b.setAttribute('aria-label', `Sign out ${d.name}`); if (!d.this) r.press(b);
+    const r = row(), b = button('small', 'Sign out', async () => { try { if (!await proof('Sign out this device?', `${d.name} has to sign in again.`, 'Sign out', async p => take(await post('login/device', { id: d.id, proof: p })))) load(); } catch (e) { wrong(e); } }); b.setAttribute('aria-label', `Sign out ${d.name}`); if (!d.this) r.press(b);
     return { row: r.row, set(d) { r.say('name', d.name); r.say('note', dot(d.this ? 'This browser' : d.where, `with a ${d.how}`, 'used ' + day(d.used))); } };
   });
   // "Add a device": a code for one new device. It is on this window only, and gone from it when the window closes or the code is over.
@@ -112,13 +116,14 @@ export default { id: 'login', title: 'App lock', make(body, m, sec) {
 
   function draw() {
     for (const b of line.children) b.setAttribute('aria-pressed', b.dataset.k === is());
-    words(says, !s.on ? 'A forgotten password can be reset only on this PC.' : 'Sessions expire after 30 days. Code uses a separate sign-in.');
+    const may = s.on || s.here; there(what, may, () => card.prepend(what));
+    words(says, !may ? 'App lock can be turned on only on the PC that runs Northstar.' : !s.on ? 'A forgotten password can be reset only on this PC.' : 'Sessions expire after 30 days. Code uses a separate sign-in.');
     there(rest, s.on, () => hold.append(rest)); if (!s.on) return;
     pass.say('note', s.password ? 'Valid at every address.' : 'Not set. Serves as a fallback for the passkey.'); words(change.querySelector('span'), s.password ? 'Change' : 'Set'); keyRows.set(s.passkeys);
     add.hidden = !can || !s.address.name || s.passkeys.some(k => k.here); words(where, s.address.name ? 'Each device registers its own passkey, valid only at the address where it was added. Sign in on that device once with the password, or use "Add a device" for a one-time code.' : nameless());
     for (const b of timeRow.children) b.setAttribute('aria-pressed', +b.dataset.m === s.after); words(rested, s.after ? 'Signs a device out after this time without input. Running jobs continue.' : 'Devices stay signed in until locked or for 30 days.');
     files.set(s.files.on); files.disabled = !s.files.can; words(why, s.files.why); why.hidden = !s.files.why; deviceRows.set(s.devices);
   }
-  async function load() { try { s = await ask('login'); if (!card.isConnected) { hold.replaceChildren(card); come(card); } draw(); } catch (e) { if (!s) hold.replaceChildren(trouble('App lock', e, load)); } }
+  async function load() { try { s = await ask('login'); if (!card.isConnected) { if (!s.on && !s.here) what.remove(); hold.replaceChildren(card); come(card); } draw(); } catch (e) { if (!s) hold.replaceChildren(trouble('App lock', e, load)); } }
   return { show() { if (m.info.own) load(); } };
 } };

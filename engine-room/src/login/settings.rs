@@ -1,6 +1,9 @@
-//! Manage > Sign-in: GET and POST under /api/v1/manage/login, and the same under /api/v1/login/settings. Whoever comes here has signed in,
-//! when it is on. Turning it off, a new password, a passkey more or less, and the files: each asks once more who you are ("proof": the
-//! password, or a passkey), because a page that was left open is no proof.
+//! Manage > Sign-in: GET and POST under /api/v1/manage/login, and the same under /api/v1/login/settings (login.js). Whoever comes here has
+//! signed in, when it is on. Turning it off, a new password, a passkey more or less, the files, locking later or never, and signing others
+//! out: each asks once more who you are ("proof": the password, or a passkey), because a page that was left open is no proof.
+//!
+//! Turning it on, with a password or a passkey, is done at this computer alone. Done from a phone it would shut out whoever sits at the computer
+//! and doesn't know that password: they would need the recovery code, or `northstar login off`.
 //!
 //!   GET                                     how it stands
 //!   POST password {password, proof?}        turns it on, or a new password. Every other device is signed out
@@ -8,9 +11,11 @@
 //!   POST add {passkey, proof?}              a new passkey for this address. Turns it on too, once there is a recovery code
 //!   POST remove {id, proof}    off {proof}
 //!   POST files {on, proof}                  "Password locks files too"
-//!   POST after {minutes}                    so long without use, then a device has to sign in again. 0: never, as at first
+//!   POST after {minutes, proof?}            so long without use, then a device has to sign in again. 0: never, as at first. Longer than
+//!                                           before, or never: with a proof
 //!   POST invite {proof}                     the code for "Add a device": {code, ends}. In no other answer, log line or news
-//!   POST lock {all?}           device {id}  signs out this browser, everybody, or that device
+//!   POST lock {all?, proof?}                signs out this browser, or everybody, with a proof
+//!   POST device {id, proof?}                signs out that device, with a proof when it isn't this browser
 use super::{keep::{Keys, Passkey, Password}, *};
 use crate::data::key;
 
@@ -28,7 +33,7 @@ impl Login {
         if path == "lock" {
             let all = b.get("all") == Some(&Value::Bool(true));
             if all && !at.own { return Err(not_yours()); }
-            if all { self.no_invite(); }
+            if all { self.prove(at, b).await?; self.no_invite(); }
             let n = self.sign_out(|d| all || at.cookies.iter().any(|(_, h)| *h == d.hash)).await?;
             log::line(if all { "every device was signed out" } else { "this browser was signed out" });
             return Ok(Said { value: json!({ "ok": true, "out": n }), cookie: Some(cookie("", at.https(), 0)), forget: true });
@@ -68,10 +73,18 @@ impl Login {
                 Ok(Said { value: self.stands(at).await?, cookie: Some(cookie("", at.https(), 0)), forget: false })
             }
             "invite" => { self.prove(at, b).await?; Ok(self.new_invite()?.into()) }
-            "device" => { self.no_invite(); let id = text(b, "id").to_string(); if self.sign_out(|d| !id.is_empty() && d.hash.starts_with(&id) && id.len() == 16).await? == 0 { return Err(no(404, "This device is already signed out.")); } Ok(self.stands(at).await?.into()) }
+            "device" => {
+                let id = text(b, "id").to_string();
+                let is = |hash: &str| id.len() == 16 && hash.starts_with(&id);
+                if !at.cookies.iter().any(|(_, h)| is(h)) { self.prove(at, b).await?; }
+                self.no_invite();
+                if self.sign_out(|d| is(&d.hash)).await? == 0 { return Err(no(404, "This device is already signed out.")); }
+                Ok(self.stands(at).await?.into())
+            }
             "files" => self.files(at, b).await,
             "after" => {
                 let Some(n) = b.get("minutes").and_then(Value::as_i64).filter(|n| AFTER.contains(n)) else { return Err(no(400, "Select one of the listed times.")) };
+                if self.keys().is_some_and(|k| k.after > 0 && (n == 0 || n > k.after)) { self.prove(at, b).await?; }
                 let _one = self.changing.lock().await;
                 let mut k = self.keys().ok_or_else(|| no(409, "App lock is off."))?;
                 k.after = n;
@@ -116,6 +129,14 @@ impl Login {
         if let Some(k) = p.get("passkey") { self.passkey_is(at, k, What::Again).await?; return Ok(Proof { root: None }); }
         match p.get("password").and_then(Value::as_str) { Some(t) => Ok(Proof { root: Some(self.password_is(at, t).await?) }), None => Err(No { more: json!({ "again": true }), ..no(403, "Confirm with your password or passkey.") }) }
     }
+    /// Which sign-in this is, and may this device change it? Asked before the proof, and once more when it is this one's turn (`was`): of two that
+    /// turn it on at the same moment the second has shown nothing yet, and what was proven for another sign-in counts for none.
+    fn which(&self, at: &At, was: Option<&Option<String>>) -> Result<Option<String>, No> {
+        let id = self.keys().map(|k| k.id);
+        if was.is_some_and(|w| *w != id) { return Err(No { more: json!({ "again": true }), ..no(403, "App lock was changed on another page or device. Reload the page and try again.") }); }
+        if !self.on() && !here(at.who) { return Err(no(403, "App lock can be turned on only on the PC that runs Northstar.")); }
+        Ok(id)
+    }
     /// The store, while only the password opens it.
     async fn closed(self: &Arc<Self>, at: &At<'_>) -> Result<Option<(Arc<Data>, Places)>, No> {
         let (Some(d), Some(p)) = (at.data.cloned(), at.places.clone()) else { return Ok(None) };
@@ -123,10 +144,12 @@ impl Login {
         Ok(self.beside(move |_| key::closed(&q)).await?.map_err(trouble)?.then_some((d, p)))
     }
     async fn new_password(self: &Arc<Self>, at: &At<'_>, b: &Value) -> Result<Said, No> {
+        let was = self.which(at, None)?;
         let new = text(b, "password").to_string();
         if let Some(why) = password::too_weak(&new) { return Err(no(400, why)); }
         self.prove(at, b).await?;
         let _one = self.changing.lock().await;
+        self.which(at, Some(&was))?;
         let mut k = match self.keys() { Some(k) => k, None => blank_keys(random::<16>()?.to_vec())? };
         let (way, root) = self.beside(move |_| password::Way::new().and_then(|w| Ok((w.clone(), w.work(&new)?)))).await?.map_err(broke)?;
         let (check, files) = (root.check().map_err(broke)?, root.files().map_err(broke)?);
@@ -149,12 +172,14 @@ impl Login {
         Ok(said)
     }
     async fn new_passkey(self: &Arc<Self>, at: &At<'_>, b: &Value) -> Result<Said, No> {
+        let was = self.which(at, None)?;
         let (was_on, v) = (self.on(), b.get("passkey").cloned().unwrap_or_default());
         if !was_on && !self.beside({ let p = at.places.clone(); move |_| p.is_some_and(|p| p.data.is_dir() && key::recovery(&p).is_ok_and(|r| r == "checked")) }).await? { return Err(no(409, "Set a password or create a recovery code first. Otherwise a lost passkey would lock you out.")); }
         // A device that just came in with a code has nothing else to show yet.
         let welcome = b.get("proof").is_none_or(Value::is_null) && self.is_welcome(at);
         if !welcome { self.prove(at, b).await?; }
         let _one = self.changing.lock().await;
+        self.which(at, Some(&was))?;
         if welcome && !self.is_welcome(at) { return Err(no(403, "This device already has a passkey.")); } // two at the same moment
         let q = self.answered(at, &v, |w| matches!(w, What::New { .. })).ok_or_else(|| no(403, "The request timed out. Try again."))?;
         let n = passkey::new(&v, &passkey::Asked { challenge: &q.bytes, name: &q.name, origin: &at.origin }).map_err(|e| { log::line(&format!("a new passkey was refused: {e}")); no(400, "This passkey is not supported. Try again, or use a password.") })?;
