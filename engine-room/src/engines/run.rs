@@ -115,7 +115,7 @@ impl Running {
             // What it started counts too. Windows not saying who is left is not the same as nobody.
             let kept = cfg!(test) && self.log.with_file_name("cant-end").exists(); // a test says that something it started stays
             let left = if kept { Some(vec![0]) } else { self.group.pids() };
-            if gone && left.is_some_and(|p| p.is_empty()) { log::line(&format!("{} has ended ({} ms)", self.name, begun.elapsed().as_millis())); return Ok(()); }
+            if gone && left.is_some_and(|p| p.is_empty()) { log::line(&format!("{} has ended ({} ms)", self.name, begun.elapsed().as_millis())); if self.name == "music" && let Some(root) = self.log.parent().and_then(Path::parent) { super::spec::music_leaves(root, true); } return Ok(()); }
             tokio::select! { _ = ended.changed(), if !gone => {} () = tokio::time::sleep(Duration::from_millis(50)) => {} }
         }
         log::line(&format!("{} can't be ended", self.name));
