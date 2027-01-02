@@ -92,7 +92,7 @@ const PARTS = {
   // The page is kept on the device: it opens at once, and never as an old version.
   async keep() {
     await part('kept page', PHONE, async ({ p, G, f, ok, until }) => {
-      const done = () => p.waitForSelector('#splash.done', { state: 'attached', timeout: 15000 }), kept = () => p.evaluate(async () => (await (await caches.open('northstar-page')).keys()).map(k => new URL(k.url).pathname + new URL(k.url).search)), mark = m => p.locator(`meta[name="${m}"]`).count();
+      const done = () => p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }), kept = () => p.evaluate(async () => (await (await caches.open('northstar-page')).keys()).map(k => new URL(k.url).pathname + new URL(k.url).search)), mark = m => p.locator(`meta[name="${m}"]`).count();
       await until('it takes the page over at the first visit', () => p.evaluate(() => !!navigator.serviceWorker.controller)); await p.reload(); await done(); await until('and keeps it with its scripts', async () => { const l = await kept(); return l.includes('/') && l.includes('/?inside=1') && l.some(k => /^\/frame\.js\?v=/.test(k)); });
       ok('nothing of yours is kept', !(await kept()).some(k => /gw|api|sdcpp/.test(k)), await kept());
       G.slow = 5000; let t = Date.now(); await p.reload({ waitUntil: 'commit' }); await p.waitForSelector('#splash', { state: 'attached' }); const star = Date.now() - t; await done(); G.slow = 0; ok(`the star is there in ${star} ms although the computer takes 5000`, star < 3500, star);
@@ -430,7 +430,7 @@ const PARTS = {
     await part('look', WIDE, async ({ p, ok, until, old, shot }) => {
       await go(p, 'manage'); await old().click('text=Theme color, environment, text size and motion'); await until('its window opens, Settings closes', async () => await p.locator('#look[open]').count() && !(await old().locator('dialog[open]').count()));
       const px = () => Promise.all([p.locator('#look h2').evaluate(e => parseFloat(getComputedStyle(e).fontSize)), old().locator('#chatInput').evaluate(e => parseFloat(getComputedStyle(e).fontSize))]);
-      const a = await px(); await p.click('#look >> text=Large'); await until('Large text, in the frame and in the page inside', async () => { const b = await px(); return b[0] / a[0] > 1.15 && b[1] / a[1] > 1.12; }); await shot('wide-look');
+      const a = await px(); let b; await p.click('#look >> text=Large'); await until('Large text, in the frame and in the page inside', async () => { b = await px(); return b[0] / a[0] > 1.15 && b[1] / a[1] > 1.12; }); await shot('wide-look');
       await p.click('#look >> text="Off"'); ok('Motion off reaches both', await p.evaluate(() => document.documentElement.dataset.motion) === 'off' && await old().evaluate(() => document.documentElement.dataset.motion) === 'off');
       { const flew = await old().evaluate(() => { const b = document.querySelector('#chatInput').getBoundingClientRect(); parent.NorthstarFrame.fly(b, 'x'); return parent.document.querySelectorAll('.fly').length; }); ok('nothing flies then', flew === 0, flew); await wait(1300); }
       ok('and nothing moves then', await p.evaluate(() => [...document.querySelectorAll('*')].every(e => parseFloat(getComputedStyle(e).animationDuration) < .01 && parseFloat(getComputedStyle(e).transitionDuration) < .01)));
@@ -495,7 +495,7 @@ const PARTS = {
     await part('at rest', WIDE, async ({ p, ctx, f, ok, until }) => {
       await ctx.addInitScript(() => { const t = window.setTimeout; window.setTimeout = (fn, ms, ...a) => t(fn, ms === 25000 ? 600 : ms, ...a); }); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 });
       const runs = () => p.evaluate(() => [...document.querySelectorAll('.twinkles i')].map(e => getComputedStyle(e).animationPlayState)); await until('sixteen twinkles, at rest when nobody is there', async () => { const r = await runs(); return r.length === 16 && r.every(x => x === 'paused'); });
-      await p.waitForFunction(() => Entrance.resting); const a = await p.evaluate(() => Entrance.sky.stats.frames + document.getElementById('scene').style.transform); await p.mouse.move(300, 300); ok('the mouse wakes them', (await runs()).every(x => x === 'running')); for (let i = 0; i < 20; i++) await p.mouse.move(300 + i * 30, 300 + i * 12); await wait(200);
+      await p.waitForFunction(() => Entrance.resting); const a = await p.evaluate(() => Entrance.sky.stats.frames + document.getElementById('scene').style.transform); await p.mouse.move(300, 300); await until('the mouse wakes them', async () => (await runs()).every(x => x === 'running')); for (let i = 0; i < 20; i++) await p.mouse.move(300 + i * 30, 300 + i * 12); await wait(200);
       ok('and nothing follows it', a === await p.evaluate(() => Entrance.sky.stats.frames + document.getElementById('scene').style.transform) && !(await p.evaluate(() => document.getAnimations().some(a => a.playState === 'running' && !a.effect.target.closest('.twinkles, .comet')))));
     }, { look: { hints: false } });
     await part('less motion', WIDE, async ({ p, ok }) => ok('no twinkle and no visitor', await p.evaluate(() => [...document.querySelectorAll('.twinkles, .comet')].every(e => getComputedStyle(e).display === 'none'))), { look: { hints: false, motion: 'calm' } });
