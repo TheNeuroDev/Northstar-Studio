@@ -14,7 +14,7 @@ const STATUS = { engine: 'llm', ready: true, image: 'off', llm: true, code: true
 const GB = 1073741824;
 
 function state() {
-  return { sent: [], downloads: [], fit: false, un: { here: true, admin: true }, musicParts: [{ dir: 'turbo', name: 'music-turbo', bytes: 4 * GB }, { dir: 'lm-small', name: 'lm-small', bytes: GB }],
+  return { sent: [], hf: [], downloads: [], fit: false, un: { here: true, admin: true }, musicParts: [{ dir: 'turbo', name: 'music-turbo', bytes: 4 * GB }, { dir: 'lm-small', name: 'lm-small', bytes: GB }],
     llm: [{ path: 'chat-model-Q4_K_M.gguf', bytes: 20 * GB, parts: 1, vision: false, complete: true, used: ['Chat', 'Code'] },
           { path: 'example-35B-A3B-instruct-UD-IQ4_XS-quantized-spare-model.gguf', bytes: 9 * GB, parts: 2, vision: false, complete: true, used: [] },
           { path: 'Renamed Vision.gguf', bytes: GB / 2, parts: 1, vision: true, complete: true, used: ['Chat (vision)'] }],
@@ -40,13 +40,13 @@ function gateway(S) {
     if (p === '/gw/status') return json({ ...STATUS, note: S.note || '' });
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     // llmfit picks (gw\fit.ps1): not installed until "Get llmfit" is pressed.
-    if (p === '/gw/models/fit') return json(!S.fit ? { installed: false, models: [] } : { installed: true, weekly: S.weekly !== false, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 },
+    if (p === '/gw/models/fit') return json(!S.fit ? { installed: false, models: [] } : { installed: true, weekly: !!S.weekly, system: { gpu: 'Test GPU', vram_gb: 12, ram_gb: 32 },
       models: [{ name: 'org/Small-4B', params: '4B', params_b: 4, moe: false, category: 'Chat', fit: 'perfect', run: 'gpu', score: 90, tps: 50, mem: 5, quant: 'Q8_0', ctx: 32768, date: '2026-01-01', license: 'mit', caps: [], repos: ['a/Small-4B-GGUF'] },
                { name: 'org/Big-35B-A3B', params: '35B', params_b: 35, moe: true, category: 'Multimodal', fit: 'good', run: 'moe_offload', score: 80, tps: 38, mem: 9, quant: 'Q6_K', ctx: 262144, date: '2026-06-01', license: 'apache-2.0', caps: ['vision', 'tool_use'], repos: ['b/Big-35B-A3B-GGUF', 'c/Big-35B-A3B-GGUF'] }] });
     if (p === '/gw/models/fit/catalog') { S.sent.push({ p }); return json({ ok: true, models: 24702 }); }
     if (p === '/gw/models/fit/weekly') { const body = JSON.parse(r.postData() || '{}'); S.sent.push({ p, body }); S.weekly = body.on; return json({ ok: true, weekly: body.on }); }
     if (p === '/gw/models/fit/install') { S.sent.push({ p }); S.fit = true; return json({ ok: true, version: 'v1.1.26' }); }
-    if (p === '/gw/models/hf') { S.sent.push({ p, q: Object.fromEntries(u.searchParams) }); return json({ repo: u.searchParams.get('repo'), files: [
+    if (p === '/gw/models/hf') { S.hf.push(u.searchParams.get('repo')); return json({ repo: u.searchParams.get('repo'), files: [
       { path: 'Big-35B-A3B-Q4_K_M.gguf', bytes: 20 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf', bytes: 15 * GB }, { path: 'Q6_K/Big-35B-A3B-Q6_K-00002-of-00002.gguf', bytes: 13 * GB },
       { path: 'Big-35B-A3B-Q6_K_L.gguf', bytes: 29 * GB }, { path: 'mmproj-BF16.gguf', bytes: GB }, { path: 'mmproj-F16.gguf', bytes: GB }] }); }
     if (p === '/gw/use') { S.sent.push({ p, body: JSON.parse(r.postData() || '{}') }); return json({ ok: true, switching: true }, 202); }
@@ -199,23 +199,26 @@ function gateway(S) {
     ok(!S.sent.some(x => x.p === '/gw/models/fit/install'), `${sz}: llmfit is only installed when asked`);
     await page.click('#mdFit button:has-text("Get llmfit")'); await page.waitForSelector('#mdFit .fit-row');
     ok(last().p === '/gw/models/fit/install' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: Get llmfit installs it and shows picks`);
-    ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /35B MoE · GPU \+ RAM \(MoE\) · fast replies · good fit · Q6_K · sees images/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were rated for, speed in words and fit`);
+    ok(/Test GPU \(12 GB\), 32 GB RAM/.test(await page.textContent('#mdFit')) && /Runs wellOnly a small part of it works on each word/.test(await page.textContent('#mdFit')) && !/fast replies|tok\/s/.test(await page.textContent('#mdFit')), `${sz}: picks say what they were worked out for and how well they run, no speed that nobody measured`);
+    await page.locator('#mdFit .fit-row').filter({ hasText: 'Big-35B' }).scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => /29 GB download · 35B MoE · can see images/.test(document.querySelector('#mdFit').textContent), null, { timeout: 5000 }).then(() => ok(true, `${sz}: the size of what Download gets is there before a press, vision file included`), () => ok(false, `${sz}: the size of what Download gets is there before a press, vision file included`));
+    ok(!(await page.locator('#mdFit .fit-open').isVisible()) && !(await page.locator('#mdFit .fit-len').count()), `${sz}: today's gateway: no Censored / Uncensored switch and no lengths`);
     await page.click('#mdFit button:has-text("Get the newest model list")'); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/catalog' && (await page.locator('#mdFit .fit-row').count()) === 2, `${sz}: the newest model list can be fetched`);
     const wk = page.locator('#mdFit .fit-weekly');
-    ok(await wk.isVisible() && /Update the model list every week/.test(await wk.textContent()) && await wk.locator('input').isChecked(), `${sz}: the weekly model list update is a switch, on by default`);
+    ok(await wk.isVisible() && /Update the model list every week/.test(await wk.textContent()) && !(await wk.locator('input').isChecked()), `${sz}: the weekly model list update is a switch, off until you turn it on`);
     await wk.locator('.switch').click(); await page.waitForTimeout(300);
-    ok(last().p === '/gw/models/fit/weekly' && last().body.on === false && !(await wk.locator('input').isChecked()), `${sz}: turning it off is saved`);
-    await page.click('#mdFit button:has-text("Get the newest model list")'); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/catalog' && !(await page.locator('#mdFit .fit-weekly input').isChecked()), `${sz}: with it off, the button still gets the newest list, and the switch stays off`);
-    await page.locator('#mdFit .fit-weekly .switch').click(); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/weekly' && last().body.on === true, `${sz}: and it can be turned back on`);
-    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: the strongest model this PC runs well comes first, not llmfit's small favorite`);
-    const names = async use => { await page.click(`#mdFit [data-use="${use}"]`); return (await page.locator('#mdFit .fit-row b').allTextContents()).join(); };
+    ok(last().p === '/gw/models/fit/weekly' && last().body.on === true && await wk.locator('input').isChecked(), `${sz}: turning it on is saved`);
+    await page.click('#mdFit button:has-text("Get the newest model list")'); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/catalog' && await page.locator('#mdFit .fit-weekly input').isChecked(), `${sz}: the button still gets the newest list, and the switch stays as it is`);
+    await page.locator('#mdFit .fit-weekly .switch').click(); await page.waitForTimeout(300); ok(last().p === '/gw/models/fit/weekly' && last().body.on === false, `${sz}: and it can be turned off again`);
+    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row .md-t > b').first().textContent()), `${sz}: the strongest model this PC runs well comes first, not llmfit's small favorite`);
+    const names = async use => { await page.click(`#mdFit [data-use="${use}"]`); return (await page.locator('#mdFit .fit-row .md-t > b').allTextContents()).join(); };
     ok(await names('coding') === 'org/Big-35B-A3B' && await names('multimodal') === 'org/Big-35B-A3B' && (await names('chat')).includes('Small-4B') && (await names('chat')).includes('Big-35B') && (await names('')).includes('Small-4B'), `${sz}: an all-rounder shows under Chat, Coding and Vision; a chat model only under Chat`);
     await page.fill('#mdFit .fit-find', 'small'); ok((await page.locator('#mdFit .fit-row').count()) === 1, `${sz}: search narrows the picks`); await page.fill('#mdFit .fit-find', '');
     await page.selectOption('#mdFit .fit-sort', 'params');
-    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row b').first().textContent()), `${sz}: Biggest sorts the picks`);
+    ok(/Big-35B/.test(await page.locator('#mdFit .fit-row .md-t > b').first().textContent()), `${sz}: Biggest sorts the picks`);
     await page.locator('#mdFit .fit-row').filter({ hasText: 'Big-35B' }).locator('button', { hasText: 'Get' }).click();
     await page.waitForSelector('#mdFit .fit-pick option[value*="Q6_K"]', { state: 'attached' });
-    ok(last().p === '/gw/models/hf' && last().q.repo === 'b/Big-35B-A3B-GGUF', `${sz}: Get lists the files of the first source`);
+    ok(S.hf.includes('b/Big-35B-A3B-GGUF'), `${sz}: Get lists the files of the first source`);
     const pickSel = page.locator('#mdFit .fit-pick select').nth(1);
     ok(await pickSel.inputValue() === 'Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf' && (await pickSel.locator('option').count()) === 3, `${sz}: llmfit's quality is picked, split parts are one choice (${await pickSel.inputValue()})`);
     ok(/Big-35B-A3B-Q6_K\.gguf · 28\.0 GB/.test(await pickSel.locator('option:checked').textContent()), `${sz}: a split file shows its full size`);

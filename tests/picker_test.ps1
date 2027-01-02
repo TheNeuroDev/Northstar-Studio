@@ -78,7 +78,7 @@ $rd = & $PickerCore $rules 'image' 12 (6 * $GB) $fake $null $now
 Check 'too little free disk is flagged' (-not @($rd.picks | Where-Object { $_.file -eq 'z_image_turbo-Q8_0.gguf' }).disk_ok)
 $fz = @($r.families | Where-Object { $_.id -eq 'flux2-klein-4b' })[0]
 Check 'a family whose files are not found says why' (-not $fz.ok -and $fz.why)
-Check 'only image families are looked at' (-not @($r.families | Where-Object { $_.id -notin @($rules['families'] | ForEach-Object { $_['id'] }) }).Count)
+Check 'only image families are looked at' (-not @($r.families | Where-Object { $_.id -notin @($rules['families'] | Where-Object { $_['feature'] -eq 'image' } | ForEach-Object { $_['id'] }) }).Count)
 $fakeCalls.Clear()
 $ro = & $PickerCore $rules 'image' 12 (300 * $GB) $fake @{ family = 'z-image-turbo'; repo = 'nobody/rarely-used' } $now
 Check 'Use my own: just that repo, even little-used, checked against its family' (@($ro.picks).Count -eq 1 -and $ro.picks[0].repo -eq 'nobody/rarely-used' -and -not @($fakeCalls | Where-Object { $_ -like 'search*' }).Count)

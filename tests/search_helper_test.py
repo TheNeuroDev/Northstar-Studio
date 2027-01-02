@@ -145,6 +145,8 @@ with redirect_stderr(srv_err):
     c, r = call('/search', {'q': 'hello'})
     check(c == 409 and not seen, 'setting off: nothing searched')
     setcfg(enabled=True, perMinute=2)
+    c, r = call('/search', {'q': '   '})
+    check(c == 400 and not seen, 'empty query refused')
     c, r = call('/search', {'q': '  my   query '})
     check(c == 200 and len(r['results']) == 1 and r['results'][0]['snippet'] == 'snip pet' and r['unresponsive'] == ['bing'],
           'search answered from SearXNG; non-web links dropped')
@@ -152,8 +154,6 @@ with redirect_stderr(srv_err):
     call('/search', {'q': 'two'})
     c, r = call('/search', {'q': 'three'})
     check(c == 429, 'searches capped per minute')
-    c, r = call('/search', {'q': '   '})
-    check(c in (400, 429), 'empty query refused')
     setcfg(enabled=True, fetch=False)
     check(call('/fetch', {'url': 'https://example.com/'})[0] == 409, 'reading pages off: fetch refused')
     setcfg(enabled=True)

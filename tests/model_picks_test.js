@@ -1,0 +1,160 @@
+// Model suggestions and the list of downloads (desktop/web fit.js, picker.js, models.js) against the real index.html, in jsdom with a
+// made-up server (model_picks_fake.js): how well each model runs, its size before Download, Censored / Uncensored, how much it reads at
+// once, one press one download; pause, go on, stop, clear; a live stream that breaks, falls silent and comes back; and today's gateway,
+// which has none of that. No desktop:   node tests\model_picks_test.js   (needs jsdom, as search_page_test.js; skipped without it)
+'use strict';
+const fs = require('fs'), path = require('path');
+let JSDOM; try { ({ JSDOM } = process.versions.bun ? require('jsdom@26.1.0') : require('jsdom')); } catch { console.log('model_picks_test: skipped (jsdom not installed)'); process.exit(3); }
+const { make, DOWNLOADS, GB } = require('./model_picks_fake.js');
+const web = path.join(__dirname, '..', 'desktop', 'web'), read = f => fs.readFileSync(path.join(web, f), 'utf8');
+const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '');
+let fails = 0, runs = 0; const ok = (yes, what) => { runs++; if (!yes) fails++; console.log(`${yes ? 'ok  ' : 'FAIL'} ${what}`); };
+// Waits, and then until everything that was asked has been answered: a busy computer is slower than any fixed wait. An answer that is
+// held back on purpose (S.delay) isn't waited for.
+let asked = 0; const wait = ms => new Promise(r => setTimeout(r, ms));
+const tick = async (ms = 25) => { await wait(ms); for (let quiet = 0, i = 0; quiet < 3 && i < 2000; i++) { quiet = asked ? 0 : quiet + 1; await wait(0); } };
+
+function page(S) {
+  const dom = new JSDOM(html, { url: 'http://127.0.0.1:1240/', runScripts: 'outside-only', pretendToBeVisual: true }), w = dom.window;
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; }; w.Element.prototype.scrollIntoView = () => {};
+  w.HTMLDialogElement.prototype.close = function () { if (!this.open) return; this.open = false; this.dispatchEvent(new w.Event('close')); };
+  w.crypto.getRandomValues = a => a; let hidden = false; Object.defineProperty(w.document, 'hidden', { get: () => hidden });
+  S.delay = 0;
+  w.fetch = async (url, o = {}) => {
+    const held = S.delay; if (!held) asked++; try { await wait(held); } finally { if (!held) asked--; }
+    const u = new URL(url, 'http://x'), a = S.answer(o.method || 'GET', u.pathname, u.searchParams, o.body ? JSON.parse(o.body) : null) || [404, null];
+    const text = JSON.stringify(a[1]);
+    return { ok: a[0] < 300, status: a[0], json: async () => JSON.parse(text) };
+  };
+  // The stream: like a browser's, it can break and ask again by itself (readyState 0), or give up (2).
+  S.streams = []; S.up = true;
+  w.EventSource = class {
+    constructor(url) { this.url = url; this.readyState = 0; this.on = {}; S.streams.push(this); setTimeout(() => { if (this.readyState === 2) return; if (S.old || !S.up) { this.readyState = 2; this.onerror && this.onerror(); return; } this.readyState = 1; this.say('here', {}); this.say('downloads', S.live()); }, 5); }
+    addEventListener(k, f) { this.on[k] = f; }
+    say(k, v) { if (this.readyState === 1 && this.on[k]) this.on[k]({ data: JSON.stringify(v) }); }
+    close() { this.readyState = 2; }
+  };
+  S.tell = (k, v) => { for (const s of S.streams) s.say(k, v); };
+  w.eval(read('core.js').replace(/^'use strict';/m, '') + '\nvar Setup = { open() {}, icons() {} }, goView = () => {};\n' + ['install.js', 'rank.js', 'fit.js', 'picker.js'].map(read).join('\n').replaceAll('8000', '300').replaceAll('8100', '350')
+    + '\n' + read('models.js').replace('QUIET = 45000', 'QUIET = 400').replace('4000)', '250)').replace('3000);', '60);') + '\nObject.assign(window, { Fit, Picker, Models, Suggest, Rank, UI });');
+  const $ = s => w.document.querySelector(s), $$ = s => [...w.document.querySelectorAll(s)];
+  const mount = kind => { const d = w.document.createElement('div'); w.document.body.append(d); (kind === 'chat' ? w.Fit.mount(d, { use: 'chat,code', simple: true }) : w.Picker.mount(d, { feature: kind })); return d; };
+  const btn = (box, text) => [...box.querySelectorAll('button')].find(b => b.textContent === text);
+  return { w, $, $$, mount, btn, hide: v => { hidden = v; w.document.dispatchEvent(new w.Event('visibilitychange')); }, open: () => S.streams.filter(s => s.readyState !== 2) };
+}
+const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
+
+(async () => {
+  /* ---- the new server ---- */
+  let S = make(), P = page(S), box = P.mount('chat'); await tick(200);
+  let rows = all(box, '.fit-row');
+  ok(rows.length === 3 && rows.every(r => /^(Runs well|Runs, but slowly|Not recommended)$/.test(t(r.querySelector('.fit-tag')))), `Chat: every suggestion has its label (${all(box, '.fit-tag').map(t)})`);
+  ok(/Example-9B/.test(t(rows[0].querySelector('b'))) && t(rows[0].querySelector('.fit-runs small')) === S.models[1].why, 'Chat: the best one runs well, with the server\'s own sentence');
+  ok(!/\bFast\b|quickly|tok\/s|Speed/.test(t(box)), 'Chat: no speed that nobody measured');
+  ok(/^5\.6 GB download/.test(t(rows[0].querySelector('.fit-size'))), `Chat: the size stands there before Download (${t(rows[0].querySelector('.fit-size'))})`);
+  const slow = rows.find(r => /27B/.test(t(r))), small = rows.find(r => /4B/.test(t(r)));
+  ok(t(slow.querySelector('.fit-tag')) === 'Runs, but slowly' && t(slow.querySelector(':scope > .btn')) === 'Try anyway' && !slow.querySelector(':scope > .btn.primary') && t(rows[0].querySelector(':scope > .btn')) === 'Download', 'Chat: one that runs slowly has Try anyway, a good one Download');
+  ok(/^3\.0 GB download · Not known if censored/.test(t(small.querySelector('.fit-size'))) && S.asked.filter(x => x.p === '/gw/models/hf').length === 1, `Chat: a size that wasn't known is asked for and filled in, only that one (${t(small.querySelector('.fit-size'))})`);
+  // how much it reads at once
+  const len = all(rows[0], '.fit-len input');
+  ok(len.length === 3 && len[1].checked && t(rows[0].querySelector('.fit-len')) === 'How much it reads at onceShortabout 25 pagesMediumabout 50 pagesLongabout 200 pages' && rows[0].querySelector('.fit-len [role=radiogroup]'), 'Chat: Short, Medium and Long in pages, the best one chosen already, as real radio buttons');
+  ok(!small.querySelector('.fit-len input') && /Reads about 200 pages at once/.test(t(small)), 'Chat: with one length there is nothing to choose, only the line');
+  len[2].click();
+  ok(t(rows[0].querySelector('.fit-tag')) === 'Runs, but slowly' && t(rows[0].querySelector(':scope > .btn')) === 'Try anyway' && /needs more memory/.test(t(rows[0].querySelector('.fit-runs'))), 'Chat: a longer one that runs slowly changes the label and the button');
+  // one press, one download
+  S.delay = 40; const dl = rows[0].querySelector(':scope > .btn'); dl.click();
+  ok(dl.disabled && t(dl) === 'Starting…', 'Chat: the press shows at once'); dl.click(); dl.disabled = false; dl.click(); await tick(200); S.delay = 0;
+  const sent = S.sent.filter(x => x.p === '/gw/models/download').map(x => x.b);
+  ok(sent.length === 2 && sent[0].group === sent[1].group && sent[0].count === 2 && /mmproj/.test(sent[1].name) && sent[0].ctx === 131072 && sent[0].use.join() === 'chat,code', `Chat: three presses start one download (the model and its vision file), with the length that was chosen (${sent.map(b => b.name)})`);
+  ok(dl.disabled && t(dl) === 'Downloading' && /^Downloading /.test(dl.getAttribute('aria-label')), 'Chat: then it says Downloading and stays off');
+  await tick(400); ok(dl.disabled, 'Chat: as long as it does');
+  S.downloads = S.downloads.map(d => ({ ...d, state: 'failed' })); S.tell('downloads', S.live()); ok(!dl.disabled && t(dl) === 'Try anyway', 'Chat: when the download has failed it can be pressed again'); await tick(5);
+  ok(!P.open().length, 'the stream is closed when nobody listens any more');
+  S.fail = /download/; dl.click(); await tick(60); ok(!dl.disabled && /test failure/.test(t(P.$('#toasts'))), 'Chat: a press that fails says why and the button is back'); S.fail = null;
+
+  // Censored and uncensored
+  const img = P.mount('image'); await tick(40);
+  const sw = b => all(b, '.fit-open input'), names = b => all(b, '.md-t > b').map(t).filter(x => /Example/.test(x)).join('|');
+  ok(sw(box).length === 2 && t(box.querySelector('.fit-open')) === 'CensoredUncensored' && sw(box)[0].checked && box.querySelector('.fit-open').getAttribute('role') === 'radiogroup' && sw(box)[0].name === sw(box)[1].name && sw(box)[0].name !== sw(img)[0].name, 'the switch: two real radio buttons, Censored first');
+  ok(!/Uncensored/.test(names(box)) && !/Example Free/.test(t(img)), 'Censored shows none that is uncensored');
+  ok(/Not known if censored/.test(t(all(img, '.pk-row')[1])), 'a picture model that nobody knows about says so');
+  sw(img)[1].focus(); sw(img)[1].click();
+  ok(sw(box)[1].checked && names(box) === 'Best for this computer · Example-9B Uncensored' && /Closest fit · Example Free Q8/.test(names(img)) && P.w.document.activeElement === sw(img)[1], `one press changes it in every list at once, and the focus stays (${names(box)}, ${names(img)})`); await tick(10);
+  ok(S.sent.filter(x => x.p === '/api/v1/models/open').map(x => x.b.open).join() === 'true', 'and is kept on the computer, asked once');
+  const edit = P.mount('edit'); await tick(40);
+  ok(sw(edit)[1].checked && /No uncensored picture editing model was found\./.test(t(edit)) && !all(edit, '.pk-row').length, 'another list starts with it; an empty half says so in one line');
+  P.btn(edit, 'Show the censored ones').click(); await tick(10);
+  ok(sw(img)[0].checked && names(edit) === 'Closest fit · Example Edit Q4' && P.w.document.activeElement === sw(edit)[0], 'with a way to the other half, for every list again');
+  ok(t(edit.querySelector('.fit-tag')) === 'Not recommended' && P.btn(edit, 'Try anyway') && !/None of the models/.test(t(edit)), 'never an empty list: the closest one, labelled Not recommended, with Try anyway');
+  const vid = P.mount('video'), up = P.mount('upscale'); await tick(40);
+  ok(/found no model/.test(t(vid)), 'nothing found at all is said');
+  ok(up.querySelector('.fit-open').hidden && !/censored/i.test(all(up, '.pk-row').map(t).join()) && /64 MB download/.test(t(up)), 'Upscale has no such switch');
+  // an answer that was asked for before a press does not take the press back
+  S.delay = 40; P.btn(img, 'Search again').click(); await tick(5); sw(edit)[1].click(); await tick(120); S.delay = 0;
+  ok(sw(img)[1].checked, 'a slow answer from before the press does not undo it'); sw(edit)[0].click();
+  S.fail = /open$/; sw(edit)[1].click(); await tick(20); ok(sw(img)[1].checked && /could not be kept/.test(t(P.$('#toasts'))), 'when it cannot be kept, it still holds here and says so'); S.fail = null; sw(edit)[0].click();
+  // sizes and labels of picture models, Show more
+  const first = all(img, '.pk-row')[0];
+  ok(/^8\.7 GB download · License: apache-2\.0/.test(t(first.querySelector('.fit-size'))) && first.querySelector(':scope > .btn').classList.contains('primary') && t(first.querySelector('.fit-runs')) === 'Runs well' + S.picks.image[0].why, `Image: size first, label and why (${t(first.querySelector('.fit-size'))})`);
+  ok(/Not recommended.*Non-commercial/.test(t(img.querySelector('.pk-more'))) && P.btn(img.querySelector('.pk-more'), 'Try anyway'), 'Show more labels the rest too');
+  S.picks.image[0] = { ...S.picks.image[0], bytes: null, label: '<img src=x onerror=alert(1)>', why: '<b>bold</b>' }; P.btn(img, 'Search again').click(); await tick(40);
+  ok(/Size not known yet/.test(t(img)) && !img.querySelector('img') && /<b>bold<\/b>/.test(t(img)), 'an unknown size says so; names and reasons are shown as text, never as HTML');
+  P.btn(img, 'Download').click(); await tick(20);
+  ok(S.sent.filter(x => x.p === '/gw/picker/install').length === 1 && P.btn(img, 'Downloading'), 'Image: Download starts that pick');
+  // nothing is recommended for Chat
+  S.models = S.models.map(m => ({ ...m, runs: 'no', contexts: undefined })); const none = P.mount('chat'); await tick(40);
+  ok(names(none) === 'Closest fit · Example-4B' && t(none.querySelector('.fit-tag')) === 'Not recommended' && P.btn(none, 'Try anyway'), `Chat: nothing recommended: the one that asks the least, labelled as it is (${names(none)})`);
+
+  /* ---- the downloads, live ---- */
+  S = make(); S.downloads = DOWNLOADS(); P = page(S); P.w.Models.open(); await tick(60);
+  const list = P.$('#mdDownloads'), row = id => { const n = S.downloads.findIndex(d => d.id === id); return all(list, '.md-dl')[n]; }, line = id => t(row(id).querySelector('small'));
+  const btns = id => all(row(id), 'button').map(t).join();
+  ok(all(list, '.md-dl').length === 10 && P.open().length === 1 && P.open()[0].url === '/api/v1/live', 'Manage: ten downloads over one stream');
+  ok(line('d_getting') === '4.6 GB of 12 GB · 31 MB a second · about 4 min left · file 2 of 3', `Downloading: how much, how fast, how long (${line('d_getting')})`);
+  ok(line('d_trying') === 'The connection dropped. It tries again by itself. · 9.1 GB of 17 GB', `a dropped connection: a sentence, nothing to press (${line('d_trying')})`);
+  ok(line('d_failed') === 'There is not enough free space: it needs 21 GB more and 12 GB are free. What has arrived is kept (20 GB of 41 GB).', `a failure: why, and what is kept (${line('d_failed')})`);
+  ok(['looking', 'checking', 'finishing', 'waiting', 'paused', 'done', 'stopped'].map(k => line('d_' + k)).join('|') === 'Checking its size and the free space|Checking that all of it arrived whole|Setting it up|Waiting for its turn · 7.7 GB|Paused · 2.1 GB of 5.6 GB|Ready for Chat|Stopped. What had arrived is deleted.', 'the other states in plain words');
+  ok(btns('d_getting') === 'Pause,Stop' && btns('d_paused') === 'Go on,Stop' && btns('d_done') === 'Clear' && btns('d_finishing') === '' && btns('d_checking') === 'Stop', 'the buttons are the ones that make sense now');
+  ok(row('d_getting').querySelector('i').style.width === '37.1%' && row('d_getting').querySelector('[role=progressbar]').getAttribute('aria-valuenow') === '37' && row('d_checking').querySelector('i').style.width === '100%' && row('d_done').querySelector('.md-bar').hidden, 'the line that fills');
+  const asks = () => S.asked.filter(x => x.p === '/gw/models').length, a0 = asks();
+  const b1 = P.btn(row('d_getting'), 'Pause'), was = row('d_getting'); b1.focus(); S.downloads = S.downloads.map(d => d.id === 'd_getting' ? { ...d, have: 5 * GB } : d); S.tell('downloads', S.live());
+  ok(row('d_getting') === was && P.w.document.activeElement === b1 && /^5\.0 GB/.test(line('d_getting')), 'new numbers change the row in place: the focus stays on its button');
+  S.delay = 30; b1.click(); ok(t(b1) === 'Pausing…', 'Pause shows at once'); b1.click(); await tick(80); S.delay = 0;
+  ok(S.sent.filter(x => /d_getting\/pause$/.test(x.p)).length === 1 && btns('d_getting') === 'Go on,Stop' && /^Paused · 5\.0 GB of 12 GB$/.test(line('d_getting')) && P.w.document.activeElement === P.btn(row('d_getting'), 'Go on'), 'pressed twice it is asked once, and Go on takes its place with the focus');
+  ok(/Example Picture Turbo Q8: Paused/.test(t(P.$('#modelsSheet > .sr-only'))), 'a screen reader hears that it changed');
+  P.btn(row('d_getting'), 'Go on').click(); await tick(20); ok(btns('d_getting') === 'Pause,Stop', 'Go on goes on');
+  const stop = P.btn(row('d_getting'), 'Stop'); stop.click();
+  ok(t(stop) === 'Press again to stop' && !S.sent.some(x => /stop$/.test(x.p)), 'Stop asks a second press'); S.tell('downloads', { ...S.live(), free: 1 }); ok(t(stop) === 'Press again to stop', 'also while the numbers change'); await tick(300);
+  ok(t(stop) === 'Stop', 'and forgets the first after a while'); stop.click(); stop.click(); await tick(20);
+  ok(S.sent.some(x => /d_getting\/stop$/.test(x.p)) && btns('d_getting') === 'Clear', 'the second one stops it');
+  S.downloads = S.downloads.filter(d => d.id !== 'd_done'); S.tell('downloads', S.live()); ok(all(list, '.md-dl').length === 9 && !list.querySelector('[data-state=done]'), 'one that another device cleared goes here too');
+  P.btn(list, 'Clear all that ended').click(); await tick(20); ok(!list.querySelector('[data-state=stopped]') && !P.btn(list, 'Clear all that ended'), 'Clear all takes the ended ones off');
+  ok(asks() === a0, 'none of this asked for the whole list of models again');
+  S.downloads = S.downloads.map(d => d.id === 'd_finishing' ? { ...d, state: 'done', can: ['clear'] } : d); S.tell('downloads', S.live()); await tick(20); ok(asks() === a0 + 1, 'one that is ready: the models are read again, once');
+  S.fail = /pause$/; P.btn(row('d_waiting'), 'Pause').click(); await tick(20); ok(P.btn(row('d_waiting'), 'Pause') && /test failure/.test(t(P.$('#modelsSheet .toasts'))), 'an ask that fails says why, and the button is back'); S.fail = null;
+  // the stream breaks
+  const note = () => /connection to your computer dropped/i.test(t(list)), n = () => S.streams.length;
+  let s = P.open()[0], n0 = n(); s.readyState = 0; s.onerror(); await tick(90); ok(note() && n() === n0, 'a stream that broke: one line says so, and the browser asks again by itself');
+  s.readyState = 1; s.say('here', {}); s.say('downloads', S.live()); ok(!note(), 'back: the line goes');
+  await tick(900); ok(n() > n0 && P.open().length === 1 && !note(), `no sign of life for 45 seconds: closed and opened again, never two at once (${n() - n0} times)`);
+  S.up = false; s = P.open()[0]; s.readyState = 2; s.onerror(); await tick(100); ok(note() && !P.open().length, 'the server is gone: the browser gave up, the page waits a second');
+  S.up = true; S.downloads = S.downloads.slice(1); await tick(1100); ok(!note() && P.open().length === 1 && all(list, '.md-dl').length === S.downloads.length, 'then it asks again, and the list is right');
+  P.hide(true); await tick(5); ok(!P.open().length, 'hidden: nothing is open'); P.hide(false); await tick(20); ok(P.open().length === 1, 'shown again: open again');
+  const seen = []; const off = P.w.Live.on('downloads', v => seen.push(v.list.length)), more = P.w.Live.on('status', () => {}); await tick(20);
+  ok(P.open().length === 1 && seen.length >= 1, 'another part of the page listens over the same stream, and hears what is known already'); off(); more();
+  P.$('#modelsSheet').close(); await tick(5); ok(!P.open().length, 'Manage closed and nobody else listens: nothing is open');
+
+  /* ---- today's gateway ---- */
+  S = make({ old: true }); P = page(S); box = P.mount('chat'); const im = P.mount('image'); await tick(400);
+  ok(all(box, '.fit-tag').map(t).join() === 'Runs well,Runs well,Runs, but slowly' || all(box, '.fit-tag').every(x => t(x)), `older server: labels from its own fields (${all(box, '.fit-tag').map(t)})`);
+  ok(all(im, ':scope > .pk-row .fit-tag').map(t).join() === 'Runs well,Runs well' && /Runs, but slowly/.test(t(im.querySelector('.pk-more'))) && /Not recommended/.test(t(im.querySelector('.pk-more'))), 'older server: fits, tight and big become the three labels');
+  ok(all(box, '.fit-size').every(x => /^\d+\.\d GB download/.test(t(x))), `older server: the sizes are filled in too (${all(box, '.fit-size').map(t)})`);
+  ok(box.querySelector('.fit-open').hidden && im.querySelector('.fit-open').hidden && !box.querySelector('.fit-len') && !/Not known if/.test(t(box) + t(im)), 'older server: no switch and no lengths, nothing half new');
+  P.w.Models.open(); await tick(40); const o0 = S.asked.filter(x => x.p === '/gw/models').length;
+  all(box, '.fit-row')[0].querySelector(':scope > .btn').click(); await tick(60);
+  ok(!('ctx' in S.sent[0].b) && !S.sent.some(x => x.p.startsWith('/api/')), 'older server: Download sends what it knows'); P.w.Models.load(); await tick(2300);
+  ok(S.asked.filter(x => x.p === '/gw/models').length >= o0 + 2 && /downloading 1 GB of 4 GB/.test(t(P.$('#mdDownloads'))) && P.btn(P.$('#mdDownloads'), 'Cancel') && !P.open().length && S.streams.length <= 2, 'older server: it asks every two seconds as before, with Cancel, and doesn\'t keep knocking for a stream');
+  P.btn(P.$('#mdDownloads'), 'Cancel').click(); await tick(30); ok(S.sent.some(x => x.p === '/gw/models/cancel'), 'older server: Cancel');
+  P.$('#modelsSheet').close();
+  console.log(fails ? `${fails} of ${runs} failed` : `all ${runs} ok`); process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

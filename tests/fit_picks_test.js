@@ -1,13 +1,14 @@
-// Model picks (desktop/web/fit.js) without a browser: setup's three picks, the speed words and which file is downloaded.
+// Model picks (desktop/web/fit.js) without a browser: setup's three picks and which file is downloaded.
 //   node tests\fit_picks_test.js
-// Checks: the picks come from rules (web/rank.js: quality, speed here, fit), not names; tight fits, Q1/Q2 files, code-only
-// models and remixes of one model are left out; speed words follow where the model runs; the file chosen is the real model at llmfit's
+// Checks: the picks come from rules (web/rank.js: quality and how well it runs here), not names; what isn't recommended,
+// tight fits, Q1/Q2 files, code-only models and remixes of one model are left out; when nothing else is there the one that
+// comes closest is still offered; the file chosen is the real model at llmfit's
 // quality, never a helper file (draft heads such as dflash-*/mtp-*, vision files) or a full-size BF16 copy.
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'fit.js'), 'utf8'), RANK = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'web', 'rank.js'), 'utf8');
-const ctx = {}; vm.createContext(ctx); vm.runInContext(RANK + '\n' + SRC + '\nthis.Fit = Fit;', ctx);
-const { picks, speed, choose, mains } = ctx.Fit;
+const ctx = {}; vm.createContext(ctx); vm.runInContext(RANK + '\n' + SRC + '\nthis.Fit = Fit; this.Rank = Rank;', ctx);
+const { picks, choose, mains } = ctx.Fit;
 let fails = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails++; };
 const today = new Date().toISOString().slice(0, 10), GB = 1073741824;
@@ -31,17 +32,20 @@ check(top[2].m.name === 'org/Little-4B', `the small one is next (${top[2] && top
 check(top.every(p => p.reason && /\.$/.test(p.reason)), 'every pick says why, in a sentence');
 // Bigger is not better by itself: a newer 9B on the GPU beats an older dense 32B that spills into RAM.
 const by = picks([M('org/Old-32B', 32, { run: 'cpu_offload', quality: 90, date: new Date(Date.now() - 200 * 864e5).toISOString().slice(0, 10) }), M('org/Fresh-9B', 9, { quality: 84 })]);
-check(by[0].m.name === 'org/Fresh-9B' && /replies come quickly/.test(by[0].reason) && !/32B|than/.test(by[0].reason), `a newer 9B that fits comes before an older 32B that doesn't (${by[0].m.name}: ${by[0].reason})`);
+check(by[0].m.name === 'org/Fresh-9B' && ctx.Rank.runs(by[0].m) === 'well' && !/32B|than/.test(by[0].reason), `a newer 9B that fits comes before an older 32B that doesn't (${by[0].m.name}: ${by[0].reason})`);
 check(!top.some(p => /Huge|Dense|Embed/.test(p.m.name)), 'a Q2 file, a tight fit and an embedding model are never picked');
 check(picks([M('org/Only-7B', 7)]).length === 1, 'a PC with one choice gets one pick');
-check(picks([]).length === 0, 'nothing that fits means no picks');
+check(picks([]).length === 0, 'an empty list means no picks');
+// Nothing fits well: never an empty result.
+const tight = picks([M('org/A-30B', 30, { fit: 'marginal' }), M('org/B-14B', 14, { fit: 'marginal' })]);
+check(tight.length === 2 && tight[0].label === 'Best for this computer' && tight.every(p => ctx.Rank.runs(p.m) === 'slowly'), 'only tight fits: they are offered, as Runs, but slowly');
+const no = picks([M('org/A-70B', 70, { fit: 'marginal', run: 'cpu_offload' }), M('org/B-32B', 32, { fit: 'marginal', run: 'cpu_offload' }), M('org/Embed-1B', 1, { category: 'Embedding' })]);
+check(no.length === 1 && no[0].m.name === 'org/B-32B' && no[0].label === 'Closest fit' && ctx.Rank.runs(no[0].m) === 'no', `nothing is recommended: the one that asks the least, and it says so (${no.map(p => p.label + ' ' + p.m.name)})`);
+// The server's own label counts more than the older fit fields.
+const own = picks([M('org/A-30B', 30, { runs: 'no', quality: 95 }), M('org/B-14B', 14, { runs: 'well', fit: 'marginal', quality: 80 }), M('org/C-9B', 9, { runs: 'slowly', quality: 84 })]);
+check(own.map(p => p.m.name).join() === 'org/B-14B,org/C-9B', `the server's label decides: not recommended is left out, what runs well comes first (${own.map(p => p.m.name)})`);
 
-check(speed(M('a/X-8B', 8)) === 'Fast', 'all on the GPU: Fast');
-check(speed(M('a/X-35B-A3B', 35, { run: 'moe_offload' })) === 'Fast', 'a MoE with a small active part split over GPU and RAM: Fast');
-check(speed(M('a/X-235B-A22B', 235, { run: 'moe_offload' })) === 'Moderate', 'a MoE with a big active part: Moderate');
-check(speed(M('a/X-70B', 70, { run: 'cpu_offload' })) === 'Slow', 'a dense model spilling into RAM: Slow');
-check(speed(M('a/X-3B', 3, { run: 'cpu_only' })) === 'Moderate' && speed(M('a/X-14B', 14, { run: 'cpu_only' })) === 'Slow', 'CPU only: small Moderate, bigger Slow');
-check(!/tok\/s/.test(SRC.replace(/\/\/.*$/gm, '')), 'no tok/s number is shown anywhere');
+check(!/tok\/s|\bFast\b/.test(SRC.replace(/\/\/.*$/gm, '')), 'no speed that nobody measured is shown anywhere');
 
 // The repo from the bug: a full-size copy and draft-head helper files sort before the real model files.
 const repo = [{ path: 'Big-35B-A3B-BF16.gguf', bytes: 105 * GB }, { path: 'dflash-Big-35B-A3B-Q4_K_M.gguf', bytes: GB / 5 }, { path: 'dflash-Big-35B-A3B-Q8_0.gguf', bytes: GB / 2 },
