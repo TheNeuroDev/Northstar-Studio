@@ -25,7 +25,7 @@ if (-not (Test-Path "$Dir\.venv\Scripts\python.exe")) { Invoke-SetupOk $Uv "venv
 $Py = "$Dir\.venv\Scripts\python.exe"
 
 Write-Host "2/3 CadQuery $Version (a few hundred MB to download the first time)"
-Invoke-SetupOk $Uv "pip install --python `"$Py`" cadquery==$Version" $Dir 'CadQuery' $Log
+Invoke-SetupOk $Uv "pip install --python `"$Py`" $(Get-OldEnough) cadquery==$Version" $Dir 'CadQuery' $Log
 
 Write-Host '3/3 test: build a sample part and export STEP, STL and 3MF'
 Invoke-SetupOk $Py "-I `"$Root\tools\cad_worker.py`" --selftest `"$Dir\jobs\selftest`"" $Dir 'building a sample part' $Log

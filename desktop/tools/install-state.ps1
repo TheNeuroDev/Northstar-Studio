@@ -129,6 +129,11 @@ function Use-OwnPython([string]$venv = '') {
     if ($from -match '\\tools\\python\\([^\\]+)\\?$' -and [IO.File]::Exists("$InstallRoot\tools\python\$($Matches[1])\python.exe") -and [IO.File]::Exists("$from\python.exe")) { return }
     try { Remove-Item -LiteralPath $venv -Recurse -Force -ErrorAction Stop } catch { throw "Its old files in $venv are in use. Restart the computer, then try again." }
 }
+# For uv: no version of a package that is younger than a month. Hardly a file in these packages has a signature, so on a PC with Windows'
+# Smart App Control each one gets in only once Microsoft knows it, and a new one can be blocked. It also keeps out a harmful version, which
+# is mostly found and taken down within days. The date itself and not "30 days": a uv that was here before may not know those words.
+# Not for PyTorch's own list (setup-audio.ps1), which doesn't say how old its files are; those are pinned.
+function Get-OldEnough { return "--exclude-newer $([DateTime]::UtcNow.AddDays(-30).ToString('yyyy-MM-ddTHH:mm:ss', [Globalization.CultureInfo]::InvariantCulture))Z" }
 # The same, and it stops in plain words when it fails.
 function Invoke-SetupOk([string]$exe, [string]$arguments, [string]$cwd, [string]$text, [string]$log, [string]$grow = '') {
     if (Invoke-Setup $exe $arguments $cwd $text $log $grow) { throw "It stopped at this step: $text. $(Get-SetupWhy $script:SetupAll)Try again goes on from there. The details are in $log" }

@@ -61,7 +61,7 @@ Use-OwnPython $VoiceVenv
 if (-not (Test-Path "$VoiceVenv\Scripts\python.exe")) { Run @('venv', "`"$VoiceVenv`"", '--python', '3.11') "$Root\audio\voice" 'Python' }
 $py = "$VoiceVenv\Scripts\python.exe"
 Run @('pip', 'install', '--python', "`"$py`"", 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', 'https://download.pytorch.org/whl/cu124') "$Root\audio\voice" 'what the voice runs on'
-Run @('pip', 'install', '--python', "`"$py`"", 'chatterbox-tts', 'soundfile', '"setuptools<81"') "$Root\audio\voice" 'Chatterbox'
+Run @('pip', 'install', '--python', "`"$py`"", (Get-OldEnough), 'chatterbox-tts', 'soundfile', '"setuptools<81"') "$Root\audio\voice" 'Chatterbox'
 
 # 4. No voice model is fetched here: you pick one (Chatterbox Turbo, the original or Multilingual) in setup's Your Studio
 #    step, which downloads it into audio\voice\models and writes config\voice.json (gw\picker-audio.ps1).
@@ -71,7 +71,7 @@ $SpeechVenv = "$Root\audio\speech\.venv"
 New-Item -ItemType Directory -Force -Path "$Root\audio\speech" | Out-Null
 Use-OwnPython $SpeechVenv
 if (-not (Test-Path "$SpeechVenv\Scripts\python.exe")) { Run @('venv', "`"$SpeechVenv`"", '--python', '3.11') "$Root\audio\speech" 'Python' }
-Run @('pip', 'install', '--python', "`"$SpeechVenv\Scripts\python.exe`"", 'sherpa-onnx', 'numpy', 'soundfile') "$Root\audio\speech" 'Talk''s speech server'
+Run @('pip', 'install', '--python', "`"$SpeechVenv\Scripts\python.exe`"", (Get-OldEnough), 'sherpa-onnx', 'numpy', 'soundfile') "$Root\audio\speech" 'Talk''s speech server'
 
 # Download a sherpa-onnx model archive and unpack its one folder to $dest (resumes a broken download on a re-run).
 function Get-Model($what, $url, $dest, $check) {

@@ -175,7 +175,7 @@ Data folders can be moved with `C:\Northstar\Engine\config\paths.json` (see `des
 | Private web search helper (`tools\search_helper.py` in `search\.venv`; off by default, installed by `tools\setup-search.ps1`; it starts SearXNG and, on the Tor route, Tor, and exits after `idleStopMin` unused) | started by the gateway on the first search (`gw\search.ps1`) | 8890 (helper), 8891 (SearXNG), 9052 (Tor SOCKS) |
 | Talk's speech server (CPU only: Parakeet speech-to-text + the Kokoro voice; not a GPU engine, GPU switches leave it running, `stop` stops it, it exits after `idleMinutes` unused) | `mode.ps1 speech` / `talk` (the gateway runs it when Talk opens) | 8003 |
 | Music (ACE-Step 1.5) | `mode.ps1 music` | 8001 |
-| Clip (autoclip via `tools\clip_run.py`) | started per job by the gateway (`gw\clip.ps1`) | none |
+| Clip (autoclip via `tools\clip_run.py`; sound through `tools\clip_sound.py`, never PyAV: Smart App Control blocked it) | started per job by the gateway (`gw\clip.ps1`) | none |
 | 3D Models (CadQuery via `tools\cad_run.py`, `tools\cad_worker.py`) | started per job by the gateway (`gw\cad.ps1`) | none |
 | 3D Models mesh model (yours, via `tools\mesh_run.py` and its adapter) | started per job by the gateway (`gw\mesh.ps1`), after it frees the GPU (`mode.ps1 stop`); `/gw/use` answers 409 `mesh-job` while it runs | none |
 
@@ -247,7 +247,7 @@ The full list is in the header comment of `desktop\gateway.ps1`.
 | Engine status pill, GPU switching, GPU notices | `status.js` | `base.css` | `engines.ps1`, `..\mode.ps1` (starts/stops engines), `..\llm-config.ps1` (Chat/Code model) |
 | Studio composer, sources, voices, Run, Clip upload, background jobs | `studio.js` | `base.css`, `studio.css` | `tasks.ps1` (upscale/voice/music), `gallery.ps1` (image jobs) |
 | Stage, audio cards, remix, Archive grid + select, clip library, viewer | `archive.js` | `studio.css`, `select.css`, `clip.css` | `gallery.ps1`, `routes.ps1` (`/gw/delete`, `/gw/restore`, trash) |
-| Clip mode | `studio.js`, `archive.js`, `clip-ai.js` | `clip.css`, `clip-ai.css` | `clip.ps1`, `..\tools\clip_run.py` |
+| Clip mode | `studio.js`, `archive.js`, `clip-ai.js` | `clip.css`, `clip-ai.css` | `clip.ps1`, `..\tools\clip_run.py`, `clip_sound.py` |
 | 3D Models mode (CAD): panel, 3D viewer (plain WebGL: measure, section cut, standard views), stage + viewer views; opening STL/OBJ/3MF/GLB in the browser and STEP through the host PC | `cad.js`, `cad-open.js` (hooks in `studio.js`, `archive.js`) | `cad.css` | `cad.ps1`, `..\tools\cad_run.py` (Chat model loop), `..\tools\cad_worker.py` (script check, build, export); mesh models: `mesh.ps1`, `..\tools\mesh_run.py` (runs your adapter, converts, standard library only) |
 | View switching (Studio / Chat / Code), load bar (Chat / Code model not loaded), offline screen, rail | `views.js` | `views.css`, `rail.css` | `engines.ps1` (`/gw/use`) |
 | Chat + markdown `md()` | `chat.js` | `chat.css` | `routes.ps1` (`/gw/chats*`), `llmstream.ps1` (`/llm/*`), `memory.ps1` |

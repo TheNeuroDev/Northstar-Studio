@@ -211,6 +211,10 @@ def main() -> int:
 
     watch_cancel(cancel_path, finished, hard_stop)
     try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))   # python -I leaves this folder out
+        import clip_sound
+        sys.path.pop(0)
+        clip_sound.without_pyav()   # before anything loads faster-whisper
         from autoclip import config, db, paths
         from autoclip.db import store
         from autoclip.db.models import Job, new_id
