@@ -430,7 +430,7 @@ const PARTS = {
     await part('look', WIDE, async ({ p, ok, until, old, shot }) => {
       await go(p, 'manage'); await old().click('text=Theme color, environment, text size and motion'); await until('its window opens, Settings closes', async () => await p.locator('#look[open]').count() && !(await old().locator('dialog[open]').count()));
       const px = () => Promise.all([p.locator('#look h2').evaluate(e => parseFloat(getComputedStyle(e).fontSize)), old().locator('#chatInput').evaluate(e => parseFloat(getComputedStyle(e).fontSize))]);
-      const a = await px(); await p.click('#look >> text=Large'); const b = await px(); ok('Large text, in the frame and in the page inside', b[0] / a[0] > 1.15 && b[1] / a[1] > 1.12, [a, b]); await shot('wide-look');
+      const a = await px(); await p.click('#look >> text=Large'); await until('Large text, in the frame and in the page inside', async () => { const b = await px(); return b[0] / a[0] > 1.15 && b[1] / a[1] > 1.12; }); await shot('wide-look');
       await p.click('#look >> text="Off"'); ok('Motion off reaches both', await p.evaluate(() => document.documentElement.dataset.motion) === 'off' && await old().evaluate(() => document.documentElement.dataset.motion) === 'off');
       { const flew = await old().evaluate(() => { const b = document.querySelector('#chatInput').getBoundingClientRect(); parent.NorthstarFrame.fly(b, 'x'); return parent.document.querySelectorAll('.fly').length; }); ok('nothing flies then', flew === 0, flew); await wait(1300); }
       ok('and nothing moves then', await p.evaluate(() => [...document.querySelectorAll('*')].every(e => parseFloat(getComputedStyle(e).animationDuration) < .01 && parseFloat(getComputedStyle(e).transitionDuration) < .01)));
