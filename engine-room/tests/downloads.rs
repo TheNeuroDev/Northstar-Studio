@@ -431,7 +431,8 @@ async fn only_the_owner_changes_models_and_downloads() {
     for (who, h) in &WHO[2..] {
         for path in &all {
             let (c, a) = m.ask_as(h, "POST", path, gone.clone()).await;
-            assert!(c == 403 && a["error"].is_string(), "{who} {path}: {c} {a}");
+            let odd = ["%", "//", "/."].iter().any(|o| path.contains(o)); // Part 5's front door reads no such spelling at all: 400, for everybody
+            assert!((c == 403 || (odd && c == 400)) && a["error"].is_string(), "{who} {path}: {c} {a}");
         }
         for path in ["/api/v1/connections"] { assert_eq!(m.ask_as(h, "GET", path, Value::Null).await.0, 403, "{who} {path}"); }
     }
