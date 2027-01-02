@@ -30,13 +30,16 @@ async fn a_waiting_answer_leaves_the_processor_alone() {
     let m = room(json!({ "load_ms": 60_000 }));
     m.chat(1).await;
     m.until("loading", |s| s.stage == Stage::Loading).await;
-    let (mut w, mut n, end) = (m.e.watch(), 0u32, Instant::now() + Duration::from_secs(2));
     // SAFETY: only reads the clock of this process.
     let cpu = || unsafe { let mut t = std::mem::zeroed::<libc::timespec>(); libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut t); t.tv_sec as f64 + t.tv_nsec as f64 / 1e9 };
-    let from = cpu();
-    while Instant::now() < end { if tokio::time::timeout(Duration::from_millis(100), w.changed()).await.is_ok() { n += 1; } }
-    let used = (cpu() - from) / 2.0;
-    assert!(used < 0.2, "{n} steps in 2 s, {:.0}% of one core, only by waiting", used * 100.0);
+    // Other tests run in this process too, so the quietest half second counts. A loop without a pause takes a whole core in every one.
+    let (mut w, mut n, mut least) = (m.e.watch(), 0u32, f64::MAX);
+    for _ in 0..8 {
+        let (from, end) = (cpu(), Instant::now() + Duration::from_millis(500));
+        while Instant::now() < end { if tokio::time::timeout(Duration::from_millis(100), w.changed()).await.is_ok() { n += 1; } }
+        least = least.min((cpu() - from) * 2.0);
+    }
+    assert!(n < 50 && least < 0.6, "{n} steps in 4 s, {:.0}% of one core, only by waiting", least * 100.0);
 }
 /// The power button while an answer waits for its model.
 #[tokio::test(flavor = "multi_thread")]
