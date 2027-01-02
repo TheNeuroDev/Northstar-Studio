@@ -188,7 +188,7 @@ fn half_done(root: &Path, to: &Path, pick: &Pick, why: &str, e: &Fault, free: u6
     change(root, |o| drive(o, to, |d| {
         let tries = d.get("half").filter(|h| h.get("pick") == Some(&Value::Object(pick.0.clone()))).and_then(|h| h.get("tries")).and_then(Value::as_u64).unwrap_or(0);
         // One that was cut off goes on as soon as Northstar runs again.
-        let (next, until) = if why == CLOSED { (tries, 0) } else { (tries + 1, now() + later_each_time(tries) as i64) };
+        let (next, until) = if why == CLOSED { (tries, 0) } else if e.0 == STOPPED { (tries, now() + a_day() as i64) } else { (tries + 1, now() + later_each_time(tries) as i64) };
         let kinds: Vec<&str> = kept::KINDS.iter().skip(1).filter(|k| pick.any(k.0)).map(|k| k.1).collect();
         d.insert("half".into(), json!({ "at": now(), "why": why, "kinds": kinds, "pick": pick.0, "stays": no_way.is_some(), "need": no_way.unwrap_or(0), "most": most(to), "tries": next, "until": until }));
     }))

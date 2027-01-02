@@ -237,7 +237,7 @@ async fn cut_off_it_goes_on_and_what_was_there_stays_good() {
     a.good().await;
     let was = files(&a.kept());
     let b = pc(false).await;
-    for at in ["kept-begun", "kept-file", "kept-listed", "kept-clearing"] {
+    for at in ["kept-begun", "kept-file", "kept-proof", "kept-listed", "kept-clearing"] {
         put(a.home.join("Code/second/a.txt"), format!("now {at}"));
         put(a.root().join("models/big.gguf"), noise(at.len() as u64, 7_000_000));
         a.again(&[("NORTHSTAR_TEST_DIE", at)]);
@@ -246,7 +246,7 @@ async fn cut_off_it_goes_on_and_what_was_there_stays_good() {
         while a.m.door.try_wait().unwrap().is_none() { assert!(Instant::now() < end, "{at}: it did not end"); tokio::time::sleep(Duration::from_millis(20)).await; }
         // Whatever was in the last whole one can still be had.
         let j = b.look(&a.kept(), &code).await;
-        assert_eq!((new(&j, "gallery"), new(&j, "code")), ([3, 0, 0], [2, 0, 0]), "{at}: {j}");
+        assert_eq!((new(&j, "gallery"), new(&j, "code"), new(&j, "models"), j["left"].clone()), ([3, 0, 0], [2, 0, 0], [7, 0, 0], json!([])), "{at}: {j}");
         b.post("safe/close", json!({})).await;
         a.again(&[]);
         a.good().await;

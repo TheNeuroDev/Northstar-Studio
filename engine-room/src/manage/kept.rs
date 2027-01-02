@@ -661,6 +661,7 @@ fn write_plain(dir: &Path, dirname: &str, l: &[Line], k: &Key, proof: &mut Map<S
     let old = read_file(&base.join(SUMS))?.filter(|b| b != new.as_bytes() && proven(proof, dirname, b)).map(|b| crate::sha256_hex(&b));
     proof.insert(dirname.into(), std::iter::once(crate::sha256_hex(new.as_bytes())).chain(old).collect::<Vec<_>>().into());
     write_twice(&dir.join(PERSONAL), "proof", &k.seal(PROOF, Value::Object(proof.clone()).to_string().as_bytes())?)?;
+    super::swap::point("kept-proof");
     write_whole(&base.join("files.json"), Value::from(l.iter().map(Line::write).collect::<Vec<_>>()).to_string().as_bytes())?;
     write_whole(&base.join(SUMS), new.as_bytes())
 }
