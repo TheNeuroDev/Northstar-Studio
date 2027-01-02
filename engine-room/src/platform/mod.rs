@@ -4,6 +4,9 @@ use std::{net::SocketAddr, path::PathBuf};
 
 pub mod keep;
 
+#[cfg(test)]
+mod res; // build.rs's own: the program's icon. Here only for its tests.
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
