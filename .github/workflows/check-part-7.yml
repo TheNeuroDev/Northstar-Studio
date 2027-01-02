@@ -1,0 +1,17 @@
+# Throwaway: a second independent check of the Backup on real Windows drives. Never merge.
+name: Check part 7
+on: { push: { branches: ['check/part-7-windows-2'] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: engine-room, shell: bash } }
+    env: { CARGO_TERM_COLOR: never, OPENSSL_SRC_PERL: 'C:\Strawberry\perl\bin\perl.exe' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo test --locked --test check_backup --no-run
+      - run: timeout 900 cargo test --locked --test check_backup -- win:: --nocapture --test-threads=1 || true
+      - run: timeout 900 cargo test --locked --test check_backup -- k1 k2 k3 k4 k5 k7 k8 k9 k10 k12 k15 k16 k17 k18 --nocapture --test-threads=3 || true
