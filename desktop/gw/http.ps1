@@ -190,7 +190,7 @@ function Reap-Waits {
         $Waits.RemoveAt($i)
         try { & $w.then $w.ctx $w.task $w.state $late }
         catch {
-            Log "error on $($w.ctx.Request.HttpMethod) $($w.ctx.Request.Url.PathAndQuery): $_"
+            Log "error on $($w.ctx.Request.HttpMethod) $($w.ctx.Request.Url.AbsolutePath): $_"
             try { Send-Json $w.ctx 500 @{ error = "$_" } } catch {}
         }
     }

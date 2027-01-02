@@ -194,3 +194,19 @@ async fn the_logs_in_plain_words_without_a_name() {
     assert_eq!((m.get("logs/x").await.0, m.post("logs", json!({})).await.0, m.get("logs/open").await.0), (404, 405, 405));
     if !cfg!(windows) { assert_eq!(m.post("logs/open", json!({})).await.0, 409, "no window here: the path to copy"); }
 }
+/// H5 of the independent check: these came out with the names in them. The rule itself has more of them: tests\clean_cases.json.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bug_report_names_nobody_and_nothing_of_theirs() {
+    let mut m = room_with("new", |_| {}).await;
+    m.kill();
+    m.env = vec![("USERPROFILE", r"D:\Users\Annabel".into()), ("USERNAME", "Annabel".into())];
+    m.start();
+    let lines = [r"safety copy: D:\Users\Annabel\OneDrive - Contoso\Tax 2026\notes.txt failed", r"export: E:\Annabel backups\Tax 2026\x could not be written", r"could not read D:\Users\ANNABE~1\AppData\Local\x", "error on GET /gw/code/tree?project=Divorce%20papers&path=C%3A%5CUsers%5CAnnabel%5CDocs: failed",
+        "clip t1: could not remove upload Birthday at Annas.mp4", "task a1 failed: NameError: name 'gift_for_anna' is not defined", "device annabels-iphone did not answer", r"could not open D:\Divorce\letter to the judge.docx", r"could not open \\NAS\family\will.docx"];
+    m.r.write("logs/gateway.log", &lines.iter().enumerate().map(|(i, l)| format!("2099-01-01 00:00:{i:02} {l}\n")).collect::<String>());
+    let v = m.get("logs").await.1;
+    let n: i64 = v["items"].as_array().unwrap().iter().map(|i| i["times"].as_i64().unwrap()).sum();
+    let t = v["items"].to_string();
+    let left: Vec<&str> = ["Anna", "anna", "ANNA", "OneDrive", "Tax", "notes", "backups", "Divorce", "%20", "%5C", "Birthday", "gift", "iphone", "judge", "NAS", "family", "will.docx"].into_iter().filter(|w| t.contains(w)).collect();
+    assert!(n == lines.len() as i64 && left.is_empty(), "{left:?}: {v}");
+}

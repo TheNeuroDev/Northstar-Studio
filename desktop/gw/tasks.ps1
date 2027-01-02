@@ -43,8 +43,17 @@ function Cancel-Task($t) {
     try { $t.cts.Cancel() } catch {}
     Log "task $($t.id) cancelled ($($t.kind), stage $($t.stage))"; Energy-Close "task:$($t.id)" 'cancelled' $null
 }
+# Why a task failed is an engine's or a library's own sentence, and can repeat what was asked for or a file's name. The page shows it
+# whole; the log gets only its kind, when there is a known one.
+function Fail-Kind([string]$msg) {
+    foreach ($k in '(?i)\bcancel(?:l?ed)?\b', '\b[A-Z][A-Za-z]{2,40}(?:Error|Exception)\b', '(?i)\bout of memory\b|\boutof\w*memory\w*', '(?i)\bnot enough (?:free )?space\b|\bno space left\b', '(?i)\btimed out\b', '\bHTTP \d{3}\b') {
+        $m = [regex]::Match($msg, $k); if ($m.Success) { return $m.Value }
+    }
+    return ''
+}
 function Fail-Task($t, $msg) {
-    $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; Log "task $($t.id) failed: $msg"; Energy-Close "task:$($t.id)" 'failed' $null
+    $t.status = 'failed'; $t.error = [string]$msg; $t.finished = Get-Date; $kind = Fail-Kind $t.error
+    Log $(if ($kind) { "task $($t.id) failed: $kind" } else { "task $($t.id) failed" }); Energy-Close "task:$($t.id)" 'failed' $null
     if ($t.kind -notin 'import', 'model' -and -not $t.agent) { [void](Notify 'studio' "Studio $($t.kind) failed" $msg 'studio') }
 }
 function Done-Task($t, $entry) {
