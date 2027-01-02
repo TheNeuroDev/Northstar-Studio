@@ -393,10 +393,10 @@ function editDims() {
 }
 function vidDims() { const [w, h] = VID_DIMS[vidRes(cfg.video.res)][cfg.video.shape]; return { w, h }; }
 const vidFrames = () => (VID_LEN.find(l => l[0] === cfg.video.len) || VID_LEN[0])[2];
+const howLong = s => s < 60 ? 'under a minute' : s < 3600 ? `about ${Math.round(s / 60)} min` : `about ${(s / 3600).toFixed(1)} h`;   // only for what was measured
 function fmtMs(ms) { if (!ms) return '—'; const s = ms / 1000; return s < 59.95 ? s.toFixed(1) + 's' : (Math.floor(s / 60) + (Math.round(s % 60) === 60 ? 1 : 0)) + 'm ' + (Math.round(s % 60) % 60) + 's'; }
 function fmtDur(s) { s = Math.max(0, Math.round(+s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 function fmtBytes(b) { if (!b) return '—'; return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'; }
-function fmtEst(sec) { if (!sec || !isFinite(sec)) return ''; return sec < 60 ? '≈ ' + (sec < 10 ? sec.toFixed(1) : Math.round(sec)) + 's' : '≈ ' + Math.round(sec / 60) + ' min'; }
 function fmtDate(ms) {
   if (!ms) return '—';
   const d = new Date(ms), now = new Date();
@@ -420,8 +420,13 @@ const PLAIN_ERRORS = [
   [/cannot find an overload|cannot convert|you cannot call a method on a null/i, 'Something went wrong on your computer. Try again. If it keeps happening, the details are in the Northstar log.'],
 ];
 function plainError(msg) { const s = String(msg || ''); for (const [re, say] of PLAIN_ERRORS) if (re.test(s)) return say; return s; }
+// What the log gets of an error: the plain sentence, or the kind and how it begins. Never what an engine or a file said: that can be your words.
+function errorKind(msg) {
+  const s = String(msg || ''), known = PLAIN_ERRORS.find(([re]) => re.test(s)), kind = s.match(/\bHTTP \d{3}\b|\b[A-Z]\w{2,40}(?:Error|Exception)\b/);
+  return known ? known[1] : `${s.split(/[:\n(]/)[0].replace(/(["'“‘]).*?["'”’]/g, '...').slice(0, 60)}${kind ? ' (' + kind[0] + ')' : ''}`;
+}
 function toast(msg, kind = 'ok', ms = 3600, action) {
-  if (kind === 'error') { Dbg.log('error shown: ' + msg); msg = plainError(msg); }   // raw text lands in chat-debug.log
+  if (kind === 'error') { Dbg.log('error shown: ' + errorKind(msg)); msg = plainError(msg); }
   const t = el('div', 'toast ' + kind); t.append(el('i'), el('span', null, msg));
   if (action) {   // e.g. { label: 'Undo', fn }: one tap, then the toast goes
     const a = el('button', 't-act', action.label); a.type = 'button';
@@ -446,41 +451,3 @@ function downloadName(it) {
 }
 function itemTitle(it) { return (it.prompt || '').trim() || (kindOf(it) === 'music' ? 'Untitled song' : 'Untitled'); }
 
-/* ---------------- time estimates (learned from the archive, so from this computer's own runs) ---------------- */
-const FALLBACK_RATE = { edit: 2500, voice: 45, upscale: null };   // ms per unit, from first benchmarks
-function median(a) { if (!a.length) return null; a.sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; }
-function rateFor(test, unit) {
-  const byJob = new Map(), rates = [];
-  for (const g of S.gallery.slice(0, 250)) {
-    if (!g.ms || !test(g)) continue;
-    const key = g.job || g.id, u = unit(g);
-    if (!(u > 0)) continue;
-    const j = byJob.get(key) || { ms: g.ms, u: 0 }; j.u += u; byJob.set(key, j);
-  }
-  for (const j of byJob.values()) rates.push(j.ms / j.u);
-  return median(rates);
-}
-const mp = (w, h) => w * h / 1048576;
-function estimate(mode) {
-  let r, u;
-  if (mode === 'image') {
-    const { w, h } = dims(), steps = cfg.image.steps[cfg.image.model];
-    r = rateFor(g => kindOf(g) === 'image' && (g.mode || 'create') === 'create' && profileOf(g) === cfg.image.model, g => mp(g.width, g.height) * (g.steps || 8));
-    u = mp(w, h) * steps * cfg.image.count;
-  } else if (mode === 'edit') {
-    const d = editDims(); if (!d) return null;
-    r = rateFor(g => g.mode === 'edit' && g.model === PROFILE_LABEL.edit, g => mp(g.width, g.height) * (g.steps || 40)) || FALLBACK_RATE.edit;
-    u = mp(d.w, d.h) * cfg.edit.steps;
-  } else if (mode === 'video') {
-    const { w, h } = vidDims();
-    r = rateFor(g => kindOf(g) === 'video' && g.mode !== 'clip', g => mp(g.width, g.height) * (g.frames || 49) * (g.steps || 20));
-    u = mp(w, h) * vidFrames() * cfg.video.steps;
-  } else if (mode === 'voice') {
-    r = rateFor(g => kindOf(g) === 'voice', g => (g.prompt || '').length) || FALLBACK_RATE.voice;
-    u = $('#voiceText').value.trim().length;
-  } else if (mode === 'music') {
-    r = rateFor(g => kindOf(g) === 'music', g => g.duration || 60);
-    u = cfg.music.duration;
-  }
-  return r && u ? r * u / 1000 : null;
-}

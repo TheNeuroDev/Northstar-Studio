@@ -45,16 +45,16 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, who: &crate::Caller, req: 
         (false, p) if p.starts_with("/gw/task/") => return match find(&e, &last("/gw/task/")).await { Ok(Some(j)) => task(&e, &j).await, Ok(None) => door.pass(req, who).await, Err(f) => no(&f) },
         (true, p) if p.starts_with("/sdcpp/v1/jobs/") && p.ends_with("/cancel") => return stop(&e, last("/sdcpp/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/')).await,
         (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/stop") => return stop(&e, last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/')).await,
-        (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/now") => return match e.job_now(last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/').to_string()).await { Ok(true) => say(200, &json!({ "ok": true })), Ok(false) => files::problem(404, "That one isn't waiting any more."), Err(f) => no(&f) },
-        (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/again") => return match e.again(last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/').to_string()).await { Ok(Some(j)) => say(200, &json!({ "ok": true, "id": j.id })), Ok(None) => files::problem(404, "That one isn't on the list any more."), Err(f) => no(&f) },
+        (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/now") => return match e.job_now(last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/').to_string()).await { Ok(true) => say(200, &json!({ "ok": true })), Ok(false) => files::problem(404, "This job is no longer waiting."), Err(f) => no(&f) },
+        (true, p) if p.starts_with("/api/v1/jobs/") && p.ends_with("/again") => return match e.again(last("/api/v1/jobs/").trim_end_matches(|c: char| c != '/').trim_end_matches('/').to_string()).await { Ok(Some(j)) => say(200, &json!({ "ok": true, "id": j.id })), Ok(None) => files::problem(404, "This job is no longer in the list."), Err(f) => no(&f) },
         (true, "/api/v1/jobs/clear") => { let d = e.data.clone(); return match tokio::task::spawn_blocking(move || d.clear_failed()).await { Ok(Ok(n)) => say(200, &json!({ "ok": true, "cleared": n })), Ok(Err(f)) => no(&f), Err(_) => files::problem(500, "Northstar could not change the list.") }; }
         (true, "/api/v1/jobs/go-on") => { e.send(super::Msg::Look); return say(200, &json!({ "ok": true })); }
         (true, "/gw/use" | "/gw/unload" | "/gw/upscale" | "/gw/voice/tts" | "/gw/music" | "/gw/llm/stop" | "/gw/task/cancel" | "/gw/energy/rate" | "/sdcpp/v1/img_gen" | "/sdcpp/v1/vid_gen") => {}
         _ => return files::problem(404, "not found"),
     }
     let (p, body) = req.into_parts();
-    let b = match Limited::new(body, most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "That request is too big.") };
-    let Some(Value::Object(a)) = (if b.is_empty() { Some(json!({})) } else { json::read(&b).map(|v| v.0) }) else { return files::problem(400, "That request can't be read.") };
+    let b = match Limited::new(body, most).collect().await { Ok(b) => b.to_bytes(), Err(_) => return files::problem(413, "The request is too large.") };
+    let Some(Value::Object(a)) = (if b.is_empty() { Some(json!({})) } else { json::read(&b).map(|v| v.0) }) else { return files::problem(400, "The request can't be read.") };
     match low.as_str() {
         "/gw/use" => use_it(door, &e, &a).await,
         "/gw/unload" => match e.free(json::yes(a.get("force")), None).await {
@@ -119,7 +119,7 @@ pub async fn add(e: &Arc<Engines>, kind: &'static str, id: Option<String>, a: Ma
         }
         "voice" => {
             let t = text("text");
-            if t.trim().is_empty() { return Err(bad("There is nothing to say.")); }
+            if t.trim().is_empty() { return Err(bad("There is no text to speak.")); }
             (Need::Voice, json!({ "text": t, "voice": text("voice"), "temperature": a.get("temperature") }), t)
         }
         _ => {
@@ -176,11 +176,11 @@ fn word(j: &Job) -> &'static str { match j.state { State::Done => "done", State:
 fn ahead(e: &Engines, j: &Job) -> usize { let s = e.now(); s.line.iter().take_while(|o| o.id != j.id).count() }
 fn progress(e: &Engines, j: &Job) -> Map<String, Value> { if e.now().working.as_ref().is_some_and(|w| w.0 == j.id) { e.progress.lock().map(|p| p.clone()).unwrap_or_default() } else { Map::new() } }
 
-/// As sd-server says it, which is what the page reads.
+/// As sd-server says it, which is what the page reads. `left`: seconds for the remaining steps, measured on this job, or null.
 async fn picture_job(e: &Engines, id: &str) -> Response<Body> {
     let j = match find(e, id).await { Ok(Some(j)) => j, Ok(None) => return files::problem(404, "unknown task"), Err(f) => return no(&f) };
     let mut p = progress(e, &j);
-    let mut o = json!({ "id": j.id, "status": match j.state { State::Waiting | State::Loading => "queued", State::Running | State::Saving => "generating", State::Done => "completed", State::Failed => "failed", State::Stopped => "cancelled" }, "state": j.state.word(), "queue_position": ahead(e, &j), "progress": p.remove("progress"), "preview": p.remove("preview") });
+    let mut o = json!({ "id": j.id, "status": match j.state { State::Waiting | State::Loading => "queued", State::Running | State::Saving => "generating", State::Done => "completed", State::Failed => "failed", State::Stopped => "cancelled" }, "state": j.state.word(), "queue_position": ahead(e, &j), "progress": p.remove("progress"), "preview": p.remove("preview"), "left": p.remove("left") });
     if j.state == State::Failed && let Some(o) = o.as_object_mut() { o.insert("error".into(), json!({ "message": j.text("why") })); }
     say(200, &o)
 }
@@ -209,7 +209,7 @@ pub async fn jobs_now(e: &Engines) -> Result<Value, Fault> {
 pub async fn jobs_told(e: &Engines) -> Result<Value, Fault> {
     let mut v = jobs_now(e).await?;
     let working = e.now().working.as_ref().map(|w| w.0.clone());
-    let far: Map<String, Value> = e.progress.lock().map(|p| p.iter().filter(|(k, _)| matches!(k.as_str(), "progress" | "text" | "stage")).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    let far: Map<String, Value> = e.progress.lock().map(|p| p.iter().filter(|(k, _)| matches!(k.as_str(), "progress" | "text" | "stage" | "left")).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
     for l in ["jobs", "ended"] {
         for j in v.get_mut(l).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
             j.remove("body");

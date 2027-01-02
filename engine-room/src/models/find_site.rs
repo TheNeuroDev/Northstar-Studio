@@ -78,13 +78,13 @@ impl Site {
         let once = async {
             let _one = self.gate.acquire().await;
             let most = self.until.saturating_duration_since(Instant::now()) / 5;
-            let get = |url| async move { tokio::time::timeout(most, (self.get)(url)).await.unwrap_or_else(|_| Err(Fail { wait: Some(Duration::MAX), ..Fail::passing("The site took too long to answer.") })) };
+            let get = |url| async move { tokio::time::timeout(most, (self.get)(url)).await.unwrap_or_else(|_| Err(Fail { wait: Some(Duration::MAX), ..Fail::passing("The server took too long to respond.") })) };
             match get(url.clone()).await {
                 Err(f) if f.again && f.wait != Some(Duration::MAX) => { tokio::time::sleep(f.wait.unwrap_or(Duration::from_millis(500)).min(Duration::from_secs(5))).await; get(url).await }
                 r => r,
             }
         };
-        let r = tokio::time::timeout_at(self.until, once).await.unwrap_or_else(|_| Err(Fail::passing("The search took too long.")));
+        let r = tokio::time::timeout_at(self.until, once).await.unwrap_or_else(|_| Err(Fail::passing("The search timed out.")));
         if let Err(f) = &r && f.again && let Ok(mut t) = self.trouble.lock() { *t = Some(f.clone()); }
         r
     }
@@ -103,7 +103,7 @@ impl Site {
         cell.get_or_init(|| async { self.read(repo).await.map(Arc::new) }).await.clone()
     }
     async fn read(&self, repo: &str) -> Got<Repo> {
-        if !is_repo(repo) { return Err(Fail::new("gone", "That is no name of a model page.")); }
+        if !is_repo(repo) { return Err(Fail::new("gone", "Invalid model page name.")); }
         let i = self.about(repo).await?;
         if self.place == Place::ModelScope {
             let d = i.get("Data").cloned().unwrap_or_default();
