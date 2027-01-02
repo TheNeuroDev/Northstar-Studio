@@ -82,7 +82,7 @@ const PARTS = {
     })]);
     // frame.html links the new Chat's stylesheet whatever its switch says.
     for (const [name, dev] of [['phone', PHONE], ['wide', WIDE]]) await part('Chat switched off, ' + name, dev, async ({ p, G, f, ok, at, until, job }) => {
-      if (dev.isMobile) ok('the bar of a phone keeps its three things', !(await p.locator('#acts').isVisible()) && (await p.locator('.where').boundingBox()).width > 200, (await p.locator('.where').boundingBox()).width);
+      if (dev.isMobile) { await until('the bar of a phone keeps its three things', async () => (await p.locator('.where').boundingBox()).width > 200); ok('and no fourth', !(await p.locator('#acts').isVisible())); }   // on the way in the bar is still small
       for (const where of ['chat', 'studio', 'code', 'gallery', 'manage']) { await go(p, where); await until(`${where} opens`, async () => await at() === where); await wait(300); const l = await without(p, 'chats.css', 'body, body *'); ok(`${where}: nothing of the look is the new Chat's`, !l.length, l); }
       await p.keyboard.press('Escape'); G.line = [job('j_1', 'img_gen', 'running'), job('j_2', 'voice', 'waiting')]; G.ended = [job('j_3', 'music', 'failed', { why: 'It went wrong' })]; f.say(); await p.evaluate(() => NorthstarFrame.say('Something went wrong', { kind: 'error', details: 'words' })); await wait(400); for (const b of ['#actBtn', '#statusBtn']) { await p.click(b); await wait(500); const l = await without(p, 'chats.css', 'body, body *'); ok(`${b === '#actBtn' ? 'Activity' : 'Status'}, with a message: neither`, !l.length, l); await p.keyboard.press('Escape'); await wait(400); }
     });
