@@ -58,6 +58,7 @@ function Note-Kept([string]$name, [string]$path) { if (-not @($Kept | Where-Obje
 # ---- Deleting, and nothing but what is on the list ----
 # A whole path with its drive, or ''. "\Engine" is what is left of a path when a variable in it was empty: never a path.
 function Get-Full([string]$p) { if ($p -notmatch '^[A-Za-z]:[\\/]') { return '' }; try { return [IO.Path]::GetFullPath($p).TrimEnd('\', '/') } catch { return '' } }
+function Get-Up([string]$p) { try { return [string][IO.Path]::GetDirectoryName($p.TrimEnd('\', '/')) } catch { return '' } }   # Split-Path fails for a drive that isn't plugged in
 function Test-In([string]$p, [string]$dir) { return ($dir -and ($p -eq $dir -or $p.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase))) }
 function Test-Here([string]$p) { if (-not $p) { return $false }; try { [void][IO.File]::GetAttributes($p); return $true } catch { return $false } }   # also a link that leads nowhere
 function Test-Folder([string]$p) { try { return [bool]([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::Directory) } catch { return $false } }
@@ -340,12 +341,12 @@ function Clear-Note([string]$engine) {
 # drive). engine-room\src\settings.rs has the same rule. $null: the file is there and can't be read, so nobody knows where they are; the
 # usual places could be those of another Northstar.
 function Get-Places([string]$root, $note) {
-    $up = Split-Path $root; if (-not $up -or (Test-DriveRoot $up)) { $up = "$([IO.Path]::GetPathRoot($root))Northstar" }
+    $up = Get-Up $root; if (-not $up -or (Test-DriveRoot $up)) { $up = "$([IO.Path]::GetPathRoot($root))Northstar" }
     $p = [ordered]@{ code = "$up\Code"; studio = "$up\Studio"; chats = "$up\Chats" }
     $f = "$root\config\paths.json"; $d = Read-Table $f
     if (-not $d) { if (Test-Here $f) { return $null }; if ($note -and $note['paths'] -is [Collections.IDictionary]) { $d = $note['paths'] } }
     if ($d) { foreach ($k in 'code', 'studio', 'chats', 'data') { if ($d.ContainsKey($k) -and ([string]$d[$k]).Trim()) { $p[$k] = ([string]$d[$k]).Trim() } } }
-    if (-not $p.Contains('data')) { $up = [IO.Path]::GetDirectoryName($p.chats.TrimEnd('\', '/')); $p.data = if ($up) { Join-Path $up $(if (Test-DriveRoot $up) { 'Northstar Data' } else { 'Data' }) } else { '' } }
+    if (-not $p.Contains('data')) { $up = Get-Up $p.chats; $p.data = if ($up) { "$($up.TrimEnd('\'))\$(if (Test-DriveRoot $up) { 'Northstar Data' } else { 'Data' })" } else { '' } }
     return $p
 }
 # Northstar's own programs of that name: out of its folder, or the llama-server that its settings name or that it started. One with the same
@@ -411,9 +412,9 @@ public static class NsLsa {
 
 # Runs a program that can take minutes. A line says what it does, and while it runs the seconds count up under it.
 $live = $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsOutputRedirected
-function Run-Long([string]$text, [string]$exe, [string]$arguments) {
+function Run-Long([string]$text, [string]$exe, [string]$arguments) {   # $exe: one of Windows' own, by its whole path, so that none of that name in the folder this runs in is taken
     Write-Output "$text..."
-    $p = Start-Process $exe $arguments -WindowStyle Hidden -PassThru; $w = [Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process "$env:SystemRoot\System32\$exe" $arguments -WindowStyle Hidden -PassThru; $w = [Diagnostics.Stopwatch]::StartNew()
     while (-not $p.WaitForExit(500)) { if ($live) { [Console]::Write("`r  $([int]$w.Elapsed.TotalSeconds) s ") } }
     if ($live) { [Console]::Write("`r$(' ' * 20)`r") }
 }
@@ -468,8 +469,8 @@ $at = if ($eng) { $eng } elseif ($note) { $x = Get-Full ([string]$note['real']);
 # a plain C:\AI folder (not a link to C:\Northstar\Engine) has C:\ as its parent, and the steps below reset permissions
 # on this folder (and delete it when it is empty). $null when both are at a drive root.
 $studio = Get-Full $paths.studio
-$home2 = @($(if ($at) { Split-Path $at }), $(if ($studio) { Split-Path $studio })) | Where-Object { -not (Test-DriveRoot $_) } | Select-Object -First 1
-$keep = if ($at -and (Test-DriveRoot (Split-Path $at))) { "$([IO.Path]::GetPathRoot($at))Northstar" } elseif ($home2) { $home2 } else { 'C:\Northstar' }   # the -kept folders go in here, on the engine's own drive
+$home2 = @($(if ($at) { Get-Up $at }), $(if ($studio) { Get-Up $studio })) | Where-Object { -not (Test-DriveRoot $_) } | Select-Object -First 1
+$keep = if ($at -and (Test-DriveRoot (Get-Up $at))) { "$([IO.Path]::GetPathRoot($at))Northstar" } elseif ($home2) { $home2 } else { 'C:\Northstar' }   # the -kept folders go in here, on the engine's own drive
 # Written whole first: "D:\." is the top of a drive too. A whole drive, or a place that is not on one (a network folder), is left alone:
 # nothing in it is deleted and no right of it is changed.
 $mine = @(@($paths.studio, $paths.chats, $paths.data, $paths.code) | ForEach-Object { Get-Full $_ } | Where-Object { $_ -and -not (Test-DriveRoot $_) } | Select-Object -Unique)

@@ -2,7 +2,7 @@
 # firewall rule, the agent's account and its rules, chats, creations, cloned voices, models, an OpenCode setup of your own, and
 # files of somebody else planted between them. What is yours has to be there byte for byte, what is Northstar's gone, and what is
 # somebody else's untouched. Five times: from the page with its window; with the models; with everything of yours; with the engine folder
-# gone; with a file in use.
+# gone; with a file in use. Then what an independent check had found (H3, H4, M1 to M5): each was seen to go wrong here first.
 #   powershell -File tests\manage_uninstall_test.ps1 -Exe <northstar.exe>     (-Pictures <folder>: how the window looked)
 param([string]$Exe = $env:NORTHSTAR_TEST_DOOR, [string]$StandIn = $env:NORTHSTAR_TEST_STANDIN, [string]$Pictures = $env:NORTHSTAR_TEST_PICTURES)
 $ErrorActionPreference = 'Stop'
@@ -16,6 +16,8 @@ $hub = "$me\.cache\huggingface\hub"; $desk = [Environment]::GetFolderPath('Deskt
 function Put($f, $text) { New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, $text, $u8) }
 function Link($f, $to, $with = '') { $x = (New-Object -ComObject WScript.Shell).CreateShortcut($f); $x.TargetPath = $to; $x.Arguments = $with; $x.Save() }
 function Until([scriptblock]$ok, [int]$sec = 60) { $t = [Diagnostics.Stopwatch]::StartNew(); while ($t.Elapsed.TotalSeconds -lt $sec) { if (& $ok) { return $true }; Start-Sleep -Milliseconds 250 }; return $false }
+# What the page sends along with the second press: the word it has just been given.
+function Word { try { [string](Get-It '/api/v1/manage/uninstall' | ConvertFrom-Json).word } catch { '' } }
 function Get-It($p) { try { return (New-Object Net.WebClient).DownloadString("$b$p") } catch { return "error: $_" } }
 function Post-It($p, $t) { $w = New-Object Net.WebClient; $w.Encoding = $u8; $w.Headers['Origin'] = $b; $w.Headers['Content-Type'] = 'application/json'; try { return $w.UploadString("$b$p", $t) } catch { $r = $_.Exception.GetBaseException().Response; if ($r) { return 'error: ' + (New-Object IO.StreamReader $r.GetResponseStream()).ReadToEnd() }; return "error: $_" } }
 function Hash($f) { if (Test-Path -LiteralPath $f) { (Get-FileHash -LiteralPath $f).Hash } else { 'gone' } }
@@ -36,7 +38,7 @@ function Make([switch]$Agent) {
     New-Item -ItemType Directory -Force $dir, "$dir\Studio\.trash" | Out-Null; Copy-Item (Join-Path $repo 'desktop') $root -Recurse; Copy-Item $Exe "$root\northstar.exe"; Get-ChildItem "$root\config" -Filter *.json | Remove-Item
     Put-StandIns $root $StandIn; Put "$root\config\paths.json" (@{ code = "$dir\Code"; studio = "$dir\Studio"; chats = "$dir\Chats" } | ConvertTo-Json)
     foreach ($f in @($mine.Keys) + @($models.Keys) + $theirs) { Put $f "made up: $f $(Get-Random)" }
-    Put "$dir\Chats\c_made0001.json" '{"id":"c_made0001","title":"One","updated":5,"messages":[{"id":"a","role":"user","text":"hello"}]}'; Put "$dir\Studio\gallery.jsonl" ''
+    Put "$dir\Chats\c_made0001.json" '{"id":"c_made0001","title":"One","updated":5,"messages":[{"id":"a","role":"user","text":"hello"}]}'; Put "$dir\Studio\gallery.jsonl" ('{"id":"up-1","job":null,"kind":"image","file":"2026/picture.png","thumb":"2026/picture.png","created":1767000000000}' + "`r`n")
     Put "$root\secrets\github-token.txt" 'made-up'; Put "$root\northstar.old-20260101120000.exe" 'old'; Put "$root\llama.cpp.before\llama-server.exe" 'old'; Put "$root\before\gateway.ps1" '# the version before'; Put "$root\THIRD-PARTY-NOTICES.md" 'licenses'; Put "$root\sd-vulkan\sd-server.exe" 'old'; Put "$root\config\mesh-models.json" '{"models":[]}'
     Put "$window\EBWebView\Default\Network\Cookies" 'made up'; Put "$window\EBWebView\Default\Cache\f_0001" 'made up'
     # A link from inside to somebody else's folder: nothing behind it may go.
@@ -66,7 +68,10 @@ function Make-Agent {
 function Ruled { @(foreach ($d in 'C:\', 'C:\Other stuff', "$env:SystemDrive\Users\Public", $dir, "$dir\Code", "$dir\Code\demo", "$dir\voices-kept") { if ((Test-Path -LiteralPath $d) -and @((Get-Acl -LiteralPath $d).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $agentSid }).Count) { $d } }) }
 # What is left, looked at with other eyes than the uninstaller's own.
 function Look($name, [switch]$Deleted, [switch]$Gone, [string[]]$But = @()) {
-    if ($Gone) { $l = @(@($mine.Keys) + @($mine.Values) + @("$dir\Studio", "$dir\Chats", "$dir\Code", "$dir\Data") | Where-Object { Test-Path -LiteralPath $_ }) + @(Get-ChildItem $dir -Filter '*-kept*' | ForEach-Object { $_.FullName }); Say (-not $l.Count) "$name everything of yours is deleted, as asked" ($l -join '; ') }
+    if ($Gone) {   # the Code projects stay: nothing says which of them Northstar made
+        $code = "$dir\Code\demo\main.py"; $l = @(@($mine.Keys) + @($mine.Values) + @("$dir\Studio", "$dir\Chats", "$dir\Data") | Where-Object { $_ -ne $code -and (Test-Path -LiteralPath $_) }) + @(Get-ChildItem $dir -Filter '*-kept*' | ForEach-Object { $_.FullName }); Say (-not $l.Count) "$name everything of yours that Northstar made is deleted, as asked" ($l -join '; ')
+        Say ((Hash $code) -eq $was[$code] -and @($end.kept | Where-Object { $_.path -eq "$dir\Code" }).Count -eq 1) "$name the Code projects are there, and named" ($end.kept | ConvertTo-Json -Compress)
+    }
     else { $l = @(foreach ($f in $mine.Keys) { if ((Hash $mine[$f]) -ne $was[$f]) { "$($mine[$f]): $(Hash $mine[$f])" } }); Say (-not $l.Count) "$name what is yours is there, byte for byte" ($l -join '; ') }
     if ($Deleted) { $l = @(foreach ($f in $models.Keys) { if ((Test-Path -LiteralPath $f) -or (Test-Path -LiteralPath $models[$f])) { $f } }); Say (-not $l.Count -and -not (Test-Path "$dir\models-kept")) "$name the models are deleted, as asked" ($l -join '; ') }
     else { $l = @(foreach ($f in $models.Keys) { if ((Hash $models[$f]) -ne $was[$f]) { "$($models[$f]): $(Hash $models[$f])" } }); Say (-not $l.Count) "$name the models are there, byte for byte" ($l -join '; ') }
@@ -80,17 +85,22 @@ function Look($name, [switch]$Deleted, [switch]$Gone, [string[]]$But = @()) {
 }
 function Clean { foreach ($n in 'Somebody else''s Northstar', 'Northstar Gateway') { Unregister-ScheduledTask $n -Confirm:$false -ErrorAction SilentlyContinue }; Remove-NetFirewallRule -DisplayName 'Somebody else''s' -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $theirLinks -ErrorAction SilentlyContinue }
 function Run-It([string[]]$more) {
-    $c = Join-Path $env:TEMP "ns-end-$(Get-Random)"; New-Item -ItemType Directory $c | Out-Null; Copy-Item "$repo\desktop\tools\uninstall.ps1", "$repo\desktop\tools\agent-lsa.ps1" $c; $script:lines = "$c\state.jsonl"
+    $c = Join-Path $env:TEMP "ns-end-$(Get-Random)"; New-Item -ItemType Directory $c | Out-Null; Copy-Item "$repo\desktop\tools\uninstall.ps1" $c; $script:lines = "$c\state.jsonl"
     $ErrorActionPreference = 'Continue'; $script:out = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$c\uninstall.ps1" -Root $root -State $lines @more 2>&1 | Out-String); $script:code = $LASTEXITCODE; Write-Host $out
     $script:end = @([IO.File]::ReadAllLines($lines) | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.end })[0]
 }
 # The uninstaller, stopped dead as soon as it begins a step: its window closed, or the PC switched off.
 function Stop-At([string]$step, [string[]]$more) {
-    $c = Join-Path $env:TEMP "ns-end-$(Get-Random)"; New-Item -ItemType Directory $c | Out-Null; Copy-Item "$repo\desktop\tools\uninstall.ps1", "$repo\desktop\tools\agent-lsa.ps1" $c; $f = "$c\state.jsonl"
+    $c = Join-Path $env:TEMP "ns-end-$(Get-Random)"; New-Item -ItemType Directory $c | Out-Null; Copy-Item "$repo\desktop\tools\uninstall.ps1" $c; $f = "$c\state.jsonl"
     $p = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $c\uninstall.ps1 -Root $root -State $f $more" -PassThru -WindowStyle Hidden
     $there = Until { (Test-Path $f) -and (Get-Content $f -Raw) -match ('"step":"' + $step + '","is":"now"') } 300
     & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null; [void]$p.WaitForExit(20000); return $there
 }
+# As Uninstall.cmd does it: the repo's own, which has to find Northstar by itself.
+function Run-Repo([string[]]$more) { $ErrorActionPreference = 'Continue'; $script:out = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$repo\desktop\tools\uninstall.ps1" @more 2>&1 | Out-String); $script:code = $LASTEXITCODE; $script:end = $null; Write-Host $out; $ErrorActionPreference = 'Stop' }
+# The whole of Northstar, answering at its address, with the new Settings or today's.
+function Up([switch]$Old) { foreach ($w in 'new', 'data-new', 'engines-new', 'downloads-new', 'frame-new', $(if ($Old) { 'manage-old' } else { 'manage-new' })) { $ErrorActionPreference = 'Continue'; $o = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$repo\scripts\engine-room.ps1" $w -Root $root 2>&1 | Out-String).Trim() -replace '\s+', ' '; $ErrorActionPreference = 'Stop'; "       ${w}: $o" } }
+function There { (Test-Path "$root\gateway.ps1") -and (Test-Path "$root\models\chat.gguf") -and [bool](Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue) -and (Get-It '/gw/status') -notmatch '^error' }
 # ---- the window, read and pressed as a screen reader does it ----
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 $A = [Windows.Automation.AutomationElement]
@@ -101,17 +111,28 @@ function Picture($name) { if (-not $Pictures) { return }; try { New-Item -ItemTy
 
 try {
     "`n== from the page, with its window"
-    Make; $e = "$repo\scripts\engine-room.ps1"
-    foreach ($w in 'new', 'data-new', 'engines-new', 'downloads-new', 'frame-new', 'manage-new') { $ErrorActionPreference = 'Continue'; $o = (& powershell -NoProfile -ExecutionPolicy Bypass -File $e $w -Root $root 2>&1 | Out-String).Trim() -replace '\s+', ' '; $ErrorActionPreference = 'Stop'; "       ${w}: $o" }
+    Make; Up
     foreach ($f in "$dir\Studio\gallery.jsonl", "$dir\Chats\c_made0001.json") { $was[$f] = Hash $f }   # the store keeps them current
     $l = Get-It '/api/v1/manage/uninstall' | ConvertFrom-Json; $keys = @($l.stays | ForEach-Object { $_.key })
     Say ($l.can -and @('studio', 'chats', 'code', 'code-chats', 'voices', 'skills', 'profile', 'others' | Where-Object { $keys -notcontains $_ }).Count -eq 0) 'the page''s lists name what is there' ($keys -join ', ')
     Say (@($l.removed | ForEach-Object { $_.key }) -contains 'window') 'and the profile of its own window' (@($l.removed | ForEach-Object { $_.key }) -join ', ')
     "       needs permission: $($l.needs_admin); Windows asks (EnableLUA): $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA); a desktop: $([Environment]::UserInteractive), session $((Get-Process -Id $PID).SessionId)"
-    $r = Post-It '/api/v1/manage/uninstall' '{"models":false}'; "       $r"
+    # The old address beside it (H3), and one request that nobody confirmed (M5). Each had removed everything, this one with the models.
+    $r = Post-It '/gw/uninstall' '{"confirm":"REMOVE","deleteMyFiles":true}'; Say ($r -match 'new Settings') 'H3: the old address is closed while the new Settings is on, and says where it is' $r
+    Say ((Get-It '/gw/uninstall') -match '"moved":true') 'H3: and today''s page is told so' (Get-It '/gw/uninstall')
+    foreach ($t in '{"models":true}', '{"models":true,"word":"0123456789abcdef0123456789abcdef"}') { $r = Post-It '/api/v1/manage/uninstall' $t; Say ($r -match 'expired') 'M5: a request without the word is refused' $r }
+    Start-Sleep 12; Say ((There) -and -not (Win)) 'H3, M5: and nothing has happened' (Words (Win))
+    $r = Post-It '/api/v1/manage/uninstall' (@{ models = $true; word = (Word) } | ConvertTo-Json -Compress); "       $r"
+    if ($r -match '"started":true') {   # somebody at the PC stops it
+        $t = Words (Win); Picture 'uninstall-0'; Say ($t -match 'Uninstalling starts in \d seconds?\. Models are deleted permanently') 'M5: its window counts down and says what goes' $t
+        Say (Until { (Get-It '/api/v1/manage/uninstall') -match '"state":"waiting"' } 5) 'M5: the page says that it waits' (Get-It '/api/v1/manage/uninstall')
+        Say (Press-It (Win) 'Cancel') 'M5: Cancel is there'; Say (Until { (Words (Win)) -match 'Nothing was changed.*canceled' } 5) 'M5: and stops it' (Words (Win)); Start-Sleep 10; Say (There) 'M5: nothing was changed' (Words (Win)); Say (Press-It (Win) 'Close') 'M5: then Close'
+        Say (Until { -not (Win) -and (Get-It '/api/v1/manage/uninstall') -match '"now":null' } 15) 'M5: the page can start again'
+    }
+    $r = Post-It '/api/v1/manage/uninstall' (@{ models = $false; word = (Word) } | ConvertTo-Json -Compress); "       $r"
     if ($r -match '"started":true') {
         Say ([bool](Win)) 'its window is on the desktop' (Words (Win)); Picture 'uninstall-1'
-        Say (Until { (Words (Win)) -match 'Northstar is uninstalled|except for this|too early|Nothing was changed' } 240) 'and it comes to an end' (Words (Win)); Start-Sleep 1; $t = Words (Win); Picture 'uninstall-2'
+        Say (Until { (Words (Win)) -match 'Northstar is uninstalled|Not everything could be removed|stopped before completion|Nothing was changed' } 240) 'and it comes to an end' (Words (Win)); Start-Sleep 1; $t = Words (Win); Picture 'uninstall-2'
         Say ($t -match 'Northstar is uninstalled') 'it says "Northstar is uninstalled" (review problem 364)' $t
         Say ($t -match 'voices-kept' -and $t -match [regex]::Escape("$dir\Studio") -and $t -match 'models-kept') 'with the places of what is yours' $t
         Say ((Get-It '/gw/status') -match '^error') 'Northstar no longer answers'
@@ -139,8 +160,8 @@ try {
     Run-It @('-Yes'); Say ($code -eq 0 -and $end.end -eq 'good') 'once more changes nothing' $out; $l = @(foreach ($f in $mine.Keys) { if ((Hash $mine[$f]) -ne $was[$f]) { $f } }); Say (-not $l.Count) 'and what is yours is still there' ($l -join ', '); Clean
 
     "`n== everything of yours too"
-    # Somebody else's folder with a link to it in your Studio, and one of yours that is only a link in the engine folder.
-    Make; & cmd.exe /d /c mklink /J "`"$dir\Studio\there`"" "`"$top\beside`"" | Out-Null; Put "$dir\Data\northstar.db" 'made up'
+    # One of your folders is only a link in the engine folder. (A link in Studio: below, M2.)
+    Make; Put "$dir\Data\northstar.db" 'made up'
     & cmd.exe /d /c rmdir /s /q "`"$root\image-models`""; Put "$top\big disk\own.gguf" 'on another disk'; & cmd.exe /d /c mklink /J "`"$root\image-models`"" "`"$top\big disk`"" | Out-Null
     Run-It @('-Yes', '-DeleteMyFiles'); Say ($code -eq 0 -and $end.end -eq 'good') 'it ends well' $out
     Look 'with everything:' -Deleted -Gone
@@ -160,9 +181,60 @@ try {
         Look 'with a file in use:' -But $held
     } finally { $h.Dispose() }
     Run-It @('-Yes'); Say ($code -eq 0 -and -not (Test-Path $held)) 'and the second time it goes' $out; Clean
+    Say (-not (Test-Path 'HKLM:\SOFTWARE\Northstar')) 'no note of it stays in the registry'
     Say ((Get-ChildItem $env:TEMP -Filter 'northstar-uninstall-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Raw) -match 'Northstar is removed') 'the last line is in the log too'
+
+    "`n== H4: stopped half way in a folder of its own choice, then Uninstall.cmd"
+    foreach ($at in 'start', 'files', 'agent') {
+        Make -Agent:($at -eq 'agent'); Say (Stop-At $at @('-Yes')) "H4: stopped at '$at'"
+        # The task is gone from the step 'start' on; 'start' itself may have got that far or not.
+        Run-Repo @('-Yes'); Say ($code -eq 0 -and $out -match 'Northstar is removed') "H4: after '$at' it finds it again and finishes" $out
+        Look "H4, after '$at':"
+        Say (-not (Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue) -and ($at -ne 'agent' -or -not @(Ruled).Count)) "H4, after '$at': the agent's account and rules are gone" ((Ruled) -join ', '); Clean
+    }
+    Say (-not (Test-Path 'HKLM:\SOFTWARE\Northstar')) 'H4: the note is gone with it'
+    Run-Repo @('-Yes'); Say ($code -eq 0 -and $out -match 'No Northstar was found' -and $out -notmatch 'is removed') 'H4: with none there it says so, never "removed"' $out
+    Run-Repo @('-Plan'); Say ($out -match 'No Northstar folder was found') 'H4: in the plan too' $out
+
+    "`n== M1: a folder in paths.json that is a whole drive, and one with years of other things"
+    $vhd = "$env:TEMP\small.vhdx"; $dp = "$env:TEMP\dp.txt"; [IO.File]::WriteAllText($dp, "create vdisk file=`"$vhd`" maximum=200 type=expandable`r`nselect vdisk file=`"$vhd`"`r`nattach vdisk`r`ncreate partition primary`r`nformat fs=ntfs quick label=small`r`nassign letter=X`r`n"); "       $((& diskpart.exe /s $dp | Out-String).Trim() -replace '\s+', ' ')"
+    function Own-Rule($f) { Put $f 'x'; & icacls.exe $f /deny '*S-1-5-32-546:(R)' /Q | Out-Null }
+    function Has-Rule($f) { @((Get-Acl -LiteralPath $f).Access | Where-Object { $_.AccessControlType -eq 'Deny' -and -not $_.IsInherited }).Count -eq 1 }
+    Make -Agent; Own-Rule 'X:\family\private.txt'; Own-Rule "$top\Projects\old\private.txt"; Say (Has-Rule 'X:\family\private.txt') 'M1: a file on that drive has a rule of its own'
+    Put "$root\config\paths.json" (@{ code = 'X:\.'; studio = "$dir\Studio"; chats = "$top\Projects" } | ConvertTo-Json); & icacls.exe "$top\Projects" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*${who}:(OI)(CI)F" "*${agentSid}:(RA,S)" /Q | Out-Null
+    Run-It @('-Yes'); Say ($code -eq 0 -and $end.end -eq 'good') 'M1: it ends well' $out
+    Say (Has-Rule 'X:\family\private.txt') 'M1: nothing on that drive lost its rule'; Say (Has-Rule "$top\Projects\old\private.txt") 'M1: nor did a file in a folder that the set-up had locked'
+    Say (-not (Get-Acl "$top\Projects").AreAccessRulesProtected -and -not (Get-Acl $dir).AreAccessRulesProtected) 'M1: those folders themselves have their usual rights again'; Clean
+    Make -Agent; & icacls.exe "$top\Projects" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-546:(OI)(CI)R' /Q | Out-Null; Own-Rule "$top\Projects\old\private.txt"; Put "$root\config\paths.json" (@{ code = "$top\Projects"; studio = "$dir\Studio"; chats = "$dir\Chats" } | ConvertTo-Json)
+    Run-It @('-Yes'); Say ((Get-Acl "$top\Projects").AreAccessRulesProtected -and (Has-Rule "$top\Projects\old\private.txt")) 'M1: a folder with a lock of your own keeps it' ((& icacls.exe "$top\Projects" | Out-String)); Clean
+
+    "`n== M2: delete my files, in folders with other things in them"
+    Make; Put "$dir\Data\northstar.db" 'made up'; $own = "$top\Projects\thesis\mine.txt", "$dir\Studio\2026\holiday.jpg", "$dir\Studio\notes.txt", "$dir\Chats\letter.json", "$dir\Data\map.pdf"; foreach ($f in $own) { Put $f "own $f" }; & cmd.exe /d /c mklink /J "`"$dir\Studio\there`"" "`"$top\beside`"" | Out-Null
+    Put "$root\config\paths.json" (@{ code = "$top\Projects"; studio = "$dir\Studio"; chats = "$dir\Chats" } | ConvertTo-Json)
+    Run-It @('-Yes', '-DeleteMyFiles'); Say ($code -eq 0 -and $end.end -eq 'good') 'M2: it ends well' $out
+    $l = @($own | Where-Object { -not (Test-Path -LiteralPath $_) -or [IO.File]::ReadAllText($_) -ne "own $_" }); Say (-not $l.Count -and (Test-Path "$dir\Studio\there") -and (Hash "$top\beside\deep\file.txt") -eq $was["$top\beside\deep\file.txt"]) 'M2: what Northstar did not make is all there' ($l -join '; ')
+    $l = @("$dir\Studio\2026\picture.png", "$dir\Studio\gallery.jsonl", "$dir\Chats\c_made0001.json", "$dir\Data\northstar.db", "$root\models\chat.gguf" | Where-Object { Test-Path -LiteralPath $_ }); Say (-not $l.Count) 'M2: what it made is gone' ($l -join '; ')
+    $k = @($end.kept | ForEach-Object { $_.path }); Say (@("$top\Projects", "$dir\Studio", "$dir\Chats", "$dir\Data" | Where-Object { $k -notcontains $_ }).Count -eq 0 -and $out -match 'holiday\.jpg' -and @($end.kept | Where-Object { $_.name -match 'did not create' }).Count -eq 3) 'M2: and it says what stays and where' ($end.kept | ConvertTo-Json -Compress); Clean
+
+    "`n== M3: a paths.json that can't be read"
+    Make; Put "$root\config\paths.json" '{ "code": "C:\\ns-end", broken'
+    foreach ($w in @('-Plan'), @('-Yes', '-DeleteMyFiles')) { Run-It $w; Say ($code -eq 1 -and $out -match "paths\.json can't be read" -and $out -notmatch 'C:\\Northstar\\') "M3: $w stops with a sentence" $out }
+    Say ($end.end -eq 'no' -and $end.why -match 'Nothing was changed') 'M3: the window gets it too' ($end | ConvertTo-Json -Compress); Say ((Test-Path "$root\gateway.ps1") -and (Test-Path "$dir\Studio\2026\picture.png") -and [bool](Get-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue)) 'M3: nothing was changed'; Clean
+
+    "`n== M4: what lies in Northstar's folder is not run, and is not believed about other accounts"
+    Make; $ran = 'C:\Windows\Temp\ns-ran.txt'; Remove-Item $ran -ErrorAction SilentlyContinue
+    foreach ($f in 'llm-config.ps1', 'tools\person.ps1', 'tools\agent-lsa.ps1', 'tools\at-desk.ps1', 'mode.ps1') { Add-Content "$root\$f" "`n'ran $($f.Replace('\', '-'))' | Out-File -Append $ran" }
+    New-Item -ItemType Directory -Force 'C:\Other stuff' | Out-Null; & icacls.exe 'C:\Other stuff' /grant "*${who}:(OI)(CI)F" /Q | Out-Null; $n = @((Get-Acl 'C:\Other stuff').Access | Where-Object { -not $_.IsInherited }).Count
+    Put "$root\config\agent-sandbox.json" (@{ user = 'NorthstarAgent'; sid = $who; ownerSid = $who; denied = @('C:\Other stuff'); granted = @(); refused = @(); seen = @() } | ConvertTo-Json)
+    Run-It @('-Plan'); Run-Repo @('-Plan'); Run-Repo @('-Yes'); Say ($code -eq 0 -and $out -match 'Northstar is removed' -and -not (Test-Path $ran)) 'M4: nothing of it ran' "$(Get-Content $ran -ErrorAction SilentlyContinue) $out"
+    Say (@((Get-Acl 'C:\Other stuff').Access | Where-Object { -not $_.IsInherited }).Count -eq $n) 'M4: a rule of another account stays, whatever the file says' (& icacls.exe 'C:\Other stuff' | Out-String); Look 'M4:'; Clean
+
+    "`n== H3: today's Settings still uninstalls from its address, and never your files"
+    Make; Up -Old; $r = Post-It '/gw/uninstall' '{"confirm":"REMOVE","deleteMyFiles":true}'; Say ($r -match 'does not delete your files') 'H3: deleteMyFiles is refused' $r; Start-Sleep 5; Say (There) 'H3: and nothing has happened'
+    $r = Post-It '/gw/uninstall' '{"confirm":"REMOVE"}'; Say ($r -match '"ok":true') 'H3: without it, it starts' $r; Say (Until { -not (Test-Path "$root\gateway.ps1") -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue) } 120) 'H3: and removes Northstar'
+    Say (Until { -not (Test-Path 'HKLM:\SOFTWARE\Northstar') } 120) 'H3: to its end'; foreach ($f in "$dir\Studio\gallery.jsonl", "$dir\Chats\c_made0001.json") { $was[$f] = Hash $f }; Look 'H3:'
 } catch { "  FAIL it stopped: $_ $($_.ScriptStackTrace)"; $script:bad++ }
-finally { Clean; Stop-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue; Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue | Remove-LocalUser; Remove-Item -LiteralPath $oc, $sys, 'C:\Northstar-not', 'C:\Other stuff' -Recurse -Force -ErrorAction SilentlyContinue }
+finally { Clean; Stop-ScheduledTask 'Northstar Gateway' -ErrorAction SilentlyContinue; Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue | Remove-LocalUser; if (Test-Path HKLM:\SOFTWARE\Northstar) { Remove-Item HKLM:\SOFTWARE\Northstar -Recurse }; Remove-Item -LiteralPath $oc, $sys, 'C:\Northstar-not', 'C:\Other stuff' -Recurse -Force -ErrorAction SilentlyContinue }
 if ($bad) { "$bad failed"; exit 1 }
 'all passed'
 exit 0
