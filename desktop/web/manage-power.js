@@ -79,7 +79,7 @@ export default { id: 'power', title: 'Power and cost', make(body, m, sec) {
     card.hidden = most <= 1e-9; ends.firstChild.textContent = dated(p.days[0].day); drawDay();
     words(head, 'Usage by feature: ' + SPANS.find(s => s[0] === span)[1].toLowerCase());
     const l = Object.entries(p.sums[span]).filter(([k, wh]) => wh > 0 && (k !== 'idle' || all())).sort((a, b) => b[1] - a[1]).map(([k, wh]) => ({ k, wh })); rows.set(l); by.hidden = !l.length; none.hidden = !!l.length;
-    words(since, p.since ? `Measured since ${dated(p.since, true)}.${p.guessed ? ' Estimated data from earlier versions is not shown.' : ''}` : 'No data yet.');
+    words(since, p.since ? `Measured since ${dated(p.since, true)}.${p.guessed ? ' Data recorded by earlier versions is not shown.' : ''}` : 'No data yet.');
     there(rest, true, () => body.append(rest));
   }
   function now() {

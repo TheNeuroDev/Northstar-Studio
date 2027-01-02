@@ -27,7 +27,7 @@ export function line(d) {
     case 'done': return use ? `Ready for ${use}` : 'Ready';
     case 'paused': return dot('Paused', of(d));
     case 'failed': return `${d.why || 'Download incomplete.'}${d.have && (d.can || []).includes('go-on') ? ` Received data is kept (${of(d)}).` : ''}`;
-    case 'stopped': return 'Stopped. Partial files were deleted.';
+    case 'stopped': return 'Canceled. Partial files were deleted.';
     default: return '';
   }
 }
@@ -73,7 +73,7 @@ function make() {
       const can = (d.can || []).filter(k => k === 'stop' || ACTS[k]), had = r.acts.contains(document.activeElement);
       for (const [k, b] of all) if (!can.includes(k)) { b.remove(); all.delete(k); }
       can.forEach((k, i) => {
-        if (!all.has(k)) all.set(k, k === 'stop' ? twice('Stop', null, () => d.up ? d.stop() : go('stop'), { again: 'Press again to stop and delete', cls: 'small', busy: 'Stopping' }) : button('small', ACTS[k][0], () => press(k)));
+        if (!all.has(k)) all.set(k, k === 'stop' ? twice('Cancel', null, () => d.up ? d.stop() : go('stop'), { again: 'Press again to cancel and delete', cls: 'small', busy: 'Canceling' }) : button('small', ACTS[k][0], () => press(k)));
         if (r.acts.children[i] !== all.get(k)) r.acts.insertBefore(all.get(k), r.acts.children[i] || null); face(k);
       });
       r.acts.hidden = !can.length; if (had && !r.acts.contains(document.activeElement)) r.acts.querySelector('button')?.focus();

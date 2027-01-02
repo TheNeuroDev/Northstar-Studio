@@ -60,7 +60,7 @@ const PARTS = {
       G.gone = G.away = true; f.drop(); await until('nobody answers: that is right', async () => /Northstar no longer answers here/.test(await p.locator('.away').innerText()) && /That is right/.test(await p.locator('.away').innerText()), 25000);
       ok('not "start it again"', !/isn't running|Start it again/.test(await p.locator('.away').innerText())); await shot('uninstall-gone');
     }, { set: NEW() });
-    await part('uninstall, opened while it goes', WIDE, async t => { await open(t); await t.until('a page that is opened meanwhile says so too', async () => /being removed/.test(await t.p.locator(`${S} .un-says`).innerText())); }, { set: NEW((G, un) => { un.now = { state: 'running', parts: [] }; }) });
+    await part('uninstall, opened while it goes', WIDE, async t => { await open(t); await t.until('a page that is opened meanwhile says so too', async () => /Uninstalling/.test(await t.p.locator(`${S} .un-says`).innerText())); }, { set: NEW((G, un) => { un.now = { state: 'running', parts: [] }; }) });
   },
   async phone() {
     await part('uninstall, iPhone', PHONE, async t => {

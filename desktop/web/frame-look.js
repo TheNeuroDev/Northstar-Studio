@@ -48,7 +48,7 @@ export function controls() {
     toggle('Hints', 'One per page, on first visit', () => own.hints, on => keep({ hints: on, seen: on ? [] : own.seen })),
   ], s = el('section'); s.append(el('h3', null, 'Compatibility'),
     toggle('Open Studio and Code as separate pages', 'Use this if typing or scrolling in them fails on this device', () => own.full, full => keep({ full })),
-    button('row', 'Use the previous interface on this device', leave));
+    button('row', 'Back to the old look on this device', leave));
   now.forEach(f => f()); return [...l, s];
 }
 win.body.replaceChildren(...controls());

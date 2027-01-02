@@ -17,17 +17,17 @@ const PARTS = {
       ok('every kind has its line', await p.locator(S + '[data-k]').count() === 11 && /64 GB/.test(await kind('studio').innerText()), await kind('studio').innerText()); await shot(`storage-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
       // Counted again: the last numbers stay, the rows stay the same ones, and the end is told.
       await kind('models').evaluate(r => { r.mine = true; }); G.m.countMs = 900; await p.click(S + '>> text=Recalculate'); await until('it says that it counts', async () => /Recalculating/.test(await text(S)) && await p.locator(S + 'button:has-text("Recalculate")').isDisabled());
-      ok('with the last numbers', /58 GB/.test(await kind('models').innerText())); G.m.storage.kinds[3].bytes = 70e9; await until('then the new ones', async () => /70 GB/.test(await kind('models').innerText()) && /Counted just now/.test(await text(S)));
+      ok('with the last numbers', /58 GB/.test(await kind('models').innerText())); G.m.storage.kinds[3].bytes = 70e9; await until('then the new ones', async () => /70 GB/.test(await kind('models').innerText()) && /Calculated just now/.test(await text(S)));
       ok('in the same rows', await kind('models').evaluate(r => r.mine === true)); await wait(300);
       // For good, with a second press.
-      const del = kind('deleted').locator('button'); await del.click(); ok('deleting for good asks once more', /for good/.test(await del.innerText()) && !G.did.some(d => d[1].do === 'empty')); await del.click();
+      const del = kind('deleted').locator('button'); await del.click(); ok('deleting for good asks once more', /permanently/.test(await del.innerText()) && !G.did.some(d => d[1].do === 'empty')); await del.click();
       await until('and then does it', async () => G.did.some(([u, b]) => u === '/api/v1/manage/storage' && b.do === 'empty') && !(await del.isVisible()));
       await kind('models').locator('button').click(); await until('a line leads to its models', () => p.evaluate(() => document.activeElement?.id === 'mg-models-h'));
       await kind('code').locator('button').click(); await until('or to its section', async () => await p.evaluate(() => document.body.dataset.at) === 'code');
     }, { ...at, set: on() });
     // (The count begins while the page still comes in, and has to go on after that.)
     await part('storage, the first count', PHONE, async ({ p, G, f, until, text }) => {
-      await until('it says that it counts for the first time', async () => /first time/.test(await text('#mg-storage')) && /…/.test(await text('#mg-storage [data-k="studio"]')));
+      await until('it says that it counts for the first time', async () => /Calculating\. This can take/.test(await text('#mg-storage')) && /…/.test(await text('#mg-storage [data-k="studio"]')));
       await until('and shows what came out', async () => /64 GB/.test(await text('#mg-storage [data-k="studio"]')), 15000);
     }, { ...at, set: on(G => { G.m.storage.counted = null; G.m.countMs = 6000; }) });
     await part('storage, another account', PHONE, async ({ p, ok, until }) => {
@@ -46,7 +46,7 @@ const PARTS = {
     }, { ...at, set: on(G => { G.m.here = false; }) });
     for (const [name, dev] of SETS) await part('this Northstar, ' + name, dev, async ({ p, G, ok, until, shot, text }) => {
       const H = '#mg-here ', health = () => text(H + '#mg-health'); await until('all is well, in one line', async () => /^All services responding$/m.test(await health())); ok('which one it is', /1\.0\.0-test/.test(await text(H)) && /TEST-PC/.test(await text(H)) && /abc1234/.test(await text(H)));
-      const more = p.locator(H + '#mg-health button'); await more.click(); await until('what was looked at is behind a press', async () => /enough room/.test(await text(H + '.mg-lines')) && await more.getAttribute('aria-expanded') === 'true'); await shot(`here-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
+      const more = p.locator(H + '#mg-health button'); await more.click(); await until('what was looked at is behind a press', async () => /Sufficient space on every drive/.test(await text(H + '.mg-lines')) && await more.getAttribute('aria-expanded') === 'true'); await shot(`here-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
       await more.click(); await more.click(); await wait(500); await until('three quick presses end open', async () => await p.locator(H + '.mg-lines').isVisible() && await p.locator(H + '.mg-lines').evaluate(l => l.offsetHeight > 80)); await more.click(); await until('and it closes', async () => !(await p.locator(H + '.mg-lines').count()));
       // Something is wrong: said in one line, the raw words only in the details.
       G.m.health = { ...G.m.health, good: false, lines: [{ is: 'look', text: 'D: has only 12 GB left. A model can take more than that.', more: '' }, { is: 'look', text: 'Something went wrong 23 times in the last day. If Northstar works as it should, there is nothing to do.', more: '2026-12-31 music failed: os error 5' }, ...G.m.health.lines.slice(1)] };
