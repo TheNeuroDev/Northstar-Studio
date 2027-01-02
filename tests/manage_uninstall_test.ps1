@@ -94,7 +94,7 @@ function Stop-At([string]$step, [string[]]$more) {
     $c = Join-Path $env:TEMP "ns-end-$(Get-Random)"; New-Item -ItemType Directory $c | Out-Null; Copy-Item "$repo\desktop\tools\uninstall.ps1" $c; $f = "$c\state.jsonl"
     $p = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $c\uninstall.ps1 -Root $root -State $f $more" -PassThru -WindowStyle Hidden
     $there = Until { (Test-Path $f) -and (Get-Content $f -Raw) -match ('"step":"' + $step + '","is":"now"') } 300
-    & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null; [void]$p.WaitForExit(20000); return $there
+    & cmd.exe /d /c "taskkill /PID $($p.Id) /T /F >nul 2>&1"; if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }; return $there   # through cmd: a child that ended a moment ago is an error here
 }
 # As Uninstall.cmd does it: the repo's own, which has to find Northstar by itself.
 function Run-Repo([string[]]$more) { $ErrorActionPreference = 'Continue'; $script:out = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$repo\desktop\tools\uninstall.ps1" @more 2>&1 | Out-String); $script:code = $LASTEXITCODE; $script:end = $null; Write-Host $out; $ErrorActionPreference = 'Stop' }
