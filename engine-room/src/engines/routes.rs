@@ -220,7 +220,7 @@ pub async fn status(door: &Arc<Door>, e: &Arc<Engines>) -> Value {
         "engine": engine, "ready": ready, "profile": profile, "profile_label": profile.as_ref().filter(|p| m.profile(p).is_some()).map(|p| m.label(p)), "image": image,
         "llm": llm, "code": llm && ready && ws, "talk": on == Some(&Need::Talk), "talk_ready": ready && on == Some(&Need::Talk), "code_loaded": llm && ready && code_same,
         "speech": s.speech.0, "speech_error": s.speech.1, "busy": busy, "pending": s.line.iter().filter(|j| j.kind.ends_with("_gen")).count(), "running": running, "switching": switching,
-        "answering": e.answers.now().max(e.talks.now()), "parked": s.stopped, "cost": cost, "queue": true, "waiting": s.line.iter().filter(|j| j.state == State::Waiting).count(), "holds": s.holds,
+        "answering": e.answers.now().max(e.talks.now()), "parked": s.stopped, "cost": cost, "queue": true, "wish": s.wish.as_ref().map(Need::write), "waiting": s.line.iter().filter(|j| j.state == State::Waiting).count(), "holds": s.holds,
     });
     if let Value::Object(set) = set { o.extend(set); }
     if let Some(n) = saved { o.insert("saved".into(), n.into()); }

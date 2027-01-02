@@ -264,7 +264,9 @@ async fn programs_reach_the_model_with_their_key_and_nothing_else() {
     assert!(m.old.heard.lock().unwrap().is_empty());
     // Clip takes the card: only when it is free, and only while it says so.
     assert_eq!(m.gateway("POST", "/hold", json!({ "holder": "clip", "engine": "llm" })).await.1["ok"], false);
-    assert_eq!(m.gateway("POST", "/hold", json!({ "holder": "mesh" })).await.1["ok"], true);
+    let mut has = json!(false); // the picture is done in the store a moment before its engine is free: who wants the card asks again, as the gateway does
+    for _ in 0..100 { has = m.gateway("POST", "/hold", json!({ "holder": "mesh" })).await.1["ok"].clone(); if has == true { break; } tokio::time::sleep(Duration::from_millis(100)).await; }
+    assert_eq!(has, true);
     m.gateway("POST", "/free", json!({ "holder": "mesh" })).await;
     m.ask("POST", "/sdcpp/v1/img_gen", &[("x-northstar-ask", "j_00000009"), ("x-northstar-meta", r#"{"profile":"fast"}"#)], picture("after")).await;
     tokio::time::sleep(Duration::from_millis(700)).await;

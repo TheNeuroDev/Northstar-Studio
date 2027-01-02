@@ -49,9 +49,12 @@ function isLoading(n) {
 const audioName = e => (S.st && S.st.audio && S.st.audio[e]) || ENGINE_LABEL[e];
 const sameNeed = (a, b) => a && b && a.engine === b.engine && (a.profile || null) === (b.profile || null);
 
-async function ensure(need, label, run) {
-  if (isReady(need)) return run();
-  S.pending = { need, label, run, t0: Date.now(), requested: false, llm: false, error: null, retryAt: 0 };
+// Made in turn from the list on your computer: nothing waits in this page, and nothing here needs the model to be ready.
+const IN_LINE = ['image', 'edit', 'video', 'voice', 'music', 'upscale'];
+async function ensure(need, label, run, mode) {
+  if (isReady(need) || (lineOn() && IN_LINE.includes(mode))) return run();
+  if (S.pending && S.pending.run !== run && !sameNeed(S.pending.need, need)) toast(`Only one thing can wait here: ${S.pending.label} won't start now.`, 'info', 4500);
+  S.pending = { need, label, run, mode, t0: Date.now(), requested: false, llm: false, error: null, retryAt: 0 };
   S.dismissed = null;
   renderEngine();
   await requestSwitch(false);
@@ -59,7 +62,7 @@ async function ensure(need, label, run) {
 }
 async function requestSwitch(force) {
   const p = S.pending; if (!p) return;
-  p.requested = true; p.llm = false; p.error = null;
+  p.requested = true; p.askedAt = Date.now(); p.llm = false; p.error = null;
   try {
     const r = await api.use(p.need.engine, p.need.profile, force); p.wait = false; p.inst = '';
     if (r && r.ready) { await refreshStatus(); return; }
@@ -88,6 +91,9 @@ function onStatus() {
   const sw = S.st && S.st.switching;
   if (sw && sw.stage === 'error' && sw.engine === p.need.engine && (sw.profile || null) === (p.need.profile || null) && p.requested) {
     p.error = sw.error || 'The model did not load.'; p.requested = false;
+  } else if (p.requested && !switching() && S.reachable && S.st && (S.st.ready || S.st.engine === 'off') && !S.st.wish && Date.now() - p.askedAt > 4000) {
+    // It was on its way, and something else has the card now: say so. A message sent much later by itself is worse than none.
+    p.error = 'Something else needed the graphics card first.'; p.requested = false;
   } else if (!p.requested && !p.llm && !p.error && !switching() && Date.now() > p.retryAt) {
     requestSwitch(false);
   }
@@ -257,7 +263,7 @@ function renderOverlay() {
     // Never stopped by itself: the new job waits here, unless "Run now instead" is pressed.
     show = true;
     title.innerHTML = 'Waiting for <em>the GPU.</em>';
-    text.textContent = `${runningWord(st)} is still being made. Yours starts by itself after that, as long as this page stays open.${matchMedia('(pointer: coarse)').matches ? ' A phone that is locked or shows another app holds it up: then it starts when you come back.' : ''} Running it now stops the other one, and it is lost.`;
+    text.textContent = `${runningWord(st)} is still being made. Yours starts by itself after that, as long as this page stays open.${matchMedia('(pointer: coarse)').matches ? ' A phone that is locked or shows another app holds it up: then it starts when you come back.' : ''} ${lineOn() ? 'Run it now, and the other one starts over after yours.' : 'Running it now stops the other one, and it is lost.'}`;
     $('#wakeLabel').textContent = 'Run now instead'; go.disabled = false;
     go.onclick = () => requestSwitch(true).then(pollStatusSoon);
   } else if (p && p.error) {
