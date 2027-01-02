@@ -70,10 +70,26 @@ fn a_link_is_not_counted_and_not_followed() {
     assert_eq!(count(&pc.at()).models, 10);
 }
 #[test]
+fn a_word_starts_it_once_and_not_for_long() {
+    let e = End::default();
+    let (a, b) = (e.word().unwrap(), e.word().unwrap());
+    assert!(a != b && a.len() == 32 && !e.used("") && !e.used(&a[1..]));
+    assert!(e.used(&a), "another page that asked since takes nothing away");
+    assert!(!e.used(&a) && !e.used(&b), "once, and then no older one either");
+    let c = e.word().unwrap();
+    e.words.lock().unwrap()[0].0 = Instant::now().checked_sub(WORD).unwrap();
+    assert!(!e.used(&c), "too old");
+    for _ in 0..100 { e.word().unwrap(); }
+    assert!(e.words.lock().unwrap().len() <= 32);
+}
+#[test]
 fn what_the_window_says_becomes_what_the_page_shows() {
     let is = |s: &str, w: &str| { let (v, c) = read(s, w); (v["state"].as_str().unwrap().to_string(), c) };
     assert_eq!(is("", ""), ("asking".into(), false));
     assert_eq!(is("", "open\nasking\n"), ("asking".into(), false));
+    assert_eq!(is("", "open\n"), ("waiting".into(), false));
+    assert_eq!(is("", "open\nwaiting\n"), ("waiting".into(), false), "it counts down before anything begins");
+    assert_eq!(is("", "open\nwaiting\nno\nclosed\n"), ("no".into(), true), "canceled");
     assert_eq!(is("", "open\r\nasking\r\nno\r\n"), ("no".into(), false));
     assert_eq!(is("", "open\nasking\nno\nclosed\n"), ("no".into(), true));
     assert_eq!(is("", "open\nasking\nno\nasking\nrunning\nclosed\n"), ("running".into(), true), "the window may be closed while it goes on");

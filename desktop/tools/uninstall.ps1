@@ -580,14 +580,14 @@ if (-not $DeleteModels) { foreach ($x in $moveModels) { Hold-On $x[0] }; foreach
 
 $hasAgent = $agentExists -or $sb
 $steps = @(
-    @('stop', 'Northstar and its AI engines stop'),
-    @('start', 'Its start with Windows, its shortcuts and its remote connection'),
-    @('keep', 'Your own things are put aside'),
-    @('files', 'The program, the engines and your settings'),
-    @('models', 'Your models'),
-    @('mine', 'Your files'),
-    @('agent', 'The separate Windows account of Code''s agent (this can take some minutes)'),
-    @('look', 'A last look for anything left behind')
+    @('stop', 'Stopping Northstar and its engines'),
+    @('start', 'Removing the start with Windows, shortcuts and remote access'),
+    @('keep', 'Moving your files out of the program folder'),
+    @('files', 'Deleting the program, engines and settings'),
+    @('models', 'Deleting your models'),
+    @('mine', 'Deleting your files'),
+    @('agent', 'Removing the Windows account of Code''s agent (can take several minutes)'),
+    @('look', 'Checking for remaining items')
 ) | Where-Object { switch ($_[0]) { 'keep' { -not $DeleteMyFiles } 'models' { [bool]$DeleteModels } 'mine' { [bool]$DeleteMyFiles } 'agent' { $hasAgent } default { $true } } }
 if ($found) { Save-Note $NorthstarRoot $at $paths $sb }
 Tell ([ordered]@{ plan = @($steps | ForEach-Object { [ordered]@{ key = $_[0]; text = $_[1] } }) })
@@ -705,7 +705,7 @@ foreach ($p in $still) { if ($p -and (Test-Here $p) -and -not @($Left | Where-Ob
 foreach ($x in @($paths.studio, 'Pictures, videos, speech and music'), @($paths.chats, 'Your chats'), @($paths.data, 'The store behind your chats and gallery'), @($paths.code, 'Your Code projects'), @("$($paths.data)-try", 'A trial copy of your data'), @($ocData, 'Chats of OpenCode, the program behind Code, from your own account')) { if (Test-Folder $x[0]) { Note-Kept $x[1] $x[0] } }
 foreach ($n in $KeptNames.Keys) { if (Test-Here "$keep\$n") { Note-Kept $KeptNames[$n] "$keep\$n" } }
 if (-not $eng -and -not $odd -and (Test-Folder $NorthstarRoot)) { $others += $NorthstarRoot }   # what Northstar was in, with only somebody else's files left
-foreach ($p in $others) { if (Test-Here $p) { Note-Kept 'Not Northstar''s, so it was not touched' $p } }
+foreach ($p in $others) { if (Test-Here $p) { Note-Kept 'Not created by Northstar' $p } }
 Finish 'look'
 
 if ($Left.Count) { Write-Output "NOT fully removed (a file may be in use; restart the PC and run this again): $(@($Left | ForEach-Object { "$($_.what) ($($_.why))" }) -join '; ')" }

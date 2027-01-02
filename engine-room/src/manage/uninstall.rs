@@ -103,21 +103,42 @@ fn filled(dir: &Path) -> bool { let mut l = vec![dir.to_path_buf()]; while let S
 
 #[derive(Default)]
 pub struct End { sizes: Mutex<Option<(Instant, Sizes)>>, counting: AtomicBool, /// What the window says: null, or { state, parts }.
-    now: Mutex<Value> }
+    now: Mutex<Value>, /// The words that GET gave out and nobody has used (`word`), the oldest first.
+    words: Mutex<Vec<(Instant, String)>> }
+/// How long such a word counts. The page asks for one at the second press and brings it back at once.
+const WORD: Duration = Duration::from_secs(60);
 impl End {
+    /// A word that starts the uninstaller once. So no single request that something sends blindly removes Northstar.
+    fn word(&self) -> Option<String> {
+        let mut b = [0u8; 16];
+        getrandom::fill(&mut b).ok()?;
+        let w: String = b.iter().map(|b| format!("{b:02x}")).collect();
+        let mut l = self.words.lock().ok()?;
+        l.retain(|w| w.0.elapsed() < WORD);
+        if l.len() >= 32 { l.remove(0); } // other open pages ask too; only the newest ones matter
+        l.push((Instant::now(), w.clone()));
+        Some(w)
+    }
+    /// Was this given out a moment ago? After that no word counts any more.
+    fn used(&self, word: &str) -> bool {
+        let Ok(mut l) = self.words.lock() else { return false };
+        let good = l.iter().any(|w| w.0.elapsed() < WORD && w.1 == word);
+        if good { l.clear(); }
+        good
+    }
     fn now(&self) -> Value { self.now.lock().map(|n| n.clone()).unwrap_or_default() }
 }
 fn tell(door: &Door, v: Value) { if let Ok(mut n) = door.manage.end.now.lock() { n.clone_from(&v); } door.manage.works(&door.live, "uninstall", v); }
 
 pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
     match (ask.path, ask.post) {
-        ("uninstall", false) => list(door).await,
+        ("uninstall", false) => list(door, here(ask.who)).await,
         ("uninstall", true) => start(door, ask).await,
         ("uninstall/open", true) => open(door, ask).await,
         _ => Err(no(404, "not found")),
     }
 }
-async fn list(door: &Arc<Door>) -> Said {
+async fn list(door: &Arc<Door>, here: bool) -> Said {
     let had = door.manage.end.sizes.lock().ok().and_then(|s| *s);
     // Counted beside; the last numbers are shown meanwhile.
     if had.is_none_or(|(t, _)| t.elapsed() > Duration::from_secs(300)) && !door.manage.end.counting.swap(true, SeqCst) {
@@ -134,6 +155,7 @@ async fn list(door: &Arc<Door>) -> Said {
         o.insert("needs_admin".into(), json!(!platform::elevated()));
         o.insert("command".into(), json!(command(&door.settings.root)));
         o.insert("now".into(), door.manage.end.now());
+        if here { o.insert("word".into(), json!(door.manage.end.word())); }
     }
     Ok(v)
 }
@@ -166,13 +188,14 @@ const HERE: &str = "Northstar can be uninstalled only on its own PC, from the Wi
 async fn start(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
     if !here(ask.who) { return Err(no(403, HERE)); }
     let models = match ask.body.get("models") { None => false, Some(Value::Bool(b)) => *b, _ => return Err(no(400, "models: true or false")) };
+    if !door.manage.end.used(ask.text("word")) { return Err(no(409, "This request has expired. Select Uninstall Northstar again.")); }
     let Some(mut c) = starter(door) else { return Err(no(409, "The uninstaller is missing. Run the install line again, then uninstall.")) };
     {
         let Ok(mut n) = door.manage.end.now.lock() else { return Err(no(500, "The action failed. Nothing was changed.")) };
         if !n.is_null() { return Err(no(409, "The uninstaller is already open on this PC. Continue there, or close it first.")); }
-        *n = json!({ "state": "asking" });
+        *n = json!({ "state": "waiting" });
     }
-    door.manage.works(&door.live, "uninstall", json!({ "state": "asking" }));
+    door.manage.works(&door.live, "uninstall", json!({ "state": "waiting" }));
     let mut b = [0u8; 6];
     let _ = getrandom::fill(&mut b);
     let dir = std::env::temp_dir().join(format!("northstar-uninstall-run-{}", b.iter().map(|b| format!("{b:02x}")).collect::<String>()));
@@ -200,11 +223,11 @@ async fn open(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
     Ok(json!({ "ok": true }))
 }
 
-/// What the window and the uninstaller have written so far: { state: asking | no | running | end, parts: [{ key, text, is }] }, and whether
+/// What the window and the uninstaller have written so far: { state: waiting (it counts down, and can be canceled) | asking | no | running | end, parts: [{ key, text, is }] }, and whether
 /// the window is closed.
 fn read(state: &str, window: &str) -> (Value, bool) {
     let words: Vec<&str> = window.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let word = words.iter().rev().find(|w| ["open", "asking", "no", "running"].contains(*w)).copied().unwrap_or("asking");
+    let word = words.iter().rev().find(|w| ["open", "waiting", "asking", "no", "running"].contains(*w)).copied().unwrap_or("asking");
     let (mut parts, mut end) = (Vec::<Value>::new(), None);
     // The last line may still be on its way.
     for v in state.rsplit_once('\n').map_or("", |s| s.0).lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
@@ -217,7 +240,7 @@ fn read(state: &str, window: &str) -> (Value, bool) {
         Some("no") => (json!({ "state": "no" }), closed),
         Some(e) => (json!({ "state": "end", "good": e == "good", "parts": parts }), closed),
         None if word == "running" => (json!({ "state": "running", "parts": parts }), closed),
-        None => (json!({ "state": if word == "no" { "no" } else { "asking" } }), closed),
+        None => (json!({ "state": match word { "no" => "no", "open" | "waiting" => "waiting", _ => "asking" } }), closed),
     }
 }
 /// Passes on what the window shows, for as long as this program lives: the uninstaller ends it.
@@ -229,7 +252,7 @@ async fn watch(door: Arc<Door>, dir: PathBuf) {
         let gone = !dir.exists(); // the window takes its folder with it
         let (now, closed) = read(&text("state.jsonl"), &text("window.txt"));
         let state = now.get("state").and_then(Value::as_str).unwrap_or_default().to_string();
-        if gone || (closed && state != "running") || state == "end" || began.elapsed() > Duration::from_secs(if state == "asking" { 900 } else { 7200 }) {
+        if gone || (closed && state != "running") || state == "end" || began.elapsed() > Duration::from_secs(if state == "asking" || state == "waiting" { 900 } else { 7200 }) {
             if state == "end" && !gone { tell(&door, now); return; }
             tell(&door, Value::Null);
             return;

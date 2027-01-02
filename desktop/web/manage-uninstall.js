@@ -31,8 +31,9 @@ function make(body, m) {
   body.append(gone.h, gone.ul, stay.h, stay.ul, ...(here ? [card] : []), where, act, says);
 
   async function start() {
-    let r; asked = true; try { r = await post('uninstall', { models }, { ms: 70000 }); } finally { asked = false; }
-    if (r.started) setTimeout(() => follow(live.manage.uninstall || { state: 'asking' })); else byHand(r.command);   // once the button is itself again
+    // The word counts once and for a minute: no single request uninstalls.
+    let r; asked = true; try { const { word } = await ask('uninstall'); r = await post('uninstall', { models, word }, { ms: 70000 }); } finally { asked = false; }
+    if (r.started) setTimeout(() => follow(live.manage.uninstall || { state: 'waiting' })); else byHand(r.command);   // once the button is itself again
   }
   function say(...l) { const was = [...says.children]; for (const w of was) leave(w); for (const n of l) { says.append(n); come(n); } }
   // Windows gave no window: the way without one.
@@ -48,10 +49,11 @@ function make(body, m) {
     if (to === 'running' && at === to) line.set(now.parts || []);
     if (to === at || (!to && at === 'hand')) return; const was = at; at = to;
     go.disabled = box.disabled = !!to && to !== 'no'; root(to === 'running');
-    if (to === 'asking') say(note('Windows is asking for administrator permission. If the prompt is hidden, select the flashing shield in the taskbar.'));
+    if (to === 'waiting') say(note('The uninstaller is open on this PC. Uninstalling starts in a few seconds unless it is canceled there.'));
+    else if (to === 'asking') say(note('Windows is asking for administrator permission. If the prompt is hidden, select the flashing shield in the taskbar.'));
     else if (to === 'running') say(el('b', null, 'Uninstalling. Progress is shown in a separate window.'), goes());
-    else if (to === 'no') say(note('Nothing was changed: administrator permission was not granted. Retry in the uninstaller window.'));
-    else if (was === 'running') say(note('The uninstaller stopped before completion. Its window shows the reason.')); else if (was === 'asking') say(note('The uninstaller was closed. Nothing was changed.'));
+    else if (to === 'no') say(note('Nothing was changed. Retry in the uninstaller window, or close it.'));
+    else if (was === 'running') say(note('The uninstaller stopped before completion. Its window shows the reason.')); else if (was === 'asking' || was === 'waiting') say(note('The uninstaller was closed. Nothing was changed.'));
     if (to === 'running') line.set(now.parts || []);
   }
   // From here on a page that gets no answer is as it should be (frame-say.js), and this browser keeps no copy of the page to open.
@@ -65,7 +67,7 @@ function make(body, m) {
     card.hidden = !mo.any; words(bs, del ? 'Deleted permanently. They would need to be downloaded again.' : mo.bytes == null ? 'Kept unless selected.' : `${size(mo.bytes)}. Kept unless selected.`);
     home.set(data.home); others.set([...data.keep, ...(del ? [] : mo.keep)].filter(k => k.path !== data.home && !k.path.startsWith(base)));
     if (!data.can) { row.hidden = true; words(before, 'The uninstaller is missing. Run the install line again, then return here.'); }
-    else { row.hidden = false; words(before, data.needs_admin ? 'Progress is shown in a separate window. Windows asks for permission for "Windows PowerShell", which runs the uninstaller. Select Yes.' : 'Progress is shown in a separate window.'); }
+    else { row.hidden = false; words(before, data.needs_admin ? 'Progress is shown in a separate window, which can cancel it for a few seconds. Windows then asks for permission for "Windows PowerShell", which runs the uninstaller. Select Yes.' : 'Progress is shown in a separate window, which can cancel it for a few seconds.'); }
   }
   async function load() {
     clearTimeout(poll); let d; try { d = await ask('uninstall'); } catch (e) { if (!data) { for (const n of [...body.children]) n.hidden = true; none.fail(e, load); } return; }

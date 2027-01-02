@@ -32,11 +32,12 @@ const PARTS = {
   },
   async press() {
     await part('uninstall, two presses', WIDE, async t => {
-      const { p, G, ok, until } = t; await open(t); ok('it says beforehand that Windows will ask', /Windows asks for permission/.test(await p.locator(`${S} .un-act`).innerText()));
+      const { p, G, ok, until } = t; await open(t); ok('it says beforehand that Windows will ask', /Windows then asks for permission/.test(await p.locator(`${S} .un-act`).innerText()));
       ok('nothing has to be typed', !(await p.locator(`${S} input`).count()));
       await press(p); await until('one press only asks for another', async () => /Press again to uninstall/.test(await p.locator(`${S} .twice`).innerText())); ok('and starts nothing', !G.un.asked.length);
       await wait(4600); ok('left alone it forgets the first', !/Press again/.test(await p.locator(`${S} .twice`).innerText())); await press(p); ok('so one more is the first again', !G.un.asked.length);
       await press(p); await until('the second starts it, with the models kept', () => G.un.asked.length === 1 && G.un.asked[0].models === false);
+      await until('first its window counts down, and can cancel it', async () => /starts in a few seconds unless it is canceled/.test(await p.locator(`${S} .un-says`).innerText())); G.un.set({ state: 'asking' });
       await until('it says where to look', async () => /Windows is asking for administrator permission/.test(await p.locator(`${S} .un-says`).innerText())); await until('the button waits meanwhile', () => p.locator(`${S} .twice`).isDisabled());
       G.un.set({ state: 'no' }); await until('No: nothing was changed', async () => /Nothing was changed/.test(await p.locator(`${S} .un-says`).innerText()) && await p.locator(`${S} .twice`).isEnabled());
       G.un.set(null); await wait(400); ok('and that stays readable once the window is closed', /Nothing was changed/.test(await p.locator(`${S} .un-says`).innerText()), await p.locator(`${S} .un-says`).innerText());
