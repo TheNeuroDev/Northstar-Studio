@@ -87,7 +87,7 @@ function Clean { foreach ($n in 'Somebody else''s Northstar', 'Northstar Gateway
 function Run-It([string[]]$more) {
     $c = Join-Path $env:TEMP "ns-end-$(Get-Random)"; New-Item -ItemType Directory $c | Out-Null; Copy-Item "$repo\desktop\tools\uninstall.ps1" $c; $script:lines = "$c\state.jsonl"
     $ErrorActionPreference = 'Continue'; $script:out = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$c\uninstall.ps1" -Root $root -State $lines @more 2>&1 | Out-String); $script:code = $LASTEXITCODE; Write-Host $out
-    $script:end = @([IO.File]::ReadAllLines($lines) | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.end })[0]
+    $script:end = @($(if (Test-Path $lines) { [IO.File]::ReadAllLines($lines) }) | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.end })[0]
 }
 # The uninstaller, stopped dead as soon as it begins a step: its window closed, or the PC switched off.
 function Stop-At([string]$step, [string[]]$more) {
