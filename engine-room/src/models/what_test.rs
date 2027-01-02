@@ -78,10 +78,10 @@ fn a_file_goes_where_it_belongs_or_says_why_not() {
     assert_eq!((ok(What::Language, "", "", ""), ok(What::Picture, "image", "", ""), ok(What::Vae, "", "image", "diffusion_models"), ok(What::Upscaler, "upscale", "", ""), ok(What::Checkpoint, "", "", "")), (p("llm", ""), p("image", "diffusion_models"), p("image", "vae"), p("image", "upscale_models"), p("image", "checkpoints")));
     // The picture engine reads with a chat model.
     assert_eq!((ok(What::Language, "", "image", "text_encoders"), ok(What::Eyes, "edit", "image", "text_encoders"), ok(What::LanguageParts, "image", "image", "text_encoders")), (p("image", "text_encoders"), p("image", "text_encoders"), p("image", "text_encoders")));
-    assert_eq!(no(What::Picture, "music", "", ""), "This is a picture model, so it can't be used for Music. It fits Images and Edit.");
-    assert_eq!(no(What::Picture, "", "llm", ""), "This is a picture model, so it can't be used for Chat or Code. It fits Images and Edit.");
-    assert_eq!(no(What::Language, "image", "", ""), "This is a chat model, so it can't be used for Images. It fits Chat and Code.");
-    assert!(no(What::LanguageParts, "chat", "", "").contains("GGUF") && no(What::Addon, "", "", "").contains("can't use it") && no(What::Music, "music", "", "").contains("whole folder"));
+    assert_eq!(no(What::Picture, "music", "", ""), "This is an image model and cannot be used for Music. Supported: Images and Edit.");
+    assert_eq!(no(What::Picture, "", "llm", ""), "This is an image model and cannot be used for Chat or Code. Supported: Images and Edit.");
+    assert_eq!(no(What::Language, "image", "", ""), "This is a chat model and cannot be used for Images. Supported: Chat and Code.");
+    assert!(no(What::LanguageParts, "chat", "", "").contains("GGUF") && no(What::Addon, "", "", "").contains("not supported") && no(What::Music, "music", "", "").contains("several files"));
     for s in [Said::Unknown, Said::More(5)] { let n = goes(s, "", "", "").unwrap_err(); assert_eq!((n.write()["ask"].clone(), goes(s, "", "image", "vae")), (json!(true), Ok(p("image", "vae"))), "the person decides"); }
     let v = look("x.safetensors", &st(&["double_blocks.0.x"]), None, "voice", "", "");
     assert!(v["ok"] == false && v["fits"] == json!(["image", "edit"]) && v["kind"] == "image" && v["folder"] == "diffusion_models" && v["error"].as_str().unwrap().contains("Voice"), "{v}");

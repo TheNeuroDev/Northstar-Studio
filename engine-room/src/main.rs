@@ -29,6 +29,7 @@ mod log;
 mod login;
 mod manage;
 mod models;
+mod network;
 mod page;
 mod pass;
 mod platform;
@@ -38,11 +39,14 @@ mod told;
 
 use access::{Ask, Caller};
 use axum::{Router, body::Body, extract::{ConnectInfo, Request, State, connect_info::Connected}, http::{HeaderValue, Method, Response, StatusCode, header}, serve::{IncomingStream, Listener}};
+use http_body_util::BodyExt;
+use hyper::body::Body as _;
 use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::TokioExecutor};
 use std::{net::{Ipv4Addr, Ipv6Addr, SocketAddr}, path::PathBuf, process::ExitCode, sync::Arc, time::{Duration, Instant}};
 use tokio::{net::{TcpListener, TcpStream}, sync::OnceCell};
 
 const COULD_NOT_START: u8 = 75;
+const SPARE: u64 = 1024 * 1024;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: &str = env!("NORTHSTAR_COMMIT");
 
@@ -114,12 +118,6 @@ pub fn framed(mut r: Response<Body>) -> Response<Body> {
     if !h.contains_key(header::CONTENT_SECURITY_POLICY) && h.get(header::CONTENT_TYPE).and_then(|k| k.to_str().ok()).is_some_and(page::is_page) { h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(page::NO_PAGE)); }
     r
 }
-/// Reads what is left of a short question before the answer ends the connection: with something unread, Windows drops the connection, and
-/// whoever asked never sees the answer. A long one, or one that doesn't come, isn't waited for.
-async fn hear_out(b: Body) {
-    use http_body_util::{BodyExt, Limited};
-    if axum::body::HttpBody::size_hint(&b).upper().is_some_and(|n| n <= 1 << 16) { let _ = tokio::time::timeout(Duration::from_secs(2), Limited::new(b, 1 << 16).collect()).await; }
-}
 /// Who is this, and may they come in at all? Before anything else, and before the sign-in.
 pub fn who(settings: &settings::Settings, trace: &platform::Trace, rules: &access::Rules, req: &Request) -> Result<Caller, access::Refused> {
     let headers = req.headers();
@@ -137,7 +135,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
         Err(e) => {
             log::line(&format!("refused {method} {path}: {}", e.why));
             if trace == platform::Trace::Tailscale { door.owner_again(Duration::from_secs(30)); } // signed in with another account since?
-            hear_out(req.into_body()).await;
+            finish(req.into_body()).await;
             return files::problem(e.code, &e.say);
         }
     };
@@ -148,7 +146,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
     if door.login.on() {
         // With the cookie: the page's word is worked out from it, before it is cut out of the request.
         let raw = if matches!(path.as_str(), "/" | "/index.html") { door.login.raw_of(req.headers()) } else { String::new() };
-        match door.login.gate(&door.settings, &who, &rules, &method, &path, req.headers_mut()).await { Ok(s) => *seat = s, Err(r) => { hear_out(req.into_body()).await; return r } }
+        match door.login.gate(&door.settings, &who, &rules, &method, &path, req.headers_mut()).await { Ok(s) => *seat = s, Err(r) => { finish(req.into_body()).await; return r } }
         if let Ok(v) = HeaderValue::from_str(&raw) { req.headers_mut().insert(page::RAW_WORD, v); }
         if let Some(p) = seat.path.take() {
             let to = match req.uri().query() { Some(q) => format!("{p}?{q}"), None => p.clone() };
@@ -159,19 +157,23 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
     } else if path == "/api/v1/live" { *seat = door.login.unseated(); }
     if let Caller::Tailnet { .. } = who { manage::remote::came(door, req.headers()); }
     if door.data.is_none() && door.wanted && door.login.on() && data::routes::named(&path) {
-        hear_out(req.into_body()).await;
+        finish(req.into_body()).await;
         return files::answer(StatusCode::LOCKED, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], serde_json::json!({ "error": "Your chats, notes and the gallery can't be opened right now. Nothing is lost: they are still in Northstar's store.", "details": data::OFF.get() }).to_string());
     }
+    let owner = who.owns(&rules);
+    if !owner && access::owners_only(method.as_str(), &path) { finish(req.into_body()).await; return files::problem(403, "Only the owner of this PC can change models, downloads and features."); }
+    if !who.here() && path.eq_ignore_ascii_case("/gw/models/engine-delete") { finish(req.into_body()).await; return files::problem(403, "Engine files can only be deleted on the PC itself."); }
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
-    if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, req).await; }
+    if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, owner, req).await; }
     if let Some((f, get)) = models::routes::mine(door, &path) { return models::routes::serve(f, get, req).await; }
-    if models::files::mine(door, &path) { return models::files::serve(door, req).await; }
+    if models::files::mine(door, &path) { return models::files::serve(door, owner, req).await; }
     if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, &who, req).await; }
     if manage::mine(door, &path) { return manage::serve(door, &who, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
-    if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers()); }
+    if path == "/api/v1/network" { return network::serve(door, owner, req).await; }
+    if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers(), owner); }
     if path == "/api/v1/frame" && method == Method::POST {
-        use http_body_util::{BodyExt, Limited};
+        use http_body_util::Limited;
         return match Limited::new(req.into_body(), 4096).collect().await { Ok(b) => page::choose(door, &b.to_bytes()), Err(_) => files::problem(400, "use: new or old") };
     }
     if path.starts_with("/api/v1/") { return own(door, &method, &path); }
@@ -179,6 +181,12 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
     if let Some(r) = page::serve(door, &method, &path, req.uri().query(), req.headers()).await { return r; }
     if let Some(r) = page::made(door, &method, &path, req.headers()).await { return r; }
     door.pass(req, &who).await
+}
+/// Takes in what a refused caller is still sending, at most 1 MB and one second. Closing the connection on it instead makes
+/// Windows throw away the refusal too: the caller then sees a broken connection and no reason.
+async fn finish(mut body: Body) {
+    if body.size_hint().lower() > SPARE { return; }
+    let _ = tokio::time::timeout(Duration::from_secs(1), async { let mut n = 0; while let Some(Ok(f)) = body.frame().await { n += f.data_ref().map_or(0, |d| d.len() as u64); if n > SPARE { break; } } }).await;
 }
 fn json(v: &serde_json::Value) -> Response<Body> { files::answer(StatusCode::OK, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], v.to_string()) }
 /// The new addresses. Those of a paired helper (1.1) are 404 for everyone until then.
@@ -449,6 +457,7 @@ async fn run(a: Args) -> Result<(), String> {
         }).await;
     }
     let (engines, inside, heard) = match room { Some((e, i, l, h)) => (Some(e), Some(i), Some((l, h))), None => (None, None, None) };
+    network::settle(&settings.root);
     let live = live::Live::new();
     let wanted = if a.beside.is_none() { settings.config("engine-room.json").get("downloads").and_then(serde_json::Value::as_str) == Some("new") } else { a.downloads };
     let (fetch, ends) = match (&data, &engines) {
@@ -463,6 +472,7 @@ async fn run(a: Args) -> Result<(), String> {
     });
     let _ = door.manage.port.set(port);
     manage::updates::begin(&door, mended);
+    network::tell(&door);
     if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
     manage::begin(&door);
     if let (Some((l, h)), Some(e)) = (heard, door.engines.clone()) { engines::inside::serve(l, door.clone(), e); tokio::spawn(news(door.clone(), h)); }
