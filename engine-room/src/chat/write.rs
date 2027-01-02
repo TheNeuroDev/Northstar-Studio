@@ -126,7 +126,7 @@ impl Chats {
                 End::Broke(e) => return Err(if e.is_empty() { cut("broke") } else { cut_with("broke", &e) }),
                 // Some models can't go on from half an answer, others know no tools. Both can still answer.
                 End::Refused(_) if on && !tried_plain => { tried_plain = true; messages.push(json!({ "role": "user", "content": "Go on with your answer exactly where it stops. Repeat nothing of it and say nothing about this." })); continue; }
-                End::Refused(e) if !offered.is_empty() => { log::line(&format!("the model takes no tools: {e}")); offered.clear(); if j.web.take().is_some() { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "This model does not support tools, which web search requires." })); } continue; }
+                End::Refused(e) if !offered.is_empty() => { log::line(&log::kind(&format!("The model takes no tools. It reported: {e}"))); offered.clear(); if j.web.take().is_some() { j.steps.push(json!({ "do": "search", "q": "", "found": 0, "why": "This model does not support tools, which web search requires." })); } continue; }
                 End::Refused(e) => return Err(cut_with("broke", &format!("The model rejected the request: {}.", e.trim_end_matches('.')))),
                 End::Over(_) if !h.calls.is_empty() && round < ROUNDS => {
                     let said = room.now(|n| { let t = n.text.get(start..).unwrap_or_default().trim().to_string(); if !n.text.is_empty() && !n.text.ends_with('\n') { n.text.push_str("\n\n"); } t }).unwrap_or_default();

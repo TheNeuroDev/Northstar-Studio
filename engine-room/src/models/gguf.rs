@@ -60,7 +60,7 @@ impl Head {
 pub enum No { /// The head goes on after these bytes.
     Short, Bad(String) }
 fn bad<T>(t: &str) -> Result<T, No> { Err(No::Bad(t.into())) }
-const ODD: &str = "This file's description of itself makes no sense, so it can't be used.";
+const ODD: &str = "The file header is invalid.";
 
 struct Bytes<'a> { b: &'a [u8], at: usize }
 impl<'a> Bytes<'a> {
@@ -105,8 +105,8 @@ fn pattern(arch: &str) -> Option<(u64, bool)> {
 /// Reads the head out of the first bytes of a file. `first`: this is a later part of that model, which only lists what it holds.
 pub fn parse(b: &[u8], first: Option<&Head>) -> Result<Head, No> {
     let mut r = Bytes { b, at: 0 };
-    if r.take(4)? != b"GGUF" { return bad("This is not a model file (GGUF)."); }
-    if !matches!(r.u32()?, 2 | 3) { return bad("This model file has a version that Northstar doesn't know."); }
+    if r.take(4)? != b"GGUF" { return bad("Not a GGUF model file."); }
+    if !matches!(r.u32()?, 2 | 3) { return bad("Unsupported GGUF version."); }
     let (tensors, count) = (r.u64()?, r.u64()?);
     if tensors > 100_000 || count > 10_000 { return bad(ODD); }
     let mut said: HashMap<String, Said> = HashMap::new();
@@ -149,7 +149,7 @@ pub fn parse(b: &[u8], first: Option<&Head>) -> Result<Head, No> {
         if dims > 4 { return bad(ODD); }
         let (mut n, mut wide) = (1u64, 1);
         for i in 0..dims { let d = r.u64()?; if i == 0 { wide = d; } n = n.checked_mul(d).ok_or_else(|| No::Bad(ODD.into()))?; }
-        let Some((numbers, bytes)) = block(r.u32()?) else { return bad("This model is packed in a way that is newer than Northstar.") };
+        let Some((numbers, bytes)) = block(r.u32()?) else { return bad("Unsupported quantization format. Update Northstar.") };
         r.u64()?; // where it lies
         let size = n.div_ceil(numbers).checked_mul(bytes).filter(|s| *s < 1 << 50).ok_or_else(|| No::Bad(ODD.into()))?;
         let at = name.strip_prefix("blk.").and_then(|t| t.split_once('.')).and_then(|(i, t)| Some((i.parse::<usize>().ok()?, t)));
@@ -234,12 +234,12 @@ pub fn parts(name: &str) -> Vec<String> {
 }
 fn read_one(p: &Path, first: Option<&Head>) -> Result<Head, String> {
     let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let mut f = std::fs::File::open(p).map_err(|e| format!("{name} can't be opened ({e})."))?;
+    let mut f = std::fs::File::open(p).map_err(|e| format!("{name} could not be opened ({e})."))?;
     let (mut b, mut to) = (Vec::new(), FIRST);
     loop {
         let had = b.len();
-        (&mut f).take((to - had) as u64).read_to_end(&mut b).map_err(|e| format!("{name} can't be read ({e})."))?;
-        match parse(&b, first) { Ok(h) => return Ok(h), Err(No::Bad(t)) => return Err(t), Err(No::Short) if b.len() < to || to >= MOST => return Err(format!("{name} is not whole. Download it again.")), Err(No::Short) => to = (to * 2).min(MOST) }
+        (&mut f).take((to - had) as u64).read_to_end(&mut b).map_err(|e| format!("{name} could not be read ({e})."))?;
+        match parse(&b, first) { Ok(h) => return Ok(h), Err(No::Bad(t)) => return Err(t), Err(No::Short) if b.len() < to || to >= MOST => return Err(format!("{name} is incomplete. Download it again.")), Err(No::Short) => to = (to * 2).min(MOST) }
     }
 }
 /// A model on this computer: its first file (or its only one).
@@ -256,7 +256,7 @@ pub struct Known(std::sync::Mutex<HashMap<PathBuf, (Stamp, Head)>>);
 type Stamp = (u64, Option<std::time::SystemTime>);
 impl Known {
     pub fn read(&self, p: &Path) -> Result<Head, String> {
-        let m = std::fs::metadata(p).map_err(|e| format!("{} can't be opened ({e}).", p.display()))?;
+        let m = std::fs::metadata(p).map_err(|e| format!("{} could not be opened ({e}).", p.display()))?;
         let is: Stamp = (m.len(), m.modified().ok());
         if let Ok(k) = self.0.lock() && let Some((s, h)) = k.get(p) && *s == is { return Ok(h.clone()); }
         let h = read(p)?;

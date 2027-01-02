@@ -125,7 +125,7 @@ export function hint(where) {
   if (hangs && hangs.dataset.at !== where) { unhang(hangs); hangs = null; }
   if (hangs || !own.hints || own.seen.includes(where) || !HINT[where] || UI.setup || !document.querySelector('#splash.done')) return;
   const h = hangs = el('div', 'hint'); h.dataset.at = where; h.setAttribute('role', 'note');
-  h.append(el('p', null, HINT[where]), button('small', 'OK', () => { unhang(h); hangs = null; keep({ seen: [...own.seen, where] }); }));
+  const p = el('p'); p.append(el('b', null, 'Hint:'), ' ' + HINT[where]); h.append(p, button('small', 'OK', () => { unhang(h); hangs = null; keep({ seen: [...own.seen, where] }); }));
   document.getElementById('page').append(h); space(h, 1); come(h);
 }
 // It has a row of its own: that opens first and closes last, so nothing under it jumps.

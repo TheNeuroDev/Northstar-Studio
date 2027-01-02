@@ -58,6 +58,7 @@ impl Chats {
     /// Everything runs: goes on with what was left.
     pub fn start(self: &Arc<Self>, door: &Arc<Door>) {
         let _ = self.door.set(Arc::downgrade(door));
+        if crate::network::offline(&door.settings.root) && let Err(e) = self.still_offline() { log::line(&format!("network mode, web search in Chat: {e}")); }
         if self.on() { let me = self.clone(); tokio::spawn(async move { me.begin().await; }); }
     }
     /// What was left by the program before this one goes on. Once, and before anything new is said: what is written from then on is ours.
@@ -209,6 +210,13 @@ impl Chats {
         } else { 0 };
         self.goes(n);
         Ok(())
+    }
+    /// Would the other network mode change a web search? One that is on for all chats, or in one of them.
+    pub fn would_change(&self) -> Res<bool> {
+        let (c, n) = (self.data.db()?, self.data.offline.load(Relaxed));
+        let usual = web_usual(&c, 0)?;
+        if n != 0 && web_usual(&c, n)? { return Ok(false); }
+        Ok(usual || c.query_row("SELECT EXISTS(SELECT 1 FROM chats WHERE json_extract(more, '$.web') = 1)", [], |r| r.get(0))?)
     }
     /// The program begins in Offline first: the same time in it goes on.
     pub fn still_offline(&self) -> Res<()> { let n = settings::get(&*self.data.db()?, "chat", "offline_times")?.and_then(|v| v.as_i64()).unwrap_or(0).max(1); self.goes(n); Ok(()) }
