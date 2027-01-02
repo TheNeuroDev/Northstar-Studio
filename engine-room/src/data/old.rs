@@ -267,7 +267,7 @@ impl Data {
             let Some((was, _)) = read_file(path)?.and_then(|b| json::read(&b)).filter(|v| v.0.is_object()) else { continue };
             let was = named(was, id);
             add(&mut files, &was);
-            match self.chat(id, true)? {
+            match self.chat_for_file(id)? {
                 Some((is, missing)) if is == was && json::write(&is) == json::write(&was) && missing.is_empty() => add(&mut store, &is),
                 Some((is, _)) => { add(&mut store, &is); off.push(format!("chat {id} is not the same")); }
                 None => off.push(format!("chat {id} is missing")),

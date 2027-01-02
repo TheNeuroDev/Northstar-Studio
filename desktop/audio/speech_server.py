@@ -100,7 +100,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             with STATE_LOCK:
                 STATE["busy"] -= 1
-                STATE["last"] = time.time()
+                if getattr(self, "path", "") != "/health":   # an open page asks for that every few seconds: nobody talks then
+                    STATE["last"] = time.time()
 
     def stranger(self):
         """Another program on this computer, without the key. It can't have anything heard or said."""

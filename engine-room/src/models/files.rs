@@ -196,6 +196,22 @@ fn shown(root: &Path, kind: &str, uses: &Uses, shelf: &Shelf, room: Option<Room>
     }
     out
 }
+/// The models on this computer that can chat, for Chat's own list.
+pub fn for_chat(root: &Path, card: &Card, shelf: &Shelf) -> Vec<Value> {
+    let (uses, room) = (Uses::read(root, card), Room::of(card, platform::ram().map_or(0, |r| r.1), "chat"));
+    let base = folder(root, "llm").unwrap_or_default();
+    shown(root, "llm", &uses, shelf, room).into_iter().filter(|m| m.get("vision") != Some(&Value::Bool(true))).map(|m| {
+        let of = |k: &str| m.get(k).cloned().unwrap_or_default();
+        let at = base.join(json::text(m.get("path")));
+        let takes = |what: &str| m.get("takes").and_then(Value::as_array).is_some_and(|l| l.iter().any(|t| t == what));
+        // The length that the person set for this model goes wherever the model goes (config::use_model).
+        let ctx = m.get("context").filter(|c| c.get("set") == Some(&Value::Bool(true))).and_then(|c| c.get("now")?.as_i64())
+            .or_else(|| config::length(root, card, room, &at, shelf.heads.read(&at).ok().filter(|h| !h.layers.is_empty()).as_ref()));
+        let mut v = json!({ "file": of("path"), "name": stem(json::text(m.get("name"))), "bytes": of("bytes"), "sees": takes("pictures"), "hears": takes("audio"), "current": m.get("used").and_then(Value::as_array).is_some_and(|l| l.iter().any(|u| u == "Chat")), "ready": of("complete"), "runs": json::text(m.get("runs")) });
+        if let (Some(o), Some(n)) = (v.as_object_mut(), ctx) { o.insert("ctx".into(), n.into()); }
+        v
+    }).collect()
+}
 /// The engines that keep models of their own: key, words, folder, what uses it.
 fn others(root: &Path) -> [(&'static str, &'static str, PathBuf, &'static str); 4] {
     let hub = std::env::var_os("HF_HOME").map(PathBuf::from).or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join(".cache").join("huggingface"))).unwrap_or_default().join("hub");

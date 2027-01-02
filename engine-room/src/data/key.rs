@@ -33,6 +33,8 @@ impl Key {
         for (i, b) in id.iter_mut().zip(of("id")?) { *i = b; }
         Ok(Key { database: of("database")?, files: of("files")?, names: of("names")?, id, raw })
     }
+    /// For a store that is only in memory: nobody needs it again.
+    pub fn fresh() -> Res<Key> { let mut raw = [0u8; 32]; getrandom::fill(&mut raw).map_err(|e| Fault(e.to_string()))?; Key::new(raw) }
     /// The first thing said on every connection. The database's first 16 bytes are the key's own mark: they tell whose database it is
     /// without opening it, and nothing else.
     pub fn pragma(&self) -> String { format!("PRAGMA cipher_log_level = NONE; PRAGMA key = \"x'{}{}'\";", hex(&self.database), hex(&self.id)) }

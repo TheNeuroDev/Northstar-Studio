@@ -374,7 +374,7 @@ async fn the_page_hears_every_change_and_the_progress() {
     let body = model(900_000, 20);
     w.site.put(PA, Made { slow: Duration::from_millis(6), ..Made::of(&body) });
     let r = w.start();
-    let mut s = r.f.live.answer(&axum::http::HeaderMap::new(), true).into_body();
+    let mut s = r.f.live.answer(&axum::http::HeaderMap::new(), true, None).into_body();
     let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
     let (mut states, mut haves, mut speeds) = (Vec::new(), std::collections::BTreeSet::new(), 0);
     let until = tokio::time::Instant::now() + Duration::from_secs(20);

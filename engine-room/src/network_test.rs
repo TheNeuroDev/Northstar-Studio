@@ -8,16 +8,16 @@ fn weekly(r: &Path) -> bool { language::weekly(r) }
 #[test]
 fn it_goes_off_and_comes_back_as_it_was() {
     let h = home(); let r = &h.0.join("Engine");
-    assert!(!offline(r) && keys(&now(r, Some(vec![]))) == ["links available files"], "what is off already is not in the list");
+    assert!(!offline(r) && keys(&now(r, Some(vec![]), false)) == ["links available files"], "what is off already is not in the list");
     // Nobody chose it, so Connected doesn't turn it on.
     switch(r, true).unwrap(); switch(r, false).unwrap();
     assert!(!offline(r) && !weekly(r));
-    switch(r, true).unwrap(); assert!(now(r, None)["remembered"] == false && keys(&now(r, None)).is_empty()); switch(r, false).unwrap();
+    switch(r, true).unwrap(); assert!(now(r, None, false)["remembered"] == false && keys(&now(r, None, false)).is_empty()); switch(r, false).unwrap();
     language::set_weekly(r, true).unwrap();
-    assert_eq!(keys(&now(r, Some(vec!["A model".into()]))), ["picks on off", "links available files", "download running paused"]);
+    assert_eq!(keys(&now(r, Some(vec!["A model".into()]), false)), ["picks on off", "links available files", "download running paused"]);
     switch(r, true).unwrap();
     assert!(offline(r) && !weekly(r));
-    let n = now(r, Some(vec!["A model".into()]));
+    let n = now(r, Some(vec!["A model".into()]), false);
     assert!(keys(&n) == ["picks off on", "links files available", "download paused running"] && n["changes"][2]["name"] == "A model" && n["remembered"] == true, "{n}");
     switch(r, false).unwrap();
     assert!(!offline(r) && weekly(r) && !was(r, "picks"));

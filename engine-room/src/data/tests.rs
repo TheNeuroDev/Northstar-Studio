@@ -62,7 +62,7 @@ fn every_row_has_an_owner_and_every_file_a_device() {
     let h = home();
     let d = h.open();
     let c = d.db().unwrap();
-    let tables: Vec<String> = c.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    let tables: Vec<String> = c.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'words%'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     for t in ["owners", "devices", "chats", "messages", "attachments", "memory", "settings", "gallery", "jobs", "connections", "deleted"] { assert!(tables.contains(&t.to_string()), "{t}"); }
     let has = |t: &str, col: &str| c.query_row("SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2", (t, col), |r| r.get::<_, i64>(0)).unwrap() == 1;
     for t in tables.iter().filter(|t| !matches!(t.as_str(), "owners" | "old_files")) { assert!(has(t, "owner"), "{t}"); }
@@ -197,4 +197,18 @@ fn a_settings_file_that_is_locked_is_not_mended() {
     assert_eq!(d.read_settings(true).unwrap(), vec!["talk.json".to_string()]);
     drop(s);
     assert_eq!((h.read("Engine/config/talk.json").as_str(), std::fs::read_dir(h.0.join("Engine/config")).unwrap().count()), (r#"{"fallback":"new"}"#, 1));
+}
+/// Code's agent reads only what you wrote or kept (mode.ps1). A note that the model saved by itself becomes yours when you type the same, or change it.
+#[test]
+fn a_note_of_the_models_own_becomes_yours() {
+    let h = home();
+    let d = h.open();
+    let change = |what: &str, v: serde_json::Value, agent: bool| d.change_memory(what, &v, agent).unwrap().unwrap_or_else(|e| panic!("{}", e.1))["item"].clone();
+    let n = change("add", json!({ "text": "Likes tea", "from": "auto" }), false);
+    assert_eq!((&n["from"], &change("add", json!({ "text": "likes TEA", "from": "auto" }), false)["from"], &change("add", json!({ "text": "Likes tea" }), true)["from"]), (&json!("auto"), &json!("auto"), &json!("auto")));
+    let y = change("add", json!({ "text": "likes tea", "from": "you" }), false);
+    assert_eq!((&y["id"], &y["from"], d.notes().unwrap().len(), &d.notes().unwrap()[0]["from"]), (&n["id"], &json!("you"), 1, &json!("you")));
+    let n = change("add", json!({ "text": "Has a boat", "from": "auto" }), false);
+    assert_eq!(change("edit", json!({ "id": n["id"], "topic": "about" }), false)["from"], "auto");
+    assert_eq!(change("edit", json!({ "id": n["id"], "text": "Has two boats" }), false)["from"], "you");
 }

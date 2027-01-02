@@ -59,6 +59,12 @@ impl Door {
         if r.status() != StatusCode::OK { return None; }
         Some(r.into_body().collect().await.ok()?.to_bytes())
     }
+    /// The same with what it says when it isn't 200, for the private web search (gw\search.ps1). `ask`: None is a GET. None: no answer in time.
+    pub async fn gateway(&self, path: &str, ask: Option<&serde_json::Value>, wait: std::time::Duration) -> Option<(u16, serde_json::Value)> {
+        let r = Request::builder().method(if ask.is_some() { Method::POST } else { Method::GET }).uri(self.address(path)?).header(header::HOST, &self.upstream).header(header::CONTENT_TYPE, "application/json").header("x-northstar-door", &self.key).header("x-northstar-caller", "owner").header("x-northstar-host", "127.0.0.1").header(header::ORIGIN, "http://127.0.0.1").body(Body::from(ask.map(ToString::to_string).unwrap_or_default())).ok()?;
+        let get = async { let r = self.client.request(r).await.ok()?; let code = r.status().as_u16(); let b = http_body_util::Limited::new(r.into_body(), 8 << 20).collect().await.ok()?.to_bytes(); Some((code, crate::data::json::read(&b).map(|v| v.0).unwrap_or_default())) };
+        tokio::time::timeout(wait, get).await.ok().flatten()
+    }
     /// Tells the gateway something (gw\engineroom.ps1). It may be starting again just now: then it is told a little later.
     pub async fn tell(&self, path: &str, what: &serde_json::Value) {
         for wait in [0, 3, 15, 60] {

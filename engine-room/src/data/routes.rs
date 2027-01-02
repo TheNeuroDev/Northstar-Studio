@@ -31,6 +31,8 @@ pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request
     let what = format!("{} {path}", p.method);
     let low = path.to_ascii_lowercase();
     let notes = post && (low.starts_with("/gw/memory/") || low == "/api/v1/deleted/restore") && data.places.studio == data.places.pictures; // not in a test copy
+    // Today's page on another device: the new Chat's pages hear of it.
+    let chats = door.chats.clone().filter(|c| post && (matches!(low.as_str(), "/gw/chats/save" | "/gw/chats/delete" | "/api/v1/deleted/restore")) && c.on());
     let done = tokio::task::spawn_blocking(move || {
         let say = answer(&data, &path, post, &body, turn, agent, program).unwrap_or_else(|e| { log::line(&format!("{what}: {e}")); trouble(&e) });
         match say {
@@ -47,6 +49,7 @@ pub async fn serve(door: &Arc<Door>, data: Arc<Data>, who: &Caller, req: Request
         }
     }).await;
     let r = done.unwrap_or_else(|_| files::problem(500, "Northstar could not do that. Try again."));
+    if let Some(c) = chats && r.status() == StatusCode::OK { c.changed_elsewhere(); }
     if notes && r.status() == StatusCode::OK { crate::gateway::rules_again(door); }
     r
 }

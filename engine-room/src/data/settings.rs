@@ -23,7 +23,7 @@ fn known(file: &str, name: &str) -> bool { name.starts_with('_') || KNOWN.iter()
 
 pub fn set(c: &Connection, file: &str, name: &str, value: &Value) -> Res<()> {
     c.execute("INSERT INTO settings(owner, file, name, value, known, changed) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(owner, file, name) DO UPDATE SET value = excluded.value, known = excluded.known, changed = excluded.changed WHERE value <> excluded.value OR known <> excluded.known",
-        (ME, file, name, json::write(value), matches!(file, "memory" | "store") || known(file, name), now()))?;
+        (ME, file, name, json::write(value), matches!(file, "memory" | "store" | "chat") || known(file, name), now()))?;
     Ok(())
 }
 pub fn get(c: &Connection, file: &str, name: &str) -> Res<Option<Value>> {
