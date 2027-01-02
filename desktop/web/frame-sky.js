@@ -33,7 +33,7 @@ function tame(g, cv) {
 function galaxy(g, w, h, r) {
   const half = Math.max(w, h) / 1.08 * .5, hue = [330, 265, 215, 28][Math.floor(r() * 4)], core = (r() - .5) * 1.1, fat = .75 + .5 * r();
   const bell = () => (r() + r() + r()) / 1.5 - 1, wide = t => .3 * (1 - .35 * Math.abs(t)) * fat, at = (t, d) => [w / 2 + t * half, h / 2 + (-.42 * t + d) * half], near = (v, by) => (hue + (r() - .5) * by + v) % 360;
-  const q = 4, c = paper(Math.ceil(w / q), Math.ceil(h / q)), s = c.getContext('2d'); s.scale(1 / q, 1 / q); s.globalCompositeOperation = 'lighter';   // soft, so a quarter of the size is enough
+  const q = 2, c = paper(Math.ceil(w / q), Math.ceil(h / q)), s = c.getContext('2d'); s.scale(1 / q, 1 / q); s.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 700; i++) {
     const t = r() * 2.6 - 1.3, mid = Math.exp(-(((t - core) / .5) ** 2)), [x, y] = at(t, bell() * wide(t) * .5);
     glow(s, x, y, (.02 + .07 * r()) * half, mid > .5 && r() < .6 ? `${28 + 16 * r()}, 55%, 70%` : `${near(360, 50)}, ${35 + 25 * r()}%, ${55 + 10 * r()}%`, (.02 + .07 * mid) * (.3 + r()));
@@ -41,7 +41,9 @@ function galaxy(g, w, h, r) {
   for (let k = 0; k < 16; k++) { const t = r() * 2.2 - 1.1, d = bell() * wide(t) * .35; for (let i = 0; i < 10; i++) { const [x, y] = at(t + (r() - .5) * .09, d + (r() - .5) * .05); glow(s, x, y, (.01 + .025 * r()) * half, `${near(360, 40)}, 45%, 66%`, .04 + .07 * r()); } }
   s.globalCompositeOperation = 'destination-out';   // dust takes the gas away, so the dark of space shows through
   for (let k = 0; k < 5; k++) { let t = -1.2 + .5 * r(), d = (r() - .5) * .08; const end = t + .7 + 1.2 * r(); while (t < end) { t += .006 + .012 * r(); d = (d + (r() - .5) * .014) * .97; const [x, y] = at(t, d * fat); glow(s, x, y, (.006 + .022 * r()) * half, '0, 0%, 0%', .25 + .5 * r()); } }
-  g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, h); g.globalCompositeOperation = 'lighter';
+  // Soft, so a quarter of the size is enough. Not drawn at that size: a browser dithers in a pattern 2 pixels wide, and enlarged that was a grid. So it is halved first, which averages it away.
+  const small = paper(Math.ceil(c.width / 2), Math.ceil(c.height / 2)); small.getContext('2d').drawImage(c, 0, 0, c.width / 2, c.height / 2);
+  g.imageSmoothingQuality = 'high'; g.drawImage(small, 0, 0, small.width * 4, small.height * 4); g.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 5200; i++) {
     const t = r() * 2.6 - 1.3, b = bell() * (r() < .2 ? 2.1 : 1), [x, y] = at(t, b * wide(t)), z = .5 + 1.2 * r() ** 4, warm = r();
     g.fillStyle = `rgba(${warm < .2 ? 255 : 235 + 20 * warm | 0},${232 + 18 * r() | 0},${warm < .2 ? 205 : 255},${((.08 + .55 * r() ** 2) * (1 - Math.min(.8, Math.abs(b) * .6))).toFixed(3)})`; g.fillRect(x, y, z, z);

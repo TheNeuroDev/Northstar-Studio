@@ -138,7 +138,7 @@ const long = s => s < 50 ? 'less than a minute' : s < 5400 ? `about ${Math.round
 function job(j) {
   const r = row(el('div', 'job'), 'job ' + j.id), t = el('div', 'job-t'), title = j.title || (j.body && j.body.prompt) || '';
   const f = far(j), left = f != null && j.progress.left, stage = (j.progress?.progress || j.progress)?.stage;   // left: what the program measured on this very job (engines/work.rs), never worked out here
-  const line = { waiting: 'Waiting', loading: 'Loading the model', running: f == null ? (typeof j.progress?.text === 'string' && j.progress.text) || { vae_decode: 'Decoding', encoding: 'Encoding' }[stage] || 'In progress' : `${Math.round(f * 100)}%${left > 0 ? ', ' + long(left) + ' left' : ''}`, saving: 'Saving', done: 'Completed', failed: j.why || 'No reason was reported.', stopped: 'Stopped' }[j.state] || '';
+  const line = { waiting: 'Queued', loading: 'Loading the model', running: f == null ? (typeof j.progress?.text === 'string' && j.progress.text) || { vae_decode: 'Decoding', encoding: 'Encoding' }[stage] || 'In progress' : `${Math.round(f * 100)}%${left > 0 ? ', ' + long(left) + ' left' : ''}`, saving: 'Saving', done: 'Completed', failed: j.why || 'No reason was reported.', stopped: 'Stopped' }[j.state] || '';
   t.append(el('b', null, what(j) + (j.agent ? ', for Code' : '')), ...(title ? [el('span', 'job-of', title)] : []), el('small', null, line));
   if (['running', 'loading', 'saving'].includes(j.state)) t.append(bar(j.state === 'saving' ? 1 : j.state === 'loading' ? null : f));
   r.append(t);
@@ -163,7 +163,7 @@ const soon = d => d.speed === 0 ? 'Stalled' : !d.speed ? 'Starting' : d.left == 
 function download(d) {
   const r = row(el('div', 'job'), 'down ' + d.id), t = el('div', 'job-t'), f = d.bytes ? (d.have || 0) / d.bytes : null, at = '/api/v1/downloads/' + encodeURIComponent(d.id), can = d.can || [];
   const size = d.bytes ? much(d) : '', moving = d.state === 'getting' && !d.trying;
-  const line = d.trying ? `${d.trying.why} Retries automatically.` : { waiting: 'Waiting', looking: 'Checking the size', checking: 'Verifying', finishing: 'Installing', done: 'Ready', paused: (d.code === 'offline' ? 'Paused by Offline first' : 'Paused') + (size ? ', ' + size : ''), failed: d.why || 'No reason was reported.' }[d.state] || '';
+  const line = d.trying ? `${d.trying.why} Retries automatically.` : { waiting: 'Queued', looking: 'Checking the size', checking: 'Verifying the download', finishing: 'Installing', done: 'Ready', paused: (d.code === 'offline' ? 'Paused by Offline first' : 'Paused') + (size ? ', ' + size : ''), failed: d.why || 'No reason was reported.' }[d.state] || '';
   const says = el('small', moving ? 'pace' : null, moving ? '' : line);
   if (moving) says.append(el('span', null, soon(d)), ' ', el('i', null, [much(d), d.speed && quick(d.speed)].filter(Boolean).join(', ')));
   t.append(el('b', null, d.name || 'Download'), says);
