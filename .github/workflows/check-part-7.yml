@@ -11,7 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - run: rustup show active-toolchain || rustup toolchain install
-      - run: cargo test --locked --test check_backup --no-run
-      - run: timeout 900 cargo test --locked --test check_backup -- win:: --nocapture --test-threads=1 || true
-      - run: timeout 900 cargo test --locked --test check_backup -- k1 k2 k3 k4 k5 k7 k8 k9 k10 k12 k15 k16 k17 k18 --nocapture --test-threads=3 || true
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+      - run: |
+          cargo test --locked --test check_backup --no-run
+      - run: |
+          timeout 900 cargo test --locked --test check_backup -- win:: --nocapture --test-threads=1 || true
+      - run: |
+          timeout 900 cargo test --locked --test check_backup -- k1 k2 k3 k4 k5 k7 k8 k9 k10 k12 k15 k16 k17 k18 --nocapture --test-threads=3 || true
