@@ -4,6 +4,7 @@ import { el, button } from 'kit';
 import { live } from 'live';
 import { say } from 'say';
 import { D, size, many, dot, row, list, toggle, bar, words, come, leave, note, ask, post, wrong, gap } from 'manage-kit';
+import { net } from 'manage-network';
 
 const NAMES = {};
 const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }), clock = t => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -80,6 +81,7 @@ function make(body, m) {
       r.say('name', { done: `${NAMES[h.key] || h.key}: updated to ${to}`, back: `${NAMES[h.key] || h.key}: ${to} failed on this PC`, failed: `${NAMES[h.key] || h.key}: update to ${to} failed` }[h.how]); r.say('note', dot(h.why, when(h.at))); r.press(...(h.details ? [d] : [])); } };
   }
 
+  net.hear.add(() => { if (now) fresh(); });   // the network mode turns the automatic checks off and on
   return {
     show: fresh,
     live(kind) {

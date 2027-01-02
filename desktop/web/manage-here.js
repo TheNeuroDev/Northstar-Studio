@@ -2,6 +2,7 @@
 // Advanced (the engines that do the work and where they are). Program: engine-room\src\manage\health.rs.
 import { el, icon, button } from 'kit';
 import { ask, post, row, list, words, dot, copy, come, leave, reveal, note, gap, toggle } from 'manage-kit';
+import { mode, switches } from 'manage-network';
 
 const I = { good: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', look: '<path d="M12 7v6M12 16.6v.1"/><circle cx="12" cy="12" r="9"/>', bad: '<path d="M12 9v5M12 17.1v.1M12 3.5L22 20H2z"/>' };
 const day = ms => new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
@@ -18,7 +19,7 @@ function here(body, m) {
   const again = button('small', 'Try again', () => load());
   const ll = list(lines, l => l.is + l.text, () => { const r = row({ d: I.good, name: '' }), raw = el('div', 'mg-raw'); r.t.append(raw); let was = 'good'; return { row: r.row, set(l) { words(r.name, l.text); raw.hidden = !l.more; raw.textContent = l.more; if (was !== l.is) { was = l.is; r.row.firstChild.replaceWith(icon(I[l.is])); } r.row.dataset.is = l.is; } }; });
   const press = (name, text, label, run) => { const b = button('small', label, run); b.setAttribute('aria-label', `${label}: ${name}`); return row({ name, note: text, acts: [b] }).row; };
-  card.append(v.row, h.row, hold,
+  const net = mode(m); card.append(v.row, net.box, h.row, hold,
     press('Run setup again', 'Opens the setup screens. Existing data and settings are kept.', 'Open', () => m.today(api => api.setup({}))),
     press('Previous settings page', 'The settings page of earlier versions', 'Open', () => m.go('manage', { today: true })));
   // This computer's own icons (gw\setup.ps1, /gw/shortcuts). Only the computer itself has a say in them, so elsewhere the switches aren't there.
@@ -40,12 +41,12 @@ function here(body, m) {
     try { const o = await ask('health'); if (me === asked) draw(o); }
     catch (e) { if (me !== asked) return; words(h.name, 'Status unavailable'); h.say('note', 'Northstar may be restarting.'); h.press(again); good = null; h.row.firstChild.replaceWith(icon(I.look)); }
   }
-  return { show() { load(); ask('/gw/shortcuts').then(shown, () => {}); } };   // today's gateway is starting: no switches this time
+  return { show() { load(); net.load(); ask('/gw/shortcuts').then(shown, () => {}); } };   // today's gateway is starting: no switches this time
 }
 
-function advanced(body) {
+function advanced(body, m) {
   body.append(note('Installed engines and their locations.'));
-  const card = el('div', 'card'), empty = note('No feature installed. Add one in Features.'), none = gap(body, 'Engines'); card.hidden = empty.hidden = true; body.append(empty, card);
+  const card = el('div', 'card'), empty = note('No feature installed. Add one in Features.'), none = gap(body, 'Engines'); card.hidden = empty.hidden = true; const net = switches(m); body.append(empty, card, net.part);
   const engines = list(card, e => e.key, e => {
     const b = el('div', 'eng'), top = el('div', 'eng-top'), v = el('small'), by = el('small', null, 'Powered by '), a = el('a', null, e.by.name), c = copy(e.path); a.href = e.by.url; a.target = '_blank'; a.rel = 'noopener'; by.append(a);
     top.append(el('b', null, e.name), v, by); b.append(top, c); c.lastChild.setAttribute('aria-label', `Copy the folder of ${e.name}`);
@@ -54,6 +55,6 @@ function advanced(body) {
   async function load() {
     try { const l = (await ask('health/engines')).engines; none.over(); engines.set(l); empty.hidden = !!l.length; if (l.length) reveal(card); else card.hidden = true; } catch (e) { if (card.hidden) none.fail(e, load); }
   }
-  return { show: load };
+  return { show() { load(); net.load(); } };
 }
 export default [{ id: 'here', title: 'About Northstar', make: here }, { id: 'advanced', title: 'Advanced', make: advanced }];

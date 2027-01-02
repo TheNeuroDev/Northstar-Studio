@@ -4,6 +4,7 @@
 import { el, button } from 'kit';
 import { live } from 'live';
 import { ask, post, row, words, list, note, toggle, twice, bar, come, leave, there, wrong, trouble, dot, many } from 'manage-kit';
+import { net, offline } from 'manage-network';
 
 const ua = navigator.userAgent, IPAD = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), IOS = /iPhone|iPod/.test(ua) || IPAD;
 const NAME = IPAD ? 'iPad' : IOS ? 'iPhone' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet') : /Windows/.test(ua) ? 'Windows computer' : /Macintosh/.test(ua) ? 'Mac' : 'Device';
@@ -31,6 +32,7 @@ export default { id: 'pings', title: 'Phone notifications', make(body, m, sec) {
   function drawHere() {
     const mine = v.devices.some(d => d.id === me), add = 'Press Share, then Add to Home Screen.', last = 'Open Northstar from the Home Screen, return here and press Turn on.';
     const ios = note('iPhone requires iOS 16.4 or later. On Android, open the address in Chrome and press Turn on.');
+    if (offline()) return show(here, 'offline', () => [note('Unavailable in Offline first: delivery requires Apple\'s or Google\'s push service. Notices still appear on this PC and inside Northstar.')]);
     if (mine) return show(here, 'mine', () => [note(`This ${NAME} receives notifications.`)]);
     if (m.info.here) return show(here, 'at the computer ' + v.address, () => [steps([...(v.address ? [] : [['Turn on ', button('small', 'Remote access', () => m.jump('remote')), ' on this PC.']]), `On your iPhone, open ${v.address || 'the address shown there'} in Safari.`, add, last]), ios]);
     if (IOS && !home()) return show(here, 'safari', () => [steps([add, last]), note('iPhone requires iOS 16.4 or later and Northstar on the Home Screen.')]);
@@ -38,6 +40,7 @@ export default { id: 'pings', title: 'Phone notifications', make(body, m, sec) {
     if (Notification.permission === 'denied') return show(here, 'denied', () => [note(IOS ? 'Notifications are blocked on this phone. Allow them in its settings under Notifications, Northstar.' : 'Notifications are blocked in this browser. Allow them in the site settings.')]);
     show(here, 'can', () => { const b = button('btn main', `Turn on for this ${NAME}`, () => turnOn(b)); return [acts(b)]; });
   }
+  net.hear.add(() => { if (v) drawHere(); });
   async function turnOn(b) {
     b.disabled = true;
     try {

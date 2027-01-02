@@ -1,5 +1,5 @@
 // The new Manage: Storage, About Northstar and Advanced (desktop\web\manage-storage.js, manage-here.js) with a made-up Northstar.
-//   node tests\manage_here_e2e.js [storage here advanced] [--shots]
+//   node tests\manage_here_e2e.js [storage here advanced network] [--shots]
 const { part, go, wait, run, PHONE, WIDE } = require('./frame_e2e');
 const SETS = [['wide', WIDE], ['phone', PHONE]], at = { at: '#settings', look: { hints: false } }, on = f => G => { G.manage = 'new'; if (f) f(G); };
 // Nothing may stick out at the side, and what a thumb presses is big enough (with the room around a small button).
@@ -55,6 +55,29 @@ const PARTS = {
       await p.click(H + '[aria-label="Open: Previous settings page"]'); await until('the page of before is one press away', () => p.frame({ name: 'northstar-inside' }).evaluate(() => document.querySelector('#modelsSheet').open));
     }, { ...at, set: on() });
     await part('set up again', WIDE, async ({ p, until }) => { await p.click('#mg-here [aria-label="Open: Run setup again"]'); await until('the first steps open', () => p.frameLocator('#old').locator('#welcome').isVisible()); }, { ...at, set: on() });
+  },
+  // The network mode: nothing changes before Proceed, and the notice says what the switches say.
+  async network() {
+    for (const [name, dev] of SETS) await part('network mode, ' + name, dev, async ({ p, G, ok, until, shot, text }) => {
+      const N = '.net-mode ', pick = n => p.locator(N + 'button', { hasText: n }), at = async n => await pick(n).getAttribute('aria-pressed') === 'true', W = p.locator('#network'), lines = async () => (await W.locator('li').allInnerTexts()).map(t => t.replace(/\s*\n\s*/g, ': ')), posts = () => G.did.filter(d => d[0] === '/api/v1/network').length;
+      const sw = n => p.locator('#mg-advanced [role="switch"]', { hasText: n }), is = async n => await sw(n).getAttribute('aria-checked') === 'true';
+      await until('the mode is there', () => at('Connected')); await until('and the two switches in Advanced', async () => await is('Web access in Code') && await sw('Model recommendations').isVisible() && !(await is('Model recommendations')));
+      G.net.downloads = ['Vela 8B']; await pick('Offline first').click(); await until('a notice comes first', () => W.isVisible()); await wait(450);
+      const l = await lines(); ok('it lists each change, from the switches as they are; what is off already isn\'t there', l.join('|') === 'Web search in Chat: On \u2192 Off|Web access in Code: On \u2192 Off|Automatic update checks: On \u2192 Off|Phone notifications: Available \u2192 Unavailable|Model links: Available \u2192 Files only|Vela 8B: Running \u2192 Paused', l);
+      ok('in the middle, with its two buttons, and the quiet one has the keyboard', await W.evaluate(d => { const r = d.getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2 && Math.abs(r.top + r.height / 2 - innerHeight / 2) < 2 && document.activeElement.textContent === 'Go Back' && [...d.querySelectorAll('.sheet-row button')].map(b => b.textContent).join() === 'Go Back,Proceed'; })); await shot(`network-${name}`);
+      await W.locator('button', { hasText: 'Go Back' }).click(); await until('back: nothing has changed', async () => !(await W.isVisible()) && await at('Connected') && !posts() && await is('Web access in Code'));
+      await pick('Offline first').click(); await until('again', () => W.isVisible()); G.net.down = true; await W.locator('button', { hasText: 'Proceed' }).click(); await until('refused: it says so and stays open', async () => await p.locator('.say', { hasText: 'could not be saved' }).isVisible() && await W.isVisible() && await W.locator('button', { hasText: 'Proceed' }).isEnabled()); G.net.down = false;
+      await W.locator('button', { hasText: 'Proceed' }).click(); await until('Proceed does it', async () => !(await W.isVisible()) && await at('Offline first') && !(await is('Web access in Code')) && posts() === 2); ok('and it is kept', G.net.mode === 'offline' && !G.net.on.updates);
+      await until('notifications say why they are gone', async () => /Unavailable in Offline first/.test(await text('#mg-pings'))); await p.locator('#mg-models button', { hasText: 'Add a model' }).click(); await until('and models come from files only', async () => await p.locator('#add-model').isVisible() && !(await p.locator('#add-model .add-link').count())); await p.keyboard.press('Escape'); await wait(350);
+      await sw('Web access in Code').click(); await until('one switch can still be turned on by itself', async () => G.net.on.code_web && await is('Web access in Code'));
+      await pick('Connected').click(); await until('the way back', () => W.isVisible()); const b = await lines(); ok('brings back what was on, and only what is still off', b.join('|') === 'Web search in Chat: Off \u2192 On|Automatic update checks: Off \u2192 On|Phone notifications: Unavailable \u2192 Available|Model links: Files only \u2192 Available|Vela 8B: Paused \u2192 Running', b);
+      await W.locator('button', { hasText: 'Proceed' }).click(); await until('as it was', async () => await at('Connected') && G.net.on.updates && !G.net.on.picks && !G.net.on.phone);
+    }, { ...at, set: on() });
+    await part('network mode, Offline first since setup', WIDE, async ({ p, until, ok }) => {
+      await until('it is known', async () => await p.locator('.net-mode button', { hasText: 'Offline first' }).getAttribute('aria-pressed') === 'true'); await p.locator('.net-mode button', { hasText: 'Connected' }).click(); await until('the notice', () => p.locator('#network').isVisible()); ok('nothing is turned on, and it says where each setting is', /No setting is turned on: web search is in Chat/.test(await p.locator('#network').innerText()) && !/\u2192 On/.test(await p.locator('#network').innerText()));
+    }, { ...at, set: on(G => { G.net.mode = 'offline'; for (const k in G.net.on) G.net.on[k] = false; }) });
+    await part('network mode, another account', PHONE, async ({ p, until, ok }) => { await until('it sees the mode', () => p.locator('.net-mode').isVisible()); ok('and can\'t change it', await p.locator('.net-mode button:enabled').count() === 0); }, { ...at, set: on(G => { G.m.own = G.m.here = false; }) });
+    await part('network mode, a computer without it', WIDE, async ({ p, until, ok }) => { await until('the page is there', () => p.locator('#mg-health').isVisible()); await wait(500); ok('has no such row', !(await p.locator('.net-mode').isVisible())); }, { ...at, set: on(G => { G.net.mode = null; }), broken: true });
   },
   async advanced() {
     for (const [name, dev] of SETS) await part('advanced, ' + name, dev, async ({ p, G, ok, until, shot, text, ctx }) => {
