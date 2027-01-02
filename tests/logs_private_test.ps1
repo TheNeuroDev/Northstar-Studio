@@ -48,8 +48,23 @@ try {
     # Logs of single jobs go after a week.
     foreach ($f in 'clip-old.log', 'cad-old.log', 'mesh-old.log', 'music-server.log', 'clip-setup.log', 'gateway.log', 'llama-server.log') { Set-Content "$LogDir\$f" 'x'; (Get-Item "$LogDir\$f").LastWriteTime = (Get-Date).AddDays(-8) }; Set-Content "$LogDir\clip-new.log" 'x'
     Prune-Logs; Check 'a job''s log goes after a week, the others stay' ((@(Get-ChildItem $LogDir -Name) | Sort-Object) -join ' ' -eq 'clip-new.log clip-setup.log gateway.log llama-server.log')
+    # The chat engine puts the end of an answer it couldn't read, pieces of a prompt or a broken request into its own log, and no switch of its
+    # own leaves only those out. A stand-in says such lines through the command line that starts the real one.
+    $root = $tmp; $logs = $LogDir; . ([scriptblock]::Create((Take 'mode.ps1' 'Start-Detached', 'Quiet-Llm')))
+    [IO.File]::WriteAllText("$tmp\said.txt", (@('0.00.035.064 I srv    load_model: loading model ''C:\models\a.gguf''', '0.00.090.578 W srv    load_model: cache_reuse is not supported by this context, it will be disabled',
+        '0.01.000.001 E ggml_backend_cuda_buffer_type_alloc_buffer: failed to allocate CUDA0 buffer of size 99', '0.01.000.002 E srv    load_model: failed to load model, ''C:\models\a.gguf''', "0.01.000.003 E srv         start: couldn't bind HTTP server socket, hostname: 127.0.0.1, port: 8099",
+        'D:\a\ggml\src\ggml.c:12: GGML_ASSERT(n > 0) failed', 'error: invalid argument: --nonsense', "12.34.000.001 I slot print_timing: id  0 | task 7 | n_tokens = 12",
+        "0.02.000.001 W common_chat_peg_parse: unparsed peg-native output: $P", "$P, the second line", '', "0.02.000.002 E srv    operator(): got exception: {""error"":""$P""}", "0.02.000.003 W slot update_slots: id  0 | task 7 | $P",
+        "0.02.000.004 E common_sampler_init: error initializing grammar sampler for grammar:", $P, "0.02.000.005 D srv  params_from_: request: $P", "GGML_ASSERT: $P", "error: $P", '0.03.000.001 I srv  update_slots: all slots are idle') -join "`r`n") + "`r`n")
+    Start-Detached (Quiet-Llm "cmd.exe /c `"type `"$tmp\said.txt`" 1>&2 & ping -n 6 127.0.0.1 >nul`"") "$LogDir\llama-server.log"; $f = "$LogDir\llama-server.log"
+    $read = { if (Test-Path $f) { $s = New-Object IO.FileStream($f, 'Open', 'Read', 'ReadWrite, Delete'); try { (New-Object IO.StreamReader $s).ReadToEnd() } finally { $s.Dispose() } } else { '' } }
+    for ($i = 0; $i -lt 25 -and (& $read) -notmatch 'all slots are idle'; $i++) { Start-Sleep -Milliseconds 200 }
+    $t = & $read; Check 'the chat engine''s log is there while it runs' ($t -match 'all slots are idle'); Check 'the chat engine''s log: nothing of an answer, a prompt or a request' ($t -notmatch 'PLANTED')
+    foreach ($w in 'loading model', 'cache_reuse is not supported', 'failed to allocate CUDA0', 'failed to load model', "couldn't bind HTTP", 'GGML_ASSERT\(n > 0\) failed', 'invalid argument: --nonsense', 'print_timing') { Check "... and it still says: $w" ($t -match $w) }
+    for ($i = 0; $i -lt 50; $i++) { try { [IO.File]::Open($f, 'Open', 'ReadWrite', 'None').Dispose(); break } catch { Start-Sleep -Milliseconds 200 } }; Check 'and nothing holds it once the engine has ended' ($i -lt 50); [void](Said)
     # What the engines are started with, and every place that hands an engine's words on.
     $mode = [IO.File]::ReadAllText((Join-Path $desk 'mode.ps1')); Check 'Music is started without its prompts and lyrics in the log' ($mode -match 'LOGURU_LEVEL=WARNING&& set LOGURU_DIAGNOSE=NO&& `"\$AceDir\\\.venv\\Scripts\\python\.exe`" -u -c `"from acestep')
+    Check 'the chat engine is started that way' ($mode -match 'Start-Detached \(Quiet-Llm ')
     Check 'Code''s own log takes errors only' ($mode -match "\`$plain\['OPENCODE_LOG_LEVEL'\] = 'ERROR'")
     $bad = @(Select-String -Path (Join-Path $desk 'gw\*.ps1'), (Join-Path $desk 'gateway.ps1') -Pattern 'Fail-Task \$t .*(Http-Error|\$item\[|\$s\[.error|\$d\[.error|\$tail)' | Where-Object { $_.Line -notmatch 'Error-Kind' }); Check 'no place hands an engine''s words to the log' (-not $bad.Count); $bad | ForEach-Object { "       $($_.Filename):$($_.LineNumber)" }
     $bad = @(Select-String -Path (Join-Path $desk 'gw\*.ps1'), (Join-Path $desk 'gateway.ps1') -Pattern '\bLog ".*PathAndQuery'); Check 'no address with what stands behind its question mark' (-not $bad.Count)
