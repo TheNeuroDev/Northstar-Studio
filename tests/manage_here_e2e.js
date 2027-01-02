@@ -83,7 +83,7 @@ const PARTS = {
     for (const [name, dev] of SETS) await part('advanced, ' + name, dev, async ({ p, G, ok, until, shot, text, ctx }) => {
       const A = '#mg-advanced '; await until('every engine that is here', () => p.locator(A + '.eng').count().then(n => n === 3)); const t = await text(A); ok('its version, its folder, who made it', /Version b12939/.test(t) && /C:\\Northstar\\Engine\\llama\.cpp/.test(t) && /Powered by llama\.cpp/.test(t), t);
       ok('no version is made up', !/Version\s*(\n|$)/.test(await p.locator(A + '.eng').nth(1).innerText())); const a = p.locator(A + '.eng a').first(); ok('the link is a link out, and tells nobody where you came from', await a.getAttribute('href') === 'https://github.com/ggml-org/llama.cpp' && /noopener/.test(await a.getAttribute('rel')) && await a.getAttribute('target') === '_blank');
-      await p.locator(A + '.eng button').first().click(); await until('its folder can be copied', async () => /Copied|Marked/.test(await p.locator(A + '.eng button').first().innerText())); await shot(`advanced-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
+      await p.locator(A + '.eng button').first().click(); await until('its folder can be copied', async () => /Copied|Selected/.test(await p.locator(A + '.eng button').first().innerText())); await shot(`advanced-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
     }, { ...at, set: on() });
   },
 };

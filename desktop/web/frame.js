@@ -98,7 +98,7 @@ function draw() {
 // from its side, and the sky moves along. Today's Settings is a window over a section and comes by itself. Only what you do moves you: where a start puts you
 // (a section from last time, Settings that was open) is simply where you are.
 let was = '', lay = false, yours = false;
-const press = () => { yours = yours || came; }; function hears(w) { sky.hears(w); for (const k of ['pointerdown', 'keydown']) w.addEventListener(k, press, true); } hears(window);
+const press = () => { yours = yours || came; }; function hears(w) { sky.hears(w); for (const k of ['pointerdown', 'keydown', 'click']) w.addEventListener(k, press, true); } hears(window);
 let came = false; heard.addEventListener('open', () => { came = true; });
 function move(at) {
   if (!at) return; const over = at === 'manage' && !mine, flat = !was || over || lay; lay = over; if (at === was) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), box = mine ? made[mine].box : old, to = (n(at) - 2) / 2, how = { now: !yours, up: !phone.matches }; was = at;
