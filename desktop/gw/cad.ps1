@@ -141,7 +141,7 @@ function Tick-CadStatus($t, [string]$save, [string]$stopped) {
     }
     if ($s -and $s['status'] -in 'failed', 'cancelled') {
         [void]$t.proc.WaitForExit(3000)
-        Cad-DropDir $t; Fail-Task $t ([string]$s['error']); return
+        Cad-DropDir $t; Fail-Task $t ([string]$s['error']) (Error-Kind $s['error']); return
     }
     # cad_run.py stops itself within a second of a cancel; this is the backstop if it hangs.
     if ($t.cancelAt -and ((Get-Date) - $t.cancelAt).TotalSeconds -gt 8 -and -not $t.proc.HasExited) {
@@ -155,7 +155,7 @@ function Tick-CadStatus($t, [string]$save, [string]$stopped) {
         Cad-DropDir $t
         if ($t.cancelAt) { Fail-Task $t 'Cancelled.'; return }
         $tail = (Get-Content -LiteralPath $t.log -Tail 4 -ErrorAction SilentlyContinue) -join ' '
-        Fail-Task $t "$stopped $tail"
+        Fail-Task $t "$stopped $tail" "$stopped $(Error-Kind $tail)"
     }
 }
 

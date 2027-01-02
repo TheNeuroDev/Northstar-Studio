@@ -21,8 +21,8 @@ impl Fail {
 impl std::fmt::Display for Fail { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str(&self.say) } }
 pub type Got<T> = Result<T, Fail>;
 
-const HERE: &str = "That link leads to this computer itself, so it isn't followed.";
-const HOME: &str = "That link leads to a computer on your own network. To allow that, set downloadAllowLan to true in config\\northstar.json.";
+const HERE: &str = "This link points to this PC and is blocked.";
+const HOME: &str = "This link points to the local network and is blocked. To allow it, set downloadAllowLan to true in config\\northstar.json.";
 const HOPS: usize = 5;
 const HF: &str = "huggingface.co";
 
@@ -110,7 +110,7 @@ impl Net {
     /// Where a connection may go, and which way: the rules at the top of this file, and the row in the log.
     async fn way(&self, at: &Url, why: &str) -> Got<(String, Url, &Client)> {
         let host = at.host_str().unwrap_or_default().to_ascii_lowercase();
-        if at.scheme() != "https" { return Err(Fail::new("address", "Only https:// links are followed.")); }
+        if at.scheme() != "https" { return Err(Fail::new("address", "Only https:// links are supported.")); }
         let home = self.home.load(SeqCst);
         let number = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok();
         if let Some(no) = number.and_then(|ip| refused(ip, home)) { return Err(Fail::new("address", no)); }
@@ -126,18 +126,18 @@ impl Net {
     /// Sends something there: a notification to your phone (manage\push.rs), nothing else. By the same rules as `open`, and no step to
     /// another address is followed. An answer that says no is an answer.
     pub async fn send(&self, url: &str, more: &[(&str, &str)], body: Vec<u8>, why: &str) -> Got<Sent> {
-        let at = Url::parse(url).map_err(|_| Fail::new("address", "That is no address."))?;
+        let at = Url::parse(url).map_err(|_| Fail::new("address", "Invalid address."))?;
         let (host, to, client) = self.way(&at, why).await?;
         let mut r = client.post(to).body(body);
         for (k, v) in more { r = r.header(*k, *v); }
-        let r = tokio::time::timeout(Duration::from_secs(30), r.send()).await.map_err(|_| Fail::passing(format!("{host} doesn't answer.")))?.map_err(|e| went_wrong(&host, &e))?;
+        let r = tokio::time::timeout(Duration::from_secs(30), r.send()).await.map_err(|_| Fail::passing(format!("{host} does not respond.")))?.map_err(|e| went_wrong(&host, &e))?;
         let (code, wait) = (r.status().as_u16(), asked_to_wait(r.headers()));
         let says = if r.status().is_success() { String::new() } else { tokio::time::timeout(Duration::from_secs(5), r.text()).await.ok().and_then(Result::ok).unwrap_or_default().chars().filter(|c| !c.is_control()).take(200).collect() };
         Ok(Sent { code, wait, says })
     }
     /// Asks for an address and follows it to where the file lies. `from`: only from this byte on.
     pub async fn open(&self, url: &str, from: Option<(u64, Option<u64>)>, why: &str) -> Got<Opened> {
-        let mut at = Url::parse(url).map_err(|_| Fail::new("address", "That is no address."))?;
+        let mut at = Url::parse(url).map_err(|_| Fail::new("address", "Invalid address."))?;
         let mut about = About::default();
         for _ in 0..=HOPS {
             let (host, to, client) = self.way(&at, why).await?;
@@ -145,7 +145,7 @@ impl Net {
             if let Some((a, b)) = from { r = r.header(header::RANGE, format!("bytes={a}-{}", b.map(|b| b.to_string()).unwrap_or_default())); }
             r = r.header(header::ACCEPT_ENCODING, "identity");
             if host == HF && let Some(t) = self.token() { r = r.bearer_auth(t); }
-            let r = tokio::time::timeout(Duration::from_secs(90), r.send()).await.map_err(|_| Fail::passing(format!("{host} doesn't answer.")))?.map_err(|e| went_wrong(&host, &e))?;
+            let r = tokio::time::timeout(Duration::from_secs(90), r.send()).await.map_err(|_| Fail::passing(format!("{host} is not responding.")))?.map_err(|e| went_wrong(&host, &e))?;
             let (code, headers) = (r.status(), r.headers().clone());
             let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok()).map(|t| t.trim_start_matches("W/").trim_matches('"').to_string());
             if host == HF {
@@ -154,15 +154,15 @@ impl Net {
                 about.revision = h("x-repo-commit").or(about.revision);
             }
             if code.is_redirection() {
-                let to = headers.get(header::LOCATION).and_then(|v| v.to_str().ok()).and_then(|l| at.join(l).ok()).ok_or_else(|| Fail::new("gone", format!("{host} sends you on, but not where to.")))?;
-                if to.scheme() != "https" { return Err(Fail::new("address", format!("{host} sends you on to an address without encryption, so it isn't followed."))); }
+                let to = headers.get(header::LOCATION).and_then(|v| v.to_str().ok()).and_then(|l| at.join(l).ok()).ok_or_else(|| Fail::new("gone", format!("{host} redirects without a target address.")))?;
+                if to.scheme() != "https" { return Err(Fail::new("address", format!("{host} redirects to an unencrypted address. The download was blocked."))); }
                 at = to;
                 continue;
             }
             if let Some(f) = said_no(&host, code, &headers) { return Err(f); }
             return Ok(Opened { code, headers, about, body: r });
         }
-        Err(Fail::new("address", "That link leads from one address to the next without an end."))
+        Err(Fail::new("address", "Too many redirects."))
     }
     /// A small answer, whole. `most`: more than this is refused.
     pub async fn bytes(&self, url: &str, from: Option<(u64, Option<u64>)>, most: usize, why: &str) -> Got<Vec<u8>> {
@@ -170,14 +170,14 @@ impl Net {
         let mut all = Vec::new();
         loop {
             match tokio::time::timeout(Duration::from_secs(30), o.body.chunk()).await {
-                Err(_) => return Err(Fail::passing("The connection stopped in the middle of an answer.")),
+                Err(_) => return Err(Fail::passing("The connection was interrupted.")),
                 Ok(Err(e)) => return Err(went_wrong("the site", &e)),
                 Ok(Ok(None)) => return Ok(all),
-                Ok(Ok(Some(b))) => { if all.len() + b.len() > most { return Err(Fail::new("wrong", "That answer is far bigger than it should be.")); } all.extend_from_slice(&b); }
+                Ok(Ok(Some(b))) => { if all.len() + b.len() > most { return Err(Fail::new("wrong", "The server response exceeds the size limit.")); } all.extend_from_slice(&b); }
             }
         }
     }
-    pub async fn json(&self, url: &str, why: &str) -> Got<Value> { serde_json::from_slice(&self.bytes(url, None, 96 << 20, why).await?).map_err(|_| Fail::new("wrong", "The site sent something that can't be read.")) }
+    pub async fn json(&self, url: &str, why: &str) -> Got<Value> { serde_json::from_slice(&self.bytes(url, None, 96 << 20, why).await?).map_err(|_| Fail::new("wrong", "The server response could not be read.")) }
 }
 
 /// The innermost reason, where the useful words are.
@@ -187,17 +187,17 @@ fn went_wrong(host: &str, e: &reqwest::Error) -> Fail {
     while let Some(x) = s { if let Some(n) = x.downcast_ref::<No>() { return Fail::new("address", n.0); } s = x.source(); }
     let t = chain(e);
     log::line(&format!("{host}: {t}"));
-    if t.to_ascii_lowercase().contains("certificate") { return Fail::new("connection", format!("The encrypted connection to {host} can't be trusted: {t}. A virus scanner or the computer's date can be the reason.")); }
-    Fail::passing(if e.is_connect() { format!("{host} can't be reached. Is the computer online?") } else { "The connection dropped.".to_string() })
+    if t.to_ascii_lowercase().contains("certificate") { return Fail::new("connection", format!("The certificate of {host} could not be verified: {t}. Possible causes: antivirus software or an incorrect system date.")); }
+    Fail::passing(if e.is_connect() { format!("{host} is unreachable. Check the internet connection.") } else { "Connection lost.".to_string() })
 }
 fn asked_to_wait(h: &HeaderMap) -> Option<Duration> { h.get(header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.trim().parse().ok()).map(|s: u64| Duration::from_secs(s.min(900))) }
 fn said_no(host: &str, code: StatusCode, h: &HeaderMap) -> Option<Fail> {
     Some(match code.as_u16() {
         200..=299 | 416 => return None,
-        401 | 403 => Fail::new("login", format!("{host} says no. Some models ask you to accept their terms on their page first, and need your own key in secrets\\huggingface-token.txt.")),
-        404 | 410 => Fail::new("gone", format!("{host} doesn't have this file any more.")),
-        408 | 429 | 500..=599 => Fail { wait: asked_to_wait(h), ..Fail::passing(format!("{host} is too busy right now.")) },
-        c => Fail::new("gone", format!("{host} doesn't send this file (HTTP {c}).")),
+        401 | 403 => Fail::new("login", format!("{host} denied access. Gated models require accepted terms on the model page and a token in secrets\\huggingface-token.txt.")),
+        404 | 410 => Fail::new("gone", format!("The file is no longer available on {host}.")),
+        408 | 429 | 500..=599 => Fail { wait: asked_to_wait(h), ..Fail::passing(format!("{host} is temporarily unavailable.")) },
+        c => Fail::new("gone", format!("{host} refused the request (HTTP {c}).")),
     })
 }
 

@@ -31,13 +31,13 @@
     "gb": 2,
     "variants": [
       { "id": "chatterbox-turbo", "label": "Chatterbox Turbo", "repo": "ResembleAI/chatterbox-turbo", "class": "turbo",
-        "about": "English. Fast, and understands tags like [laugh] and [sigh].",
+        "about": "English. Fast, with support for tags such as [laugh] and [sigh].",
         "files": "(?i)^[^/]+\\.(safetensors|json|txt|pt|model)$" },
       { "id": "chatterbox", "label": "Chatterbox", "repo": "ResembleAI/chatterbox", "class": "original",
-        "about": "English. The first Chatterbox: slower than Turbo, with more control over expression.",
+        "about": "English. The original Chatterbox: slower than Turbo, with more control over expression.",
         "files": "^(ve\\.pt|ve\\.safetensors|t3_cfg\\.safetensors|s3gen\\.pt|s3gen\\.safetensors|tokenizer\\.json|conds\\.pt)$" },
       { "id": "chatterbox-multilingual", "label": "Chatterbox Multilingual", "repo": "ResembleAI/chatterbox", "class": "multilingual",
-        "about": "23 languages. Pick the language it speaks; you can change it by picking again.",
+        "about": "23 languages. The language is set at download and can be changed by selecting again.",
         "files": "^(ve\\.pt|t3_mtl23ls_v2\\.safetensors|s3gen\\.pt|grapheme_mtl_merged_expanded_v1\\.json|conds\\.pt|Cangjie5_TC\\.json)$",
         "languages": ["ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko", "ms", "nl", "no", "pl", "pt", "ru", "sv", "sw", "tr", "zh"] }
     ]
