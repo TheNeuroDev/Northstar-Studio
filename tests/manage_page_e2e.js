@@ -1,6 +1,6 @@
 // The new Manage as one page (desktop\web\manage.js): how fast it opens, that it rests, Back and reload, its scroll place, that news never
 // moves what you press, the keyboard alone, less motion, and how all of it looks at every size (--shots: one long picture and one a section).
-//   node tests\manage_page_e2e.js [part ...] [--shots]     parts: open rest back asked still keys motion look windows states
+//   node tests\manage_page_e2e.js [part ...] [--shots]     parts: open rest back asked still pops shut keys motion look windows states
 const { part, go, wait, run, PHONE, WIDE, HALF } = require('./frame_e2e'), fs = require('fs'), path = require('path');
 const GB = 1e9, SHOTS = process.argv.includes('--shots') && path.join(__dirname, 'shots'), HINT = { hints: false }, NEW = G => { G.manage = 'new'; }, on = (o = {}) => ({ at: '#manage', look: HINT, ...o, set: G => { NEW(G); o.set?.(G); } });
 // Each step of Part 7 brings sections of its own (manage-<name>.js): what isn't there yet is not asked for.
@@ -62,6 +62,39 @@ const PARTS = {
       const focus = await p.evaluate(() => document.activeElement.className); await p.locator(B).click(); ok('so the press meets what it was meant for', /Press again to delete/.test(await p.locator(B).innerText()), focus);
     }, on());
   },
+  // His rule: nothing is suddenly there and nothing suddenly gone. Every picture that is drawn is looked at, while time runs slower for what moves (rate): so a
+  // test computer that draws few pictures still sees each way in and out. Then the same with Calm.
+  async pops() {
+    const RATE = .4;
+    for (const motion of ['full', 'calm']) await part('no popups, ' + motion, WIDE, async t => {
+      const { p, G, f, ok, ctx } = t, u = G.m.updates, S = id => p.locator('#mg-' + id), cdp = await ctx.newCDPSession(p); await ready(t); await wait(600); await cdp.send('Animation.enable'); await cdp.send('Animation.setPlaybackRate', { playbackRate: RATE });
+      // at: what is pressed there. It stays where it is as long as it is there.
+      const look = async (what, id, act, at) => {
+        await S(id).evaluate(e => e.scrollIntoView({ block: 'start', behavior: 'instant' })); await p.mouse.move(2, 2); if (at) await at.hover(); await wait(900); await p.evaluate(WATCH, at && await at.elementHandle()); let e = ''; try { await act(); } catch (x) { e = String(x).slice(0, 200); } await wait(1400);
+        const l = await p.evaluate(() => window.endWatch()); ok(what, !l.length && !e, e ? [e, ...l] : l.slice(0, 8));
+      };
+      const trash = S('models').locator('.twice').first(); await look('the red beside the trash can comes', 'models', () => trash.click(), trash.locator('svg')); await look('and goes', 'models', () => wait(4000), trash.locator('svg')); await look('a model is deleted', 'models', async () => { await trash.click(); await wait(500); await trash.click(); });
+      const use = S('models').getByRole('button', { name: 'Use for Chat' }).first(); await look('a button that did its work', 'models', () => use.click());
+      await look('updates: what there is', 'updates', async () => { await S('updates').getByRole('button', { name: 'Check for updates' }).click(); await wait(600); });
+      const up = S('updates').getByRole('button', { name: 'Update Chat to b200' }); await look('one is pressed: the offers go, Stop comes', 'updates', async () => { await up.click(); await wait(700); u.set('llm', { state: 'getting', text: 'Downloading', done: 1e8, total: 795e6 }); }, up);
+      await look('Stop goes while it is put in', 'updates', () => u.set('llm', { state: 'trying', text: 'Testing', done: 0, total: 0 })); await look('it is back', 'updates', () => u.end('llm', 'back', { why: 'The new version failed on this PC. The previous one was restored.', details: 'x' }));
+      await look('Update all: it goes too', 'updates', () => S('updates').getByRole('button', { name: 'Update all' }).click()); await look('all is done', 'updates', () => { for (const k of ['llm', 'northstar']) u.end(k, 'done'); });
+      for (const [what, k] of [['it is installed', 'installed'], ['the sign-in page', 'link'], ['signed in', 'signed'], ['it is shared', 'shared'], ['the phone is there', 'phone'], ['it is off', 'off'], ['an error', 'fails']]) await look('remote access: ' + what, 'remote', () => G.remoteGoes(k));
+      const near = p.locator('.mg-index [data-k="look"]'); await look('a download comes', 'features', () => { G.down = [D('d_1', 'A made-up model', 'getting', { can: ['pause', 'stop'] })]; f.say('downloads'); }, near); await look('Pause becomes Resume', 'downloads', () => S('downloads').getByRole('button', { name: 'Pause' }).click()); await look('it goes and is back before it is gone', 'features', async () => { const l = G.down; G.down = []; f.say('downloads'); await wait(150); G.down = l; f.say('downloads'); }, near); ok('and stays', await p.locator('.dl').isVisible() && await p.locator('.mg-index [data-k="downloads"]').isVisible());
+      await look('it goes, and the word for it in the list of sections', 'features', () => { G.down = []; f.say('downloads'); }, near);
+      await look('a feature is being added', 'features', () => G.m.part('voice', { state: 'running', text: 'torch', done: 4e8, total: 16e8 })); await look('it fails', 'features', () => G.m.part('voice', { state: 'failed', error: 'The connection dropped three times.' })); await look('once more', 'features', () => S('features').getByRole('button', { name: 'Try again' }).click()); await look('it is in: the line under it goes', 'features', () => G.m.part('voice', null));
+      const lock = S('move').getByRole('switch').first(); await look('the password of the export', 'move', () => lock.click(), lock); await look('and without', 'move', () => lock.click(), lock);
+      await look('details in the log', 'logs', () => S('logs').getByRole('button', { name: /^Show details/ }).first().click()); await look('and closed', 'logs', () => S('logs').getByRole('button', { name: /details/ }).first().click());
+    }, on({ look: { ...HINT, motion } }));
+  },
+  // The switch back to the page of before, while this one is open (L12).
+  async shut() {
+    await part('switched off meanwhile', WIDE, async t => {
+      const { p, G, ok, until, at, old } = t; await ready(t); G.manage = ''; await p.locator('#mg-updates').getByRole('button', { name: 'Check for updates' }).click(); const c = p.locator('#own-manage .away'); await until('a press says so', async () => /turned off on the PC/.test(await c.innerText())); await wait(400); ok('in one sentence, not as an error of that button', !(await p.locator('.say').count()));
+      ok('the old numbers don\'t stand there as if they counted', await p.evaluate(() => { const r = document.querySelector('#mg-storage').getBoundingClientRect(), b = document.querySelector('#own-manage').getBoundingClientRect(); return document.querySelector('.mg').inert && !!document.elementFromPoint(b.x + b.width / 2, b.y + 40).closest('.away'); }));
+      await c.getByRole('button', { name: 'Reload' }).click(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('the way on leads to the page of before', async () => await old().evaluate(() => !!document.querySelector('#modelsSheet').open) && !(await own(p)));
+    }, on());
+  },
   // Every button, link and field, with nothing but Tab: each can be seen when it has the focus, and each has a name.
   async keys() {
     await part('keyboard only', WIDE, async t => {
@@ -85,7 +118,7 @@ const PARTS = {
       const { p, ok, until } = t, side = (r, w) => r && Math.round(r[0]) === w[0] && r[1] === w[1] && r[2] === 'visible'; await wait(1300);
       let r = await press(p, 'manage', '#own-manage'); ok('the first time from its side', side(r, want), r); await until('and stands', () => stands(p, '#own-manage')); await ready(t); await wait(400);
       r = await press(p, 'studio', '#old'); ok('Studio comes from the other one', side(r, [want[0], -want[1] || 0]), r); await until('and stands too', () => stands(p, '#old')); r = await press(p, 'manage', '#own-manage'); ok('and Settings again as the first time', side(r, want), r); await until('with all of it', async () => await stands(p, '#own-manage') && await p.locator('.feat').first().isVisible());
-      await p.locator('#mg-storage .mg-acts, #mg-storage').first().evaluate(e => { const n = document.querySelector('#mg-storage .mg-body > *'); n.hidden = true; window.hid = n; }); await wait(60); r = await p.evaluate(async () => { hid.hidden = false; await null; await null; return +getComputedStyle(hid).opacity; }); ok('what a part shows again is not suddenly there', motion === 'off' ? r === 1 : r < .3, r);
+      await p.locator('#mg-storage .mg-acts, #mg-storage').first().evaluate(e => { const n = document.querySelector('#mg-storage .mg-body > *'); n.hidden = true; window.hid = n; }); await wait(600); r = await p.evaluate(async () => { hid.hidden = false; await null; await null; return +getComputedStyle(hid).opacity; }); ok('what a part shows again is not suddenly there', motion === 'off' ? r === 1 : r < .3, r);
     }, { look: { ...HINT, motion }, set: NEW });
     for (const motion of ['calm', 'off']) await part('motion ' + motion, PHONE, async t => {
       const { p, G, f, ok, until } = t; await ready(t); await wait(500);
@@ -128,6 +161,20 @@ const PARTS = {
     }));
   },
 };
+// In the page: what is there at once, or gone at once, is written down, and how far hold is from where it was. (The idea is the independent check's, pops.js.)
+// Seen counts from a little over half; what comes or goes with the thing it stands in is not named again; one that is only small now has closed its room.
+function WATCH(hold) {
+  const root = document.querySelector('#own-manage'), light = e => { let o = 1; for (; e && e !== root.parentElement; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o; }, name = e => `${e.tagName.toLowerCase()}.${String(e.className.baseVal ?? e.className).split(' ').join('.')} "${(e.innerText || '').replace(/\s+/g, ' ').slice(0, 50)}"`;
+  const see = () => { const m = new Map(), walk = e => { for (const c of e.children) { const s = getComputedStyle(c); if (s.display === 'none' || s.visibility === 'hidden') continue; const r = c.getBoundingClientRect(); if (r.height >= 9 && r.width >= 9) m.set(c, light(c)); if (c.tagName !== 'svg') walk(c); } }; walk(root); return m; }, own = e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()), fresh = (e, m) => !e.innerText || [e, ...e.querySelectorAll('*')].some(c => m.get(c) > .55 && !was.has(c) && own(c));
+  const place = () => { const r = hold && hold.isConnected && !hold.closest('[inert]') && hold.getBoundingClientRect(); return r && r.width ? [r.x, r.y] : null; }, at = place(), out = new Set(); let was = see(), names = new Map([...was.keys()].map(e => [e, name(e)])), said = new Set([...was.keys()].filter(own)), on = true, far = 0;
+  const tick = () => {
+    const is = see(); for (const [e, o] of is) if (!was.has(e) && o > .55 && !(is.has(e.parentElement) && !was.has(e.parentElement)) && fresh(e, is)) out.add(`there at once: ${name(e)} (${o.toFixed(2)})`);
+    for (const [e, o] of was) if (!is.has(e) && !(e.isConnected && e.checkVisibility({ visibilityProperty: true })) && o > .45 && !(was.has(e.parentElement) && !is.has(e.parentElement))) out.add(`gone at once: ${names.get(e)} (${o.toFixed(2)})`);
+    for (const e of said) if (was.get(e) > .45 && e.isConnected && !own(e) && !e.children.length) out.add(`its words gone at once: ${names.get(e)} (${was.get(e).toFixed(2)})`);
+    const now = place(); if (at && now) far = Math.max(far, Math.abs(now[0] - at[0]), Math.abs(now[1] - at[1])); was = is; for (const e of is.keys()) names.set(e, name(e)); said = new Set([...is.keys()].filter(own)); if (on) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick); window.endWatch = () => { on = false; if (far > 1.5) out.add(`what was under the pointer moved by ${Math.round(far)}`); return [...out]; };
+}
 // A label beside a name can be pressed all around it (.lbl::after in manage.css), so that is its size here.
 // (A small button has 2 px more at each side that only a finger meets: .small::after in frame.css. They count as its width.)
 // Nothing sticks out, nothing is cut, no two things to press lie over each other, no list has a stray dot.
