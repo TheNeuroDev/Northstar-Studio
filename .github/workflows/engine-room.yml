@@ -1,9 +1,12 @@
 # Builds the engine room (engine-room\, the Rust program every request goes through) on Windows and on a Mac, and runs its
 # tests there. The program itself is kept with each run: scripts\engine-room.ps1 fetches it from the newest run on main.
+# A lower draft of a stack is left to the draft on top of it (job "Which tests" says why); build it on its own branch with
+# Actions > Engine room > Run workflow, or give the draft the label "all tests".
 name: Engine room
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]   # ready for review: all tests from then on
     paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', 'scripts/rust-notices.py', 'THIRD-PARTY-NOTICES.md', '.github/workflows/engine-room.yml']
   push:
     branches: [main, 'ci/**']
@@ -12,8 +15,11 @@ on:
 permissions:
   contents: read
 
+# One run at a time per branch: a newer push, or a run started by hand on the branch, replaces the one before it. A run on
+# main is never replaced: every commit there keeps its own result. A pull request from another repository has its own group,
+# so a stranger's branch name can't stop a run here.
 concurrency:
-  group: engine-room-${{ github.ref }}
+  group: engine-room-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.head.repo.full_name == github.repository && format('refs/heads/{0}', github.head_ref) || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -21,8 +27,42 @@ defaults:
     working-directory: engine-room
 
 jobs:
+  # All tests, or only the fast ones: scripts/which-tests.py says when and why. A draft with another draft of its own part
+  # built on it gets "Fast tests (Windows)" alone; the one on top runs everything with these changes in it.
+  plan:
+    name: Which tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    defaults:
+      run:
+        working-directory: .   # not engine-room: this job fetches two files only
+    outputs:
+      all: ${{ steps.pick.outputs.all }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/which-tests.py
+            tests/which_tests_test.py
+          sparse-checkout-cone-mode: false
+
+      - name: The rule itself is tested first
+        run: python3 tests/which_tests_test.py
+
+      - name: All tests, or only the fast ones
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/which-tests.py
+
   build:
-    name: Build and test (${{ matrix.name }})
+    name: "${{ needs.plan.outputs.all != 'false' && format('Build and test ({0})', matrix.name) || 'Build and test (left to the draft on top)' }}"
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.all != 'false' }}   # also when "Which tests" failed: then it runs
     strategy:
       fail-fast: false
       matrix:
