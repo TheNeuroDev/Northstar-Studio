@@ -18,8 +18,6 @@ $Log = "$Root\logs\audio-setup.log"
 $Uv = "$Root\tools\uv\uv.exe"
 $Ace = "$Root\audio\ace-step"
 $VoiceVenv = "$Root\audio\voice\.venv"
-$env:UV_PYTHON_INSTALL_DIR = "$Root\tools\python"   # keep everything in the Northstar folder
-$env:UV_CACHE_DIR = "$Root\tools\uv-cache"
 $env:UV_LINK_MODE = 'copy'
 
 function Log($m) { Add-Content -Path $Log -Value "$(Get-Date -Format 'HH:mm:ss') $m" }
@@ -54,12 +52,14 @@ if ($pick -and "$($pick.dit)" -match '^[\w.-]{1,80}$' -and "$($pick.lm)" -match 
     @($keep) + @(foreach ($k in $want.Keys) { "$k=$($want[$k])" }) | Set-Content -Encoding ascii "$Ace\.env"
     Log "music model: $($pick.dit) $($pick.lm) (config\music.json)"
 }
+Use-OwnPython "$Ace\.venv"
 Run @('sync') $Ace 'ACE-Step''s programs'
 }
 
 # 3. Chatterbox (Python 3.11, torch 2.6 + CUDA 12.4). setuptools<81: resemble-perth (watermarker)
 #    imports pkg_resources; without it the model fails to load with "NoneType is not callable".
 if ('voice' -notin $Only) { Log '=== audio setup finished ==='; return }
+Use-OwnPython $VoiceVenv
 if (-not (Test-Path "$VoiceVenv\Scripts\python.exe")) { Run @('venv', "`"$VoiceVenv`"", '--python', '3.11') "$Root\audio\voice" 'Python' }
 $py = "$VoiceVenv\Scripts\python.exe"
 Run @('pip', 'install', '--python', "`"$py`"", 'torch==2.6.0', 'torchaudio==2.6.0', '--index-url', 'https://download.pytorch.org/whl/cu124') "$Root\audio\voice" 'what the voice runs on'
@@ -71,6 +71,7 @@ Run @('pip', 'install', '--python', "`"$py`"", 'chatterbox-tts', 'soundfile', '"
 # 5. Talk's speech server: its own small venv (no torch, nothing on the GPU), so it runs whatever the GPU is doing.
 $SpeechVenv = "$Root\audio\speech\.venv"
 New-Item -ItemType Directory -Force -Path "$Root\audio\speech" | Out-Null
+Use-OwnPython $SpeechVenv
 if (-not (Test-Path "$SpeechVenv\Scripts\python.exe")) { Run @('venv', "`"$SpeechVenv`"", '--python', '3.11') "$Root\audio\speech" 'Python' }
 Run @('pip', 'install', '--python', "`"$SpeechVenv\Scripts\python.exe`"", 'sherpa-onnx', 'numpy', 'soundfile') "$Root\audio\speech" 'Talk''s speech server'
 

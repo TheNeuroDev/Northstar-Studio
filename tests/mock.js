@@ -2,6 +2,7 @@
 // gateway: a key that is missing there, or of another type, fails. So a fake answer can't drift away from the real one.
 const range = () => ({ wh: 100, cents: 1.8, jobs_wh: 60, jobs_c: 1.1, idle_wh: 40, idle_c: 0.7, by_kind: {} });
 exports.energy = () => ({ rate: { price_c: 18, enabled: true, count: 'work', total_c: 18 }, power: { gpu_measured: true, cpu_counter: true, doing: 'idle' }, today: range(), week: range(), month: range(), all: range(), since: '2026-12-01' });
+exports.shortcuts = () => ({ here: true, asked: false, desktop: false, start: false, taken: false });
 exports.energyDetails = () => ({ range: 'month', rate_c: 18, total: range(), studio: [], chats: [], other: [] });
 exports.codeSettings = () => ({ websearch: false, webfetch: false, webfetch_ask: true, gwadmin: false, bash: 'ask', explain: true, fence: true, admin: false, habits: true, bigjobs: true, loopguard: true, loop_reads: 3, loop_compactions: 3,
   freshsummary: true, aboutpc: true, pastchats: true, studio: true, sandbox: false, wall_open: [], folders: [], github: false, github_token: false, workspace: false, applying: false, skills: [], mcp: [],
