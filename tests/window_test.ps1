@@ -123,7 +123,7 @@ try {
     $cookie = [regex]::Match("$(Get-Content "$dir\out\head.txt" -Raw)", '(?im)^set-cookie:\s*(nsw=[0-9a-f]{64}); Path=/; HttpOnly; SameSite=Strict\s*$').Groups[1].Value
     Say ($r -match '^ok\|200$' -and $cookie) 'the key is let in and gets a cookie that no script can read and no other site is sent' $r
     $r = Ask '/gw/report?from=cookie' @("Cookie: other=1; $cookie"); Say ($r -match '^ok\|200$') 'from then on the cookie is enough' $r
-    $seen = (Reports 'key') + (Reports 'cookie')
+    $seen = @(Reports 'key') + @(Reports 'cookie')   # a function hands back one thing bare, not as a list of one
     Say ($seen.Count -eq 2 -and -not ($seen -match 'nsw=') -and -not ($seen -match '(?i)x-northstar-window') -and ($seen -match '(?im)^cookie: other=1$')) 'what is behind the door gets the request, and neither the key nor the cookie' ($seen -join ' // ')
     Say ($seen.Count -eq 2 -and -not ($seen -notmatch '(?im)^x-northstar-caller: owner$')) 'and is told that the owner asked'
 
@@ -139,6 +139,7 @@ try {
     $started = Get-Date
     $window = Start-Process $program -ArgumentList 'window', '--root', "`"$root`"", '--port', $port, '--data', "`"$data`"" -PassThru -RedirectStandardOutput "$dir\out\window.txt" -RedirectStandardError "$dir\out\window-err.txt"
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $null
+    $null = $window.Handle   # without this PowerShell forgets how the program ended
     Say (Until 60 { (Reports 'first').Count -gt 0 }) "the window's page reached what is behind the door" "$(Get-Content "$dir\out\window.txt", "$dir\out\window-err.txt" -ErrorAction SilentlyContinue)"
     "    after $([int]((Get-Date) - $started).TotalSeconds) s"
     $first = "$((Reports 'first') | Select-Object -First 1)"
