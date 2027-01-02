@@ -12,8 +12,12 @@ export function once(read) { let on = null, next = null; const go = () => on ? n
 const OPEN = ['waiting', 'looking', 'getting', 'checking', 'finishing'], NAMES = { chat: 'Chat', code: 'Code' };
 const ACTS = { pause: ['Pause', 'Pausing'], 'go-on': ['Resume', 'Resuming'], clear: ['Clear', 'Clearing'] };
 export const open = d => OPEN.includes(d.state);
-const of = d => d.bytes ? (d.have ? size(d.have) + ' of ' : '') + size(d.bytes) : d.have ? size(d.have) + ' received' : '';
-const left = s => s < 60 ? 'Less than 1 min left' : s < 5400 ? `${Math.round(s / 60)} min left` : `${Math.round(s / 3600)} h left`;
+const of = d => d.bytes ? (d.have ? size(d.have) + ' of ' : '') + size(d.bytes) : d.have ? size(d.have) + ' downloaded' : '';
+// The same line as in the page of before (models.js): how long it takes first, then how much and how fast. All measured; where nothing can be said
+// yet it says so, no guess.
+const left = s => s < 60 ? '<1 min left' : s < 5400 ? `${Math.round(s / 60)} min left` : s < 86400 ? `${Math.round(s / 3600)} h left` : 'More than 1 day left';
+const soon = d => d.speed === 0 ? 'Stalled' : !d.speed ? 'Starting' : d.left != null ? left(d.left) : 'Size unknown';
+const much = d => d.bytes && size(d.have || 0).split(' ')[1] === size(d.bytes).split(' ')[1] ? `${size(d.have || 0).split(' ')[0]} of ${size(d.bytes)}` : of(d);
 export function line(d) {
   if (d.up) return d.state === 'checking' ? 'Download complete. Moving files into place' : dot(d.for && `For: ${d.for}`, 'Copying to this PC', of(d));
   if (d.trying && open(d)) return dot(`${d.trying.why || 'Connection lost.'} Retrying automatically.`, of(d));
@@ -21,19 +25,19 @@ export function line(d) {
   switch (d.state) {
     case 'waiting': return dot('Queued', of(d));
     case 'looking': return 'Checking file size and free space';
-    case 'getting': return dot(['Downloading…', of(d)].filter(Boolean).join(' '), d.speed ? size(d.speed).replace(/\.\d(?= GB)/, '') + '/s' : '', d.left != null ? left(d.left) : '', d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
+    case 'getting': return dot(soon(d), [much(d), d.speed ? size(d.speed).replace(/\.\d(?= MB)/, '') + '/s' : ''].filter(Boolean).join(', '), d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
     case 'checking': return 'Verifying the download';
     case 'finishing': return 'Installing';
     case 'done': return use ? `Ready for ${use}` : 'Ready';
-    case 'paused': return dot('Paused', of(d));
-    case 'failed': return `${d.why || 'Download incomplete.'}${d.have && (d.can || []).includes('go-on') ? ` Received data is kept (${of(d)}).` : ''}`;
-    case 'stopped': return 'Canceled. Partial files were deleted.';
+    case 'paused': return dot(d.code === 'offline' ? 'Paused by Offline first' : 'Paused', of(d));
+    case 'failed': return `${d.why || 'Download incomplete.'}${d.have && (d.can || []).includes('go-on') ? ` Downloaded data is kept (${of(d)}).` : ''}`;
+    case 'stopped': return 'Cancelled. Downloaded data was deleted.';
     default: return '';
   }
 }
 
 // Something that is on its way, for the rows that wait for it: what the program says of the first one that f takes, or ''.
-export function coming(f) { const d = ((live.downloads && live.downloads.list) || []).find(d => (open(d) || d.state === 'paused') && f(d)); return d ? line(d) : ''; }
+export function coming(f) { const d = ((live.downloads && live.downloads.list) || []).find(d => (open(d) || d.state === 'paused') && f(d)); return d ? (d.state === 'getting' && !d.trying ? 'Downloading · ' : '') + line(d) : ''; }
 
 /* ---------------- a file from this device ---------------- */
 const ups = []; let tell = () => {}, n = 0;
@@ -73,7 +77,7 @@ function make(own) {
       const can = own ? (d.can || []).filter(k => k === 'stop' || ACTS[k]) : [], had = r.acts.contains(document.activeElement);
       for (const k of all.keys()) if (!can.includes(k)) all.delete(k);
       for (const k of can) {
-        if (!all.has(k)) all.set(k, k === 'stop' ? twice('Cancel', null, () => d.up ? d.stop() : go('stop'), { again: 'Press again to cancel and delete', cls: 'small', busy: 'Canceling' }) : button('small', ACTS[k][0], () => press(k)));
+        if (!all.has(k)) all.set(k, k === 'stop' ? twice('Cancel', null, () => d.up ? d.stop() : go('stop'), { again: 'Press again to cancel and delete', cls: 'small', busy: 'Cancelling' }) : button('small', ACTS[k][0], () => press(k)));
         face(k);
       }
       r.press(...can.map(k => all.get(k))); if (had && !r.acts.querySelector(':focus:not([inert])')) r.acts.querySelector('button:not([inert])')?.focus();

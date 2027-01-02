@@ -87,6 +87,9 @@ impl Store {
     fn drop_device(&mut self, id: &str) { self.devices.retain(|d| d.id != id); if let Some(t) = self.trial.as_mut().filter(|t| t.device == id && t.open()) { t.gone = true; } }
 }
 /// Reads or changes it, in a thread of its own. What changed is on the disk before this answers.
+/// Is any device signed up? For the network mode, which knows only the folder.
+pub fn devices(root: &Path) -> bool { read_file(&root.join(FILE)).ok().flatten().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v.get("devices").and_then(Value::as_array).is_some_and(|l| !l.is_empty())) }
+const HELD: &str = "Notifications are unavailable in Offline first.";
 async fn with<T: Send + 'static>(door: &Arc<Door>, f: impl FnOnce(&mut Store) -> T + Send + 'static) -> Result<T, String> {
     let d = door.clone();
     let r = tokio::task::spawn_blocking(move || {
@@ -198,6 +201,7 @@ async fn deliver(door: &Arc<Door>, device: &str, id: &str, what: &Value, quiet: 
     let mut why = End::Away("No response.".into());
     for wait in TRIES {
         c.sleep(1000 * (wait.max(longer) as i64)).await;
+        if crate::network::offline(&door.settings.root) { return (End::Away(HELD.into()), c.now()); } // a delivery test goes on with this one in Connected
         let id2 = device.to_string();
         let Ok(d) = with(door, move |s| s.device(&id2).cloned()).await else { return (End::No("The registered devices can't be read.".into()), c.now()) };
         let (Some(d), Some(net)) = (d, door.fetch.as_ref().map(|f| f.net.clone())) else { return (End::Gone, c.now()) };
@@ -237,7 +241,7 @@ pub struct Ping { pub kind: String, pub text: String, pub detail: String, /// Th
 fn section(view: &str) -> &'static str { match view { "code" => "code", "studio" => "studio", "archive" | "gallery" => "gallery", "manage" => "manage", _ => "" } }
 /// To every device that is signed up, and has not the page in front.
 pub fn send(door: &Arc<Door>, p: Ping) {
-    if !super::on(door) { return; }
+    if !super::on(door) || crate::network::offline(&door.settings.root) { return; }
     let d = door.clone();
     tokio::spawn(async move {
         let r = rules(&d);
@@ -389,6 +393,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
     if !a.post { return view(door).await; }
     let id = a.text("id").to_string();
     let find = async |id: String| with(door, move |s| s.device(&id).cloned()).await.map_err(failed)?.ok_or_else(|| no(404, "This device no longer receives notifications."));
+    if matches!(a.text("do"), "on" | "test" | "trial") && crate::network::offline(&door.settings.root) { return Err(no(409, HELD)); }
     match a.text("do") {
         // Said by every page that is in front: no need to look anything up.
         "front" => { if let Ok(mut f) = door.manage.push.front.lock() { f.retain(|_, t| t.elapsed() < Duration::from_secs(60)); f.insert(device_id(a.text("endpoint")), std::time::Instant::now()); } door.manage.push.said.notify_waiters(); return Ok(json!({ "ok": true })); }

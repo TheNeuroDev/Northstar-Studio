@@ -28,9 +28,9 @@ exports.start = async (port = 0) => {
     cost: { today_c: 19.8, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: true, queue: true, wish: null, holds: [], running: G.line.map(j => ({ id: j.id, kind: j.kind, state: j.state, title: j.title, mode: j.mode, body: j.body })),
     installed: { music: true, edit: true, upscale: true, video: true, voice: true, fast: true, slow: true, code: true, clip: true, cad: true, image: true }, ...G.st }; };
   const manage = require('./manage_fake').start(G, (...k) => say(...(k.length ? k : ['manage'])));
-  const said = { status, jobs: () => ({ jobs: G.line, ended: G.ended, stopped: G.stopped }), downloads: () => ({ list: G.down, free: G.free }), manage: () => manage.works };
+  const said = { status, jobs: () => ({ jobs: G.line, ended: G.ended, stopped: G.stopped }), downloads: () => ({ list: G.down, free: G.free }), manage: () => manage.works, network: () => ({ mode: G.net && G.net.mode || 'connected' }) };
   const write = (r, k) => r.write(`id: t-${++n}\nevent: ${k}\ndata: ${JSON.stringify(said[k]())}\n\n`);
-  const say = (...k) => { for (const r of streams) for (const x of k.length ? k : Object.keys(said)) write(r, x); };
+  const say = (...k) => { for (const r of streams) for (const x of k.length ? k : Object.keys(said).filter(x => x !== 'network' || G.net && G.net.mode)) write(r, x); };
   // G.v: another version of every script. G.late: so long the next frame.js takes. G.swFirst: runs before sw.js, to play a device whose store is full or broken.
   const web = f => (f === 'sw.js' && G.swFirst || '') + fs.readFileSync(path.join(WEB, f), 'utf8') + (G.v && /^(?!sw).*\.js$/.test(f) ? `\n/* version ${G.v} */` : ''), hash = f => crypto.createHash('sha256').update(web(f)).digest('hex').slice(0, 12);
   const page = (name, choice, how) => {   // page.rs

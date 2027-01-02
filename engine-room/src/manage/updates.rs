@@ -141,7 +141,7 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
     let one = || projects::of(a.text("key")).ok_or_else(|| no(400, "Which one?"));
     match a.text("do") {
         "check" => { if start_check(door) { let (d, e, n) = (door.clone(), e.clone(), f.net.clone()); tokio::spawn(async move { check(&d, &e, &n).await; }); } }
-        "auto" => { let on = a.yes("on"); set_auto(root, on).map_err(|_| no(500, "The setting could not be saved."))?; }
+        "auto" => { let on = a.yes("on"); set_auto(root, on).and_then(|()| crate::network::touched(root, "updates")).map_err(|_| no(500, "The setting could not be saved."))?; }
         "update" => {
             let p = one()?;
             if p.how == How::Own && signed::keys().is_empty() { return Err(no(409, signed::by_line(""))); }

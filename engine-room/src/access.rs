@@ -127,7 +127,7 @@ pub fn owners_only(method: &str, path: &str) -> bool {
     for p in low.split(['/', '\\']) { match p { "" | "." => {} ".." => { at.pop(); } p => at.push(p) } }
     let reads = matches!(method, "GET" | "HEAD" | "OPTIONS");
     let under = |l: &[&[&str]]| l.iter().any(|a| at.starts_with(a));
-    (!reads && (under(&[&["gw", "models"], &["gw", "picker"], &["gw", "install"], &["gw", "setup", "remove"], &["api", "v1", "downloads"], &["api", "v1", "models"], &["api", "v1", "network"]]) || crate::files::decode(path).is_none())) || under(&[&["api", "v1", "connections"]])
+    (!reads && (under(&[&["gw", "models"], &["gw", "picker"], &["gw", "install"], &["gw", "setup", "remove"], &["api", "v1", "downloads"], &["api", "v1", "models"], &["api", "v1", "network"], &["gw", "code", "settings"], &["gw", "notify", "newtopic"], &["gw", "notify", "test"]]) || at == ["gw", "notify"] || crate::files::decode(path).is_none())) || under(&[&["api", "v1", "connections"]])
 }
 /// `here`: is this address one of this computer's own?
 pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool) -> Result<Caller, Refused> {

@@ -2,7 +2,7 @@
 //! in northstar/deep-pass/builders-list-jan2.md. In Offline first the switches in ROWS go off and are remembered, downloads are held, and
 //! models come as files only. Back in Connected everything is as it was, and nothing is turned on that nobody chose.
 //! config\network.json: `mode`, and in `was` the switches that Offline first turned off.
-use crate::{Door, data::{json, read_file}, engines::routes::say, fetch::Fetch, files, log, models::{config, find::language}};
+use crate::{Door, data::{json, read_file}, engines::routes::say, fetch::Fetch, files, log, manage::{push, updates}, models::{config, find::language}};
 use axum::{body::Body, http::{Method, Request, Response}};
 use http_body_util::{BodyExt, Limited};
 use serde_json::{Map, Value, json};
@@ -13,8 +13,21 @@ const FILE: &str = "network.json";
 /// that isn't there has no row.
 struct Row { key: &'static str, name: &'static str, /// What it is in Offline first: "off", or "unavailable" when it can't be turned on there.
     gone: &'static str, on: fn(&Path) -> bool, set: fn(&Path, bool) -> Result<(), String> }
-/// In the order of the notice: chat_search, code_web, updates, picks, phone.
-const ROWS: [Row; 1] = [Row { key: "picks", name: "Weekly refresh of model recommendations", gone: "off", on: language::weekly, set: |root, on| language::set_weekly(root, on).map_err(|e| e.to_string()) }];
+/// In the order of the notice: chat_search, code_web, code_pages, updates, picks, phone.
+const ROWS: [Row; 5] = [
+    // Two, because Code keeps two: nothing may come back that was off before. What the gateway lets the agent do changes at once; the agent's own
+    // rules once its workspace has started again, which the page asks for (manage-network.js).
+    Row { key: "code_web", name: "Web search in Code", gone: "off", on: |root| code(root, "websearch"), set: |root, on| set_code(root, "websearch", on) },
+    Row { key: "code_pages", name: "Web page reading in Code", gone: "off", on: |root| code(root, "webfetch"), set: |root, on| set_code(root, "webfetch", on) },
+    Row { key: "updates", name: "Automatic update checks", gone: "off", on: updates::auto, set: updates::set_auto },
+    Row { key: "picks", name: "Weekly refresh of model recommendations", gone: "off", on: language::weekly, set: |root, on| language::set_weekly(root, on).map_err(|e| e.to_string()) },
+    // Nothing is switched: whoever sends one asks for the mode first (manage\push.rs, gw\notify.ps1), so devices and settings stay as they are.
+    Row { key: "phone", name: "Phone notifications", gone: "unavailable", on: |root| !offline(root) && (push::devices(root) || flag(root, "notify.json", "on", false)), set: |_, _| Ok(()) },
+];
+fn flag(root: &Path, file: &str, key: &str, or: bool) -> bool { read_file(&root.join("config").join(file)).ok().flatten().and_then(|b| json::read(&b)).and_then(|(v, _)| v.get(key)?.as_bool()).unwrap_or(or) }
+/// What the agent may do is on where nothing is written down (llm-config.ps1, Get-CodeSettings). Without Code there is nothing to turn off.
+fn code(root: &Path, key: &str) -> bool { root.join("tools/opencode").is_dir() && flag(root, "code-settings.json", key, true) }
+fn set_code(root: &Path, key: &str, on: bool) -> Result<(), String> { config::change(root, "code-settings.json", |c| { c.insert(key.into(), on.into()); Ok(()) }) }
 /// For a request that needs the internet, in Offline first.
 pub const NO: &str = "Model search and links are unavailable in Offline first. Add a local model file, or change the network mode in Settings.";
 static ONE: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(tokio::sync::Mutex::default);
@@ -24,6 +37,10 @@ pub fn offline(root: &Path) -> bool { saved(root).get("mode").and_then(Value::as
 fn was(root: &Path, key: &str) -> bool { saved(root).get("was").and_then(|w| w.get(key)) == Some(&Value::Bool(true)) }
 /// A person turned this switch themselves: from then on that counts, also after the next change of the mode.
 pub fn touched(root: &Path, key: &str) -> Result<(), String> { if !was(root, key) { return Ok(()); } config::change(root, FILE, |c| { if let Some(Value::Object(w)) = c.get_mut("was") { w.remove(key); } Ok(()) }) }
+
+/// Code's switches are set by the gateway, which knows nothing of the mode: what was on before, and afterwards which of them a person turned.
+pub fn before(root: &Path, path: &str) -> Option<[bool; 2]> { (path.eq_ignore_ascii_case("/gw/code/settings") && offline(root)).then(|| ["websearch", "webfetch"].map(|k| code(root, k))) }
+pub fn after(root: &Path, was: [bool; 2]) { for ((key, name), was) in [("code_web", "websearch"), ("code_pages", "webfetch")].into_iter().zip(was) { if code(root, name) != was && let Err(e) = touched(root, key) { log::line(&format!("network mode, {key}: {e}")); } } }
 
 /// At the start: a change that was cut off in the middle is finished.
 pub fn settle(root: &Path) { if offline(root) { for r in ROWS { if was(root, r.key) && (r.on)(root) && let Err(e) = (r.set)(root, false) { log::line(&format!("network mode, {}: {e}", r.key)); } } } }

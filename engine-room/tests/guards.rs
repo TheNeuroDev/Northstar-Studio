@@ -25,12 +25,10 @@ enum May {
     No,
     /// Only {"own": false}.
     Blank,
-    /// The program lets them, and it shouldn't (H2, the addresses outside /api/v1/manage). Put No here when the guard comes.
-    YetOpen,
     /// The gateway behind this program decides (desktop\gw).
     Passed,
 }
-use May::{Bare, Blank, No, Passed, Yes, YetOpen};
+use May::{Bare, Blank, No, Passed, Yes};
 /// Without a sign-in, while App lock is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Out { /// 401 "Sign in to Northstar first.", whoever asks.
@@ -111,9 +109,9 @@ fn table() -> Vec<Line> {
         ("POST", m("/safe/close"),   json!({}), [Yes, Yes, No], Shut), // from afar only what it said, never a copy that is open
 
         ("GET",  m("/login"),        Value::Null, [Yes, Yes, Bare], Shut),
-        ("POST", m("/login/password"), json!({ "password": "short" }), [Yes, Yes, No], Shut),
+        ("POST", m("/login/password"), json!({ "password": "short" }), [Yes, No, No], Shut),
         ("POST", m("/login/ask"),    json!({ "for": "new" }), [Yes, Yes, No], Shut),
-        ("POST", m("/login/add"),    json!({}), [Yes, Yes, No], Shut),
+        ("POST", m("/login/add"),    json!({}), [Yes, No, No], Shut),
         ("POST", m("/login/remove"), json!({ "id": "x" }), [Yes, Yes, No], Shut),
         ("POST", m("/login/off"),    json!({}), [Yes, Yes, No], Shut),
         ("POST", m("/login/invite"), json!({}), [Yes, Yes, No], Shut),
@@ -127,46 +125,50 @@ fn table() -> Vec<Line> {
         ("GET",  "/api/v1/login".into(), Value::Null, [Yes, Yes, Yes], Open),
         ("GET",  "/api/v1/login/state".into(), Value::Null, [Yes, Yes, Yes], Open),
         ("POST", "/api/v1/login/here".into(), json!({}), [Yes, Yes, Yes], Shut),
-        ("POST", "/api/v1/login/out".into(), json!({}), [Yes, Yes, Yes], Open),
         ("POST", "/api/v1/login/in".into(), json!({ "password": "made up" }), [Yes, Yes, Yes], Open),
         ("POST", "/api/v1/login/ask".into(), json!({}), [Yes, Yes, Yes], Open),
         ("POST", "/api/v1/login/recover".into(), json!({ "code": "x" }), [Yes, Yes, Yes], Here), // while App lock is off it does nothing for anybody
 
         // The models and their downloads (src\models, src\fetch).
         ("GET",  "/gw/models".into(), Value::Null, [Yes, Yes, Yes], Shut),
-        ("POST", "/gw/models/use".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/rename".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/delete".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/engine-delete".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/upload".into(), Value::Null, [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/look".into(), Value::Null, [Yes, Yes, Yes], Shut), // looks at what was sent, and keeps nothing
-        ("POST", "/gw/models/label".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/context".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/download".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/cancel".into(), json!({}), [Yes, Yes, YetOpen], Shut),
+        ("POST", "/gw/models/use".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/rename".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/delete".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/engine-delete".into(), json!({}), [Yes, No, No], Shut),
+        ("POST", "/gw/models/upload".into(), Value::Null, [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/look".into(), Value::Null, [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/label".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/context".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/download".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/cancel".into(), json!({}), [Yes, Yes, No], Shut),
         ("GET",  "/gw/models/fit".into(), Value::Null, [Yes, Yes, Yes], Shut),
         ("GET",  "/gw/models/fit/here".into(), Value::Null, [Yes, Yes, Yes], Shut),
         ("GET",  "/gw/models/hf".into(), Value::Null, [Yes, Yes, Yes], Shut),
-        ("POST", "/gw/models/fit/install".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/fit/catalog".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/models/fit/weekly".into(), json!({}), [Yes, Yes, YetOpen], Shut),
+        ("POST", "/gw/models/fit/install".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/fit/catalog".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/gw/models/fit/weekly".into(), json!({}), [Yes, Yes, No], Shut),
         ("GET",  "/gw/picker".into(), Value::Null, [Yes, Yes, Yes], Shut),
-        ("POST", "/gw/picker/install".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/gw/picker/install-audio".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/api/v1/models/open".into(), json!({}), [Yes, Yes, YetOpen], Shut),
+        ("POST", "/gw/picker/install".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/gw/picker/install-audio".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/api/v1/models/open".into(), json!({}), [Yes, Yes, No], Shut),
         ("GET",  "/api/v1/downloads".into(), Value::Null, [Yes, Yes, Yes], Shut),
-        ("POST", "/api/v1/downloads".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/api/v1/downloads/clear".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/api/v1/downloads/d_madeup01/pause".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/api/v1/downloads/d_madeup01/go-on".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/api/v1/downloads/d_madeup01/stop".into(), json!({}), [Yes, Yes, YetOpen], Shut),
-        ("POST", "/api/v1/downloads/d_madeup01/clear".into(), json!({}), [Yes, Yes, YetOpen], Shut),
+        ("POST", "/api/v1/downloads".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/api/v1/downloads/clear".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/api/v1/downloads/d_madeup01/pause".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/api/v1/downloads/d_madeup01/go-on".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/api/v1/downloads/d_madeup01/stop".into(), json!({}), [Yes, Yes, No], Shut),
+        ("POST", "/api/v1/downloads/d_madeup01/clear".into(), json!({}), [Yes, Yes, No], Shut),
 
         // Handed on to the gateway.
         ("GET",  "/gw/notify".into(), Value::Null, [Passed; 3], Shut),
-        ("POST", "/gw/notify".into(), json!({}), [Passed; 3], Shut),
+        ("POST", "/gw/notify".into(), json!({}), [Passed, Passed, No], Shut),
+        ("POST", "/gw/notify/newtopic".into(), json!({}), [Passed, Passed, No], Shut),
+        ("POST", "/gw/notify/test".into(), json!({}), [Passed, Passed, No], Shut),
         ("GET",  "/gw/code/settings".into(), Value::Null, [Passed; 3], Shut),
-        ("POST", "/gw/code/settings".into(), json!({}), [Passed; 3], Shut),
+        ("POST", "/gw/code/settings".into(), json!({}), [Passed, Passed, No], Shut),
+        ("POST", "/gw/code/settings/apply".into(), json!({}), [Passed, Passed, No], Shut),
+        ("GET",  "/api/v1/network".into(), Value::Null, [Yes, Yes, Bare], Shut),
+        ("POST", "/api/v1/network".into(), json!({}), [Yes, Yes, No], Shut),
         ("GET",  "/gw/shortcuts".into(), Value::Null, [Passed; 3], Shut),
         ("POST", "/gw/shortcuts".into(), json!({}), [Passed; 3], Shut),
     ]
@@ -199,7 +201,7 @@ async fn everybody_gets_what_the_table_says_and_no_more() {
         for (method, path, body, may, _) in &all {
             if !AFAR && path.ends_with("/logs/open") { continue; } // it would open a window of the system
             let a = m.ask_as(head, method, path, body.clone()).await;
-            let want = match may[i] { YetOpen | Passed | Bare => Yes, w => w };
+            let want = match may[i] { Passed | Bare => Yes, w => w };
             if is(&a) != want || (may[i] == Bare && texts(&a.1).iter().any(|t| t.contains(&home))) || a.0 == 401 || a.0 == 405 || a.1["error"] == "not found" { wrong.push(format!("{method} {path} {body}\n    {name}: {:?} was expected, and it is {} {}", may[i], a.0, a.1.to_string().chars().take(200).collect::<String>())); }
         }
     }
@@ -264,8 +266,6 @@ fn words(file: &str, function: &str) -> BTreeSet<(String, &'static str)> {
 }
 /// What the program itself has that no page of Settings uses.
 const ELSEWHERE: [&str; 12] = ["/api/v1/", "/api/v1/health", "/api/v1/version", "/api/v1/live", "/api/v1/frame", "/api/v1/jobs", "/api/v1/engines", "/api/v1/connections", "/api/v1/settings", "/api/v1/data", "/api/v1/deleted", "/api/v1/helper/"];
-/// What the page asks for and the program doesn't have yet. It gets its line in the table when it comes.
-const TO_COME: [&str; 1] = ["/api/v1/network"];
 /// Words in those functions that are states, not addresses.
 const STATES: [(&str, &str); 4] = [("updates", "waiting"), ("updates", "getting"), ("health", "good"), ("login", "again")];
 
@@ -277,7 +277,7 @@ fn every_address_has_its_line() {
     let written = re(r#"["'`]((?:/gw/(?:models|picker)|/api/v1)[A-Za-z0-9/_.-]*)"#);
     let page = re(r#"["'`](/(?:gw|api/v1)/[A-Za-z0-9/_.-]*)"#);
     for f in files(&["engine-room/src"]) { for c in written.captures_iter(&text(&f)) { let p = &c[1]; if !named(p) && !ELSEWHERE.iter().any(|e| p == *e || (!e.ends_with('/') && p.starts_with(&format!("{e}/")))) { new.push(format!("{p} ({f})")); } } }
-    for f in files(&["desktop/web"]).into_iter().filter(|f| ["/manage", "/sign-in.js", "/login.js"].iter().any(|n| f.contains(n))) { for c in page.captures_iter(&text(&f)) { if !named(&c[1]) && !TO_COME.contains(&&c[1]) { new.push(format!("{} ({f})", &c[1])); } } }
+    for f in files(&["desktop/web"]).into_iter().filter(|f| ["/manage", "/sign-in.js", "/login.js"].iter().any(|n| f.contains(n))) { for c in page.captures_iter(&text(&f)) { if !named(&c[1]) { new.push(format!("{} ({f})", &c[1])); } } }
     // The sections of /api/v1/manage, and what each of them answers to.
     let home = text("engine-room/src/manage/mod.rs");
     let mut sections: Vec<(String, String)> = re(r#""([a-z-]+)" => (\w+)::answer\("#).captures_iter(&home).map(|c| (c[1].to_string(), if &c[2] == "pings" { "push".into() } else { c[2].to_string() })).collect();
@@ -303,5 +303,4 @@ async fn what_is_not_in_the_table_is_not_there() {
     for s in ["parts", "storage", "updates", "health", "logs", "power", "safe", "remote", "pings", "uninstall", "move", "login", "nothing"] {
         for method in ["GET", "POST"] { let a = m.ask_as(&[], method, &format!("{M}/{s}/not-in-the-table"), json!({})).await; assert!(a.0 == 405 || (a.0, &a.1["error"]) == (404, &json!("not found")), "{method} {s}: {} {}", a.0, a.1); }
     }
-    for p in TO_COME { assert_eq!(m.ask_as(&[], "GET", p, Value::Null).await.0, 404, "{p} is there now: give it a line in the table"); }
 }

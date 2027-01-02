@@ -73,7 +73,7 @@ const features = { id: 'features', title: 'Features', make(body, m) {
         r.say('side', p.in ? p.keep == null ? 'Calculating size' : size(p.keep) : p.get == null ? '' : size(p.get));
         const runs = !p.in && !s && RUNS[p.runs]; how.hidden = !runs; if (runs) { tag.className = 'tag ' + runs[1]; tag.textContent = runs[0]; why.textContent = [p.why, p.runs === 'no' ? 'It can still be selected.' : ''].filter(Boolean).join(' '); }
         const way = due(p), t2 = !s ? way ? 'Model: ' + way : p.in ? p.stays || '' : '' : bad ? `${s.error || 'Installation failed.'}${s.line ? ' Administrator rights are required: run the install line again on the PC itself.' : ''}`
-          : goes(s) ? 'Removing' : dot(s.text || (s.state === 'waiting' ? 'Queued' : 'Installing'), n ? `${size(s.done)} of ${size(n)}` : s.done ? size(s.done) + ' received' : '');
+          : goes(s) ? 'Removing' : dot(s.text || (s.state === 'waiting' ? 'Queued' : 'Installing'), n ? `${size(s.done)} of ${size(n)}` : s.done ? size(s.done) + ' downloaded' : '');
         if (t2) words(line, t2); line.hidden = !t2; line.classList.toggle('bad', !!bad);
         m2.hidden = !s || s.state !== 'running'; if (!m2.hidden) m2.set(n ? s.done / n : null);
         const now = [bad && s.again && !s.line && own && 'again', s && s.state !== 'running' && own && 'skip', p.in && !s && p.model === 'needs' && !way && MODEL[p.key] && own && 'model', p.in && !s && p.removable && here && own && 'trash'].filter(Boolean), had = r.acts.contains(document.activeElement);
