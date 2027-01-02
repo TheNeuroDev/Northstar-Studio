@@ -2,17 +2,27 @@
 //! shows a code after one more proof. The new one types it on the sign-in page, is in, and is offered its own passkey at once.
 //!
 //! The code is in one answer and nowhere else. Here, in memory, is only its hash, so a restart ends it. One at a time, for five minutes, for
-//! one device. Whoever types a wrong one waits like after a wrong password, and five wrong ones, whoever typed them, end it.
+//! one device. Whoever types a wrong one waits like after a wrong password, and after five the code doesn't count for them any more. It still
+//! does for everybody else, or anyone you let in could end it each time.
 use super::*;
+use std::collections::BTreeMap;
 
 /// Nothing that looks like something else: no 0, O, 1, I, L, U. Of 2 and Z, 5 and S, 8 and B only the digit, and the letter is read as it.
 const LETTERS: &[u8; 27] = b"23456789ACDEFGHJKMNPQRTVWXY";
-const LONG: usize = 8; // 27 to the 8th: 280 thousand millions, for five tries
+const LONG: usize = 8; // 27 to the 8th: 280 thousand millions. So many guesses it has to stand: FEW and ALL
 const ENDS: i64 = 5 * MINUTE;
-const TRIES: u32 = 5;
+/// So many wrong tries for one code has each caller: a device of your own, or another account with all of its devices.
+const FEW: u32 = 5;
+/// And so many have all of your devices together, and all of the others together. Those others can't use up what yours have. So one code hears
+/// 50 wrong ones at most, whoever joins in: one chance in five thousand millions.
+const ALL: u32 = 25;
 
-pub struct Invite { hash: String, pub ends: i64, wrong: u32 }
-impl Invite { pub fn counts(&self, now: i64) -> bool { (1..=ENDS).contains(&(self.ends - now)) } } // a clock that was turned back gives no more time
+pub struct Invite { hash: String, pub ends: i64, /// Who typed wrong ones, and how many: (a device of your own, who).
+    wrong: BTreeMap<(bool, String), u32> }
+impl Invite {
+    pub fn counts(&self, now: i64) -> bool { (1..=ENDS).contains(&(self.ends - now)) } // a clock that was turned back gives no more time
+    fn hears(&self, who: &(bool, String)) -> bool { self.wrong.get(who).is_none_or(|n| *n < FEW) && self.wrong.iter().filter(|((own, _), _)| *own == who.0).map(|(_, n)| n).sum::<u32>() < ALL }
+}
 
 fn new_code() -> Result<String, No> {
     let mut code = String::new();
@@ -27,7 +37,7 @@ impl Login {
     pub(super) fn new_invite(&self) -> Result<Value, No> {
         if !self.on() { return Err(no(409, "The sign-in is off, so every device can open Northstar already.")); }
         let (code, ends) = (new_code()?, now() + ENDS);
-        self.state().invite = Some(Invite { hash: crate::sha256_hex(code.as_bytes()), ends, wrong: 0 });
+        self.state().invite = Some(Invite { hash: crate::sha256_hex(code.as_bytes()), ends, wrong: BTreeMap::new() });
         log::line("a code for a new device was made. It counts once, for five minutes");
         Ok(json!({ "code": format!("{}-{}", code.get(..4).unwrap_or_default(), code.get(4..).unwrap_or_default()), "ends": ends }))
     }
@@ -36,15 +46,19 @@ impl Login {
         let which = whose(at);
         self.may_try(&which).await?;
         let hash = crate::sha256_hex(plain(typed).as_bytes());
+        let who = (at.own, if at.own { which[0].0.clone() } else { who_key(at.who) });
         // Looked at and used up in one step: of two that type it at the same moment one gets in.
-        let (right, over) = {
+        let (right, last) = {
             let (mut s, t) = (self.state(), now());
-            let right = s.invite.as_mut().is_some_and(|i| i.counts(t) && { let r = password::same(i.hash.as_bytes(), hash.as_bytes()); if !r { i.wrong += 1; } r });
-            let over = !right && s.invite.as_ref().is_some_and(|i| i.wrong >= TRIES);
-            if right || over || s.invite.as_ref().is_some_and(|i| !i.counts(t)) { s.invite = None; }
-            (right, over)
+            let (mut right, mut last) = (false, false);
+            if let Some(i) = s.invite.as_mut().filter(|i| i.counts(t) && i.hears(&who)) {
+                right = password::same(i.hash.as_bytes(), hash.as_bytes());
+                if !right { *i.wrong.entry(who.clone()).or_insert(0) += 1; last = !i.hears(&who); }
+            }
+            if right || s.invite.as_ref().is_some_and(|i| !i.counts(t)) { s.invite = None; }
+            (right, last)
         };
-        if over { log::line("the code for a new device is over: five wrong tries"); }
+        if last { log::line("the code for a new device doesn't count any more for one that typed wrong ones"); }
         if !right { return Err(self.wrong(&which, "That code doesn't count. Check it, or make a new one.")); }
         self.was_right(&which).await;
         let mut said = self.let_in(at, "code", "").await?;

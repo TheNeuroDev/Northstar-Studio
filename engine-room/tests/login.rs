@@ -459,13 +459,15 @@ async fn a_code_lets_one_new_device_in() {
         let b = m.post(friend, "/api/v1/login/in", "", json!({ "code": invite(&m).await })).await;
         assert!(b.code == 200 && b.v()["offer"] == false && m.post(friend, "/api/v1/manage/login/invite", &b.cookie(), json!({})).await.code == 403);
         assert_eq!(m.get(friend, "/api/v1/manage/login", &b.cookie()).await.v()["invite"], Value::Null);
-        // Five wrong ones, whoever typed them, and it is over. Who typed them has to wait as well.
+        // Somebody else's wrong ones don't end it, from however many devices, and nor do those of one device of your own.
         let code = invite(&m).await;
-        let (x, y) = (Far("you@example.test", "203.0.113.1"), Far("friend@example.test", "203.0.113.2"));
-        for w in [x, x, y, x, y] { assert_eq!(m.post(w, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 403); }
-        assert_eq!(m.post(Far("you@example.test", "203.0.113.3"), "/api/v1/login/in", "", json!({ "code": code })).await.code, 403, "the right one, too late");
-        for _ in 0..2 { m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await; }
-        assert_eq!(m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 429);
+        let (x, y) = (Far("you@example.test", "203.0.113.1"), |i: usize| Far("friend@example.test", ["203.0.113.2", "203.0.113.3", "203.0.113.4", "203.0.113.5"][i % 4]));
+        for i in 0..12 { assert_eq!(m.post(y(i), "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 403); }
+        for _ in 0..5 { assert_eq!(m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 403); }
+        assert_eq!(m.post(x, "/api/v1/login/in", "", json!({ "code": "2222-2222" })).await.code, 429, "who typed them has to wait");
+        assert_eq!(m.post(Far("friend@example.test", "203.0.113.6"), "/api/v1/login/in", "", json!({ "code": code })).await.code, 403, "an account that used up its tries: not the right one either, from a new device");
+        assert!(m.get(DESK, "/api/v1/manage/login", &c).await.v()["invite"].is_i64(), "it still counts");
+        assert_eq!(m.post(Far("you@example.test", "203.0.113.7"), "/api/v1/login/in", "", json!({ "code": code })).await.code, 200);
     }
     // A restart ends it, and so does signing everybody out.
     let code = invite(&m).await;
