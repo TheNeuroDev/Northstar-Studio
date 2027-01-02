@@ -471,6 +471,8 @@ function Save-CodeSettings($c) {
 #   enabled      false            Chat's globe button and Code's private web_search / web_fetch tools
 #   route        'tor'            'tor' | 'proxy' (your own SOCKS5 or HTTP proxy, e.g. a VPN's) | 'direct' (your home IP)
 #   proxy        ''               socks5h://host:port, socks5://, http:// or https:// (route 'proxy')
+#   proxyPages   false            read pages through a proxy that runs on this computer or in the home network: a page's address
+#                                 could lead back in there through it (one on the internet needs no such word)
 #   preview      true             show each search (and, in Code, each page address) before it goes out
 #   fetch        true             read result pages; chatPages = how many Chat reads per search (0-5)
 #   engines      duckduckgo, brave, bing     SearXNG engines ($SearchEngines)
@@ -485,7 +487,7 @@ function Test-SearchProxy([string]$p) {
 }
 function Merge-SearchSettings($s, $d) {
     if ($d -isnot [System.Collections.IDictionary]) { return $s }
-    foreach ($k in 'enabled', 'preview', 'fetch') { if ($d.ContainsKey($k) -and $d[$k] -is [bool]) { $s[$k] = $d[$k] } }
+    foreach ($k in 'enabled', 'preview', 'fetch', 'proxyPages') { if ($d.ContainsKey($k) -and $d[$k] -is [bool]) { $s[$k] = $d[$k] } }
     if ($d['route'] -is [string] -and $d['route'] -in 'tor', 'proxy', 'direct') { $s.route = $d['route'] }
     if ($d['proxy'] -is [string] -and ($d['proxy'] -eq '' -or (Test-SearchProxy $d['proxy']))) { $s.proxy = $d['proxy'] }
     foreach ($r in @(@('chatPages', 0, 5), @('idleStopMin', 1, 240), @('timeoutSec', 5, 60), @('perMinute', 1, 60))) {
@@ -500,7 +502,7 @@ function Merge-SearchSettings($s, $d) {
     return $s
 }
 function Get-SearchSettings {
-    $s = [ordered]@{ enabled = $false; route = 'tor'; proxy = ''; preview = $true; fetch = $true; chatPages = 2; engines = @('duckduckgo', 'brave', 'bing'); idleStopMin = 15; timeoutSec = 20; perMinute = 10 }
+    $s = [ordered]@{ enabled = $false; route = 'tor'; proxy = ''; proxyPages = $false; preview = $true; fetch = $true; chatPages = 2; engines = @('duckduckgo', 'brave', 'bing'); idleStopMin = 15; timeoutSec = 20; perMinute = 10 }
     $f = Get-SearchSettingsPath
     if (Test-Path -LiteralPath $f) {
         try { $s = Merge-SearchSettings $s ($LlmSer.DeserializeObject([IO.File]::ReadAllText($f))) } catch {}

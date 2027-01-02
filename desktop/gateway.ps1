@@ -367,6 +367,7 @@ function Prune-Trash {
 if ($EngineRoom) { . "$Root\gw\engineroom.ps1" }   # the front door runs the engines: last, because it takes the place of functions above
 try { Move-FromMagnitude } catch { Log "moving to llama.cpp: $_" }
 try { Prune-Trash } catch { Log "trash prune error: $_" }
+try { Stop-OldSearchHelper } catch { Log "search: $_" }
 $nextPrune = (Get-Date).AddDays(1)
 
 # ---------------- main loop ----------------

@@ -105,9 +105,9 @@ if ($Layer -eq 'fast') {
     # Private web search's helper: its own venv when installed (page fetches are then tested too), else any Python.
     $searchPy = Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'search\.venv\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $searchPy)) { $searchPy = $meshPy }
-    if ($searchPy) { Step 'Private web search helper: settings, blocked addresses, page text, key, limits (search_helper_test.py)' { & $searchPy (Join-Path $PSScriptRoot 'search_helper_test.py') } }
+    if ($searchPy) { Step 'Private web search helper: settings, blocked addresses, page text, key, limits, slow starts, reasons (search_helper_test.py)' { & $searchPy (Join-Path $PSScriptRoot 'search_helper_test.py') } }
     else { Skip 'search_helper_test.py' 'no Python' }
-    Step 'Private web search settings: off and Tor by default, bad values fall back (search_settings_test.ps1)' { & $ps 'search_settings_test.ps1' }
+    Step 'Private web search settings: off and Tor by default, bad values fall back, checked downloads (search_settings_test.ps1)' { & $ps 'search_settings_test.ps1' }
     Step 'A running job is never stopped by itself: another engine waits, only force takes the GPU (gpu_busy_test.ps1)' { & $ps 'gpu_busy_test.ps1' }
     if ($hasNode) {
         Step 'page JavaScript check' { & node (Join-Path $Repo 'scripts\check-js.js') (Join-Path $Repo 'desktop') }

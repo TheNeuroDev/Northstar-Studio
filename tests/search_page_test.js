@@ -49,6 +49,14 @@ const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
   // proxy route: the address field opens first
   const proxyBtn = [...box.querySelectorAll('.seg button')].find(b => b.textContent === 'Your own proxy'); proxyBtn.click(); await tick();
   check('Your own proxy with no address: asks for it first, nothing saved', !box.querySelector('.mem-add').hidden && !calls.some(c => c.b && c.b.route === 'proxy'));
+  // a proxy at home opens pages only when the user allows it
+  const atHome = () => [...box.querySelectorAll('.toggle')].find(l => /through a proxy at home/.test(l.textContent));
+  check('Tor: no word about a proxy at home', !atHome());
+  cfg.route = 'proxy'; cfg.proxy = 'socks5h://127.0.0.1:1080'; await w.PrivateSearch.load();
+  check('your own proxy: pages through one at home are off', atHome() && !atHome().querySelector('input').checked);
+  const ph = atHome().querySelector('input'); ph.checked = true; ph.dispatchEvent(new w.Event('change')); await tick();
+  check('and can be allowed', calls.some(c => c.url === '/gw/search' && c.b && c.b.proxyPages === true) && atHome().querySelector('input').checked);
+  cfg.route = 'tor'; cfg.proxy = ''; cfg.proxyPages = false; await w.PrivateSearch.load();
   // engines: can't uncheck the last
   cfg.engines = ['brave']; await w.PrivateSearch.load();
   const eb = [...$('#chatSearchBox').querySelectorAll('.ps-eng input')].find(i => i.checked); eb.checked = false; eb.dispatchEvent(new w.Event('change')); await tick();

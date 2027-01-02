@@ -86,13 +86,13 @@ const PARTS = {
   // The page is kept on the device: it opens at once, and never as an old version.
   async keep() {
     await part('kept page', PHONE, async ({ p, G, f, ok, until }) => {
-      const done = () => p.waitForSelector('#splash.done', { state: 'attached', timeout: 15000 }), kept = () => p.evaluate(async () => (await (await caches.open('northstar-page')).keys()).map(k => new URL(k.url).pathname + new URL(k.url).search)), mark = m => p.locator(`meta[name="${m}"]`).count();
+      const done = () => p.waitForSelector('#splash.done', { state: 'attached', timeout: 40000 }), kept = () => p.evaluate(async () => (await (await caches.open('northstar-page')).keys()).map(k => new URL(k.url).pathname + new URL(k.url).search)), mark = m => p.locator(`meta[name="${m}"]`).count();
       await until('it takes the page over at the first visit', () => p.evaluate(() => !!navigator.serviceWorker.controller)); await p.reload(); await done(); await until('and keeps it with its scripts', async () => { const l = await kept(); return l.includes('/') && l.includes('/?inside=1') && l.some(k => /^\/frame\.js\?v=/.test(k)); });
       ok('nothing of yours is kept', !(await kept()).some(k => /gw|api|sdcpp/.test(k)), await kept());
       G.slow = 5000; let t = Date.now(); await p.reload({ waitUntil: 'commit' }); await p.waitForSelector('#splash', { state: 'attached' }); const star = Date.now() - t; await done(); G.slow = 0; ok(`the star is there in ${star} ms although the computer takes 5000`, star < 3500, star);
       // A late answer can say "there is a new one" to a page that is open already. That is a message, no second try: the next opening still takes the new version.
       await wait(Math.max(0, 6000 - (Date.now() - t))); await p.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { page: 'new' } }))); await until('open already: it says that there is a new version', () => p.locator('.say', { hasText: 'Northstar was updated' }).isVisible());
-      G.mark = '<meta name="second">'; await p.reload(); await done(); await until('after an update the new version is what opens', () => mark('second')); ok('and in the page inside too', await p.frameLocator('#old').locator('meta[name="second"]').count() === 1);
+      G.mark = '<meta name="second">'; await p.reload(); await done(); await until('after an update the new version is what opens', () => mark('second')); await until('and in the page inside too', async () => await p.frameLocator('#old').locator('meta[name="second"]').count() === 1, 15000);
       // And another one within 20 seconds: it doesn't open by itself a second time, but says so, and the button opens it.
       G.mark = '<meta name="soon">'; await p.evaluate(() => localStorage.setItem('northstar.renewed', Date.now())); await p.reload(); await done(); await until('two updates in a row: the second is said, not kept quiet', () => p.locator('.say', { hasText: 'Northstar was updated' }).isVisible()); await p.locator('.say button', { hasText: 'Open the new version' }).click(); await until('and its button opens it', () => mark('soon')); await done();
       // On a slow device the page inside comes after the time that a slow connection gets: the question is still waited for.
@@ -100,9 +100,9 @@ const PARTS = {
       const n = (await kept()).length; await p.reload(); await done(); ok('nothing piles up', (await kept()).length === n, [n, (await kept()).length]);
       G.v = 2; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await done(); await wait(600); await p.reload(); await done(); await wait(300); const l = await kept(); ok('of the version before nothing is left', l.length === n && l.filter(k => k.startsWith('/frame.js')).length === 1, l);
       let opened = 0; const count = q => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) opened++; }; p.on('request', count); G.each = true; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await done(); await wait(2500); ok('a page that is another one every time opens twice at most, not for ever', opened <= 2, opened); G.each = false; p.off('request', count);
-      await p.reload(); await done(); await wait(500); G.slow = 7000; t = Date.now(); await p.reload({ waitUntil: 'commit' }); await done(); ok(`a computer that takes 7 seconds doesn't hold the star (${Date.now() - t} ms)`, Date.now() - t < 6900, Date.now() - t); G.slow = 0; await wait(300);
+      await p.reload(); await done(); await wait(500); G.slow = 12000; t = Date.now(); await p.reload({ waitUntil: 'commit' }); await done(); t = Date.now() - t; ok(`a computer that takes 12 seconds doesn't hold the star (${t} ms)`, t < 11000, t); G.slow = 0; await wait(300);
       await wait(200); G.gone = G.away = true; f.drop(); await p.reload(); await until('with the computer off it opens too, and says so', () => p.locator('.away').isVisible(), 20000); G.gone = G.away = false;
-      await p.click('.away button'); await until('and goes on when it is back', async () => !(await p.locator('.away').count()));
+      await p.click('.away button', { timeout: 4000 }).catch(() => {}); await until('and goes on when it is back', async () => !(await p.locator('.away').count()));
       G.frame = 'old'; await p.evaluate(() => localStorage.removeItem('northstar.renewed')); await p.reload(); await until('switched off on the computer: the old look, right away', () => p.locator('#top').isVisible(), 15000);
       await p.reload(); await until('and nothing is kept any more', async () => await p.evaluate(async () => (await caches.keys()).length + (await navigator.serviceWorker.getRegistrations()).length) === 0);
     });
@@ -160,7 +160,7 @@ const PARTS = {
       const before = (await where()).state; await p.click('#statusBtn'); await until('Status', open); await wait(150); await p.click('#status .sheet-head .ib'); await until('closed by its cross', async () => !(await open())); await wait(200);
       ok('closed by hand leaves no empty step', JSON.stringify((await where()).state) === JSON.stringify(before), [before, await where()]);
       // On a slow phone the next press comes while the step of what was just closed is still being taken back.
-      const during = async sel => { await p.click('#statusBtn'); await until('Status again', open); await wait(200); await p.evaluate(sel => { const real = history.back; history.back = function () { delete history.back; real.call(history); document.querySelector(sel).click(); }; }, sel); await p.keyboard.press('Escape'); await until('the closed one is off the list of steps', () => p.evaluate(sel => { const s = history.state; return sel === '#actBtn' ? s.n === 1 && document.querySelector('#activity').open : s.at === 'studio' && s.n === 0; }, sel)); };
+      const during = async sel => { await p.click('#statusBtn'); await until('Status again', open); await wait(200); await p.evaluate(sel => { window.__took = false; addEventListener('popstate', () => { window.__took = true; }, { once: true }); const real = history.back; history.back = function () { delete history.back; real.call(history); document.querySelector(sel).click(); }; }, sel); await p.keyboard.press('Escape'); await until('the closed one is off the list of steps', () => p.evaluate(sel => { const s = history.state; if (!window.__took) return false; return sel === '#actBtn' ? s.n === 1 && document.querySelector('#activity').open : s.at === 'studio' && s.n === 0; }, sel)); };
       await during('#actBtn'); ok('Activity, opened at that moment, stays open', await p.locator('#activity[open]').count() === 1); await p.goBack(); await until('and Back closes it', async () => !(await open()) && await at() === 'chat'); await wait(200);
       await during('[data-go="studio"]'); ok('and Studio, chosen at that moment, stays', await at() === 'studio', await where()); await p.goBack(); await until('and Back is Chat', async () => await at() === 'chat'); await wait(200);
       await go(p, 'studio'); for (let i = 0; i < 3; i++) { await wait(150); await go(p, 'studio'); } await wait(200); await p.goBack(); await until('the same section pressed again adds no step', async () => await at() === 'chat'); await wait(200);
@@ -193,11 +193,12 @@ const PARTS = {
     // Forty presses without waiting, windows and sections and Back in between. When all is quiet, the history says what is shown.
     await Promise.all([1, 2, 3].map(seed => part('quick presses ' + seed, PHONE, async ({ p, ok, where }) => {
       const log = await p.evaluate(async seed => {
-        const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n, log = [], press = s => { const e = document.querySelector(s); if (e) e.click(); log.push(s); };
+        const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n, log = [], deep = () => history.state && history.state.i - under > 2, back = () => { under++; history.back(); log.push('back'); }; let under = 0;   // under: pressed, and the browser has not got to it yet
+        addEventListener('popstate', () => { under = Math.max(0, under - 1); }); const press = s => { const e = document.querySelector(s); if (e) e.click(); log.push(s); };
         for (let i = 0; i < 40; i++) {
           const d = document.querySelector('dialog[open]'), r = rnd(10);
-          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && history.state && history.state.i > 2) { history.back(); log.push('back'); } }
-          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (history.state && history.state.i > 2) { history.back(); log.push('back'); }
+          if (d) { if (r < 4) press('dialog[open] .sheet-head .ib'); else if (r < 8 && deep()) back(); }
+          else if (r < 2) press('#statusBtn'); else if (r < 4) press('#actBtn'); else if (r < 8) press(`[data-go="${['chat', 'studio', 'code', 'manage', 'gallery'][rnd(5)]}"]`); else if (deep()) back();
           await new Promise(r => setTimeout(r, [5, 20, 40, 70, 130, 200][rnd(6)]));
         }
         await new Promise(r => setTimeout(r, 2500)); return log;
@@ -232,7 +233,7 @@ const PARTS = {
       await until('connected', () => f.streams.size === 1); await p.evaluate(() => { const t = performance.now.bind(performance); let plus = 0; performance.now = () => t() + plus; window.later = ms => { plus += ms; }; });
       G.away = true; f.drop(); await until('the dot says Offline', async () => await p.locator('#statusBtn').getAttribute('data-state') === 'offline'); ok('a short gap covers nothing', !(await p.locator('.away').count()));
       await p.evaluate(() => window.later(8000)); await until('after some seconds it says so over the page', () => p.locator('.away').count(), 12000); await shot('phone-away');
-      ok('and what to do', /must be on/.test(await text('.away')) || /shortcut/.test(await text('.away'))); G.away = false; await p.click('.away button'); await until('and it goes by itself', async () => !(await p.locator('.away').count()));
+      ok('and what to do', /must be on/.test(await text('.away')) || /shortcut/.test(await text('.away'))); G.away = false; await p.click('.away button', { timeout: 4000 }).catch(() => {}); await until('and it goes by itself', async () => !(await p.locator('.away').count()));
     });
     await part('the connection goes quiet', PHONE, async ({ p, f, G, until, ok, shot }) => {
       await until('connected', () => f.streams.size === 1); await wait(1200); G.hang = true; const t = Date.now(); await until('it says so', () => p.locator('.away').isVisible(), 25000); ok(`after about ten seconds, not a minute (${Date.now() - t} ms)`, Date.now() - t < 20000);

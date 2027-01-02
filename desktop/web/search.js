@@ -71,6 +71,11 @@ const PrivateSearch = (() => {
     proxyIn.type = 'text'; proxyIn.placeholder = 'socks5h://127.0.0.1:1080'; proxyIn.value = cfg.proxy || ''; proxyIn.spellcheck = false; proxyIn.autocomplete = 'off'; proxyIn.setAttribute('aria-label', 'Proxy address');
     proxyGo.type = 'button'; proxyGo.onclick = () => save({ proxy: proxyIn.value.trim(), route: 'proxy' });
     proxyRow.append(proxyIn, proxyGo); proxyRow.hidden = cfg.route !== 'proxy'; d.append(proxyRow);
+    if (cfg.route === 'proxy') {
+      const pt = el('div', 'toggles');
+      pt.append(toggle('Read pages through a proxy at home', 'Only matters if the proxy runs on your computer or in your home network, such as a VPN app\'s. A page\'s address could then lead back into your network, and that can\'t be seen from here. Off: such a proxy is used for searches only.', cfg.proxyPages, on => save({ proxyPages: on })));
+      d.append(pt);
+    }
     const tg = el('div', 'toggles');
     tg.append(toggle('Show each search before it goes out', 'You see and can change the words first. In Code, each search and page address asks you.', cfg.preview, on => save({ preview: on })),
       toggle('Read result pages', 'Pages open with no cookies or JavaScript, through the same route. Chat reads the top results; Code opens the pages it picks.', cfg.fetch, on => save({ fetch: on })));
@@ -113,9 +118,9 @@ const PrivateSearch = (() => {
     if (wf) wf.textContent = waits ? 'Still opens pages directly, not privately, until the workspace restarts' : isOn() ? 'Open pages privately: no cookies or JavaScript, through the same route' : 'Open links and docs you paste, including GitHub files';
   }
 
-  // One search through the desktop; waits while it starts (Tor can take up to a minute the first time).
+  // One search through the desktop; waits while it starts (Tor can take minutes the first time; when it gets stuck, the desktop says so by itself).
   async function query(q, onStage, n = 6) {
-    const until = Date.now() + 120000;
+    const until = Date.now() + 300000;
     for (;;) {
       try { return await post('/gw/search/query', { q, n }); }
       catch (e) {
