@@ -26,7 +26,7 @@ const models = [
   M('org/Embed-1B', 1, { category: 'Embedding' })];
 const top = picks(models);
 check(top.map(p => p.role).join() === 'best,lighter,also', `picks: best for this PC, a lighter one, another good one (${top.map(p => p.role)})`);
-check(top[0].m.name === 'org/Big-35B-A3B' && top[0].label === 'Best for this computer', `best is the strongest all-rounder that runs well, the original not the remix (${top[0].m.name})`);
+check(top[0].m.name === 'org/Big-35B-A3B' && top[0].label === 'Best match', `best is the strongest all-rounder that runs well, the original not the remix (${top[0].m.name})`);
 check(top[1].m.name === 'org/Mid-14B', `lighter is at most 60% of its size, a code-only model is left out (${top[1] && top[1].m.name})`);
 check(top[2].m.name === 'org/Little-4B', `the small one is next (${top[2] && top[2].m.name})`);
 check(top.every(p => p.reason && /\.$/.test(p.reason)), 'every pick says why, in a sentence');
@@ -38,7 +38,7 @@ check(picks([M('org/Only-7B', 7)]).length === 1, 'a PC with one choice gets one 
 check(picks([]).length === 0, 'an empty list means no picks');
 // Nothing fits well: never an empty result.
 const tight = picks([M('org/A-30B', 30, { fit: 'marginal' }), M('org/B-14B', 14, { fit: 'marginal' })]);
-check(tight.length === 2 && tight[0].label === 'Best for this computer' && tight.every(p => ctx.Rank.runs(p.m) === 'slowly'), 'only tight fits: they are offered, as Runs, but slowly');
+check(tight.length === 2 && tight[0].label === 'Best match' && tight.every(p => ctx.Rank.runs(p.m) === 'slowly'), 'only tight fits: they are offered, as Runs, but slowly');
 const no = picks([M('org/A-70B', 70, { fit: 'marginal', run: 'cpu_offload' }), M('org/B-32B', 32, { fit: 'marginal', run: 'cpu_offload' }), M('org/Embed-1B', 1, { category: 'Embedding' })]);
 check(no.length === 1 && no[0].m.name === 'org/B-32B' && no[0].label === 'Closest fit' && ctx.Rank.runs(no[0].m) === 'no', `nothing is recommended: the one that asks the least, and it says so (${no.map(p => p.label + ' ' + p.m.name)})`);
 // The server's own label counts more than the older fit fields.
