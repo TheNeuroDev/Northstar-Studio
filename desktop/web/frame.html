@@ -4,22 +4,24 @@
 <!-- The head of index.html, up to its closing mark: page.rs puts it here, so there is one of it. -->
 <script>/* How much moves on this device (frame-look.js), known before the first picture. */ try { document.documentElement.dataset.motion = (JSON.parse(localStorage.getItem('northstar.look')) || {}).motion || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'calm' : 'full'); } catch {}</script>
 <style>#splashBack { display: none; margin-left: 8px; background: rgba(255,255,255,.1); color: #d6d2de; } .failed #splashBack { display: inline-block; }</style>
-<script type="importmap">{ "imports": { "kit": "/frame-kit.js", "live": "/frame-live.js", "say": "/frame-say.js", "activity": "/frame-activity.js", "look": "/frame-look.js", "sky": "/frame-sky.js" } }</script>
+<script type="importmap">{ "imports": { "kit": "/frame-kit.js", "live": "/frame-live.js", "say": "/frame-say.js", "activity": "/frame-activity.js", "look": "/frame-look.js", "sky": "/frame-sky.js",
+  "chat": "/chats.js", "chat-base": "/chats-base.js", "chat-list": "/chats-list.js", "chat-box": "/chats-box.js", "chat-set": "/chats-set.js", "chat-talk": "/chats-talk.js", "chat-move": "/chats-move.js", "chat-md": "/chats-md.js", "chat-files": "/chats-files.js", "/chats-math.js": "/chats-math.js", "pdf-lib": "/pdf-lib.js", "pdf-worker": "/pdf-worker.js", "pdf-pictures": "/pdf-pictures.js" } }</script>
 </head>
 <body>
 <!-- The space and the way in, as in index.html: here they are for both pages (space.js). data-files: this page's own files and those of the page inside. -->
 <div class="ambient" aria-hidden="true"><canvas id="scene"></canvas><canvas id="haze"></canvas><canvas id="sky"></canvas><div class="twinkles" id="twinkles"></div><i class="comet" id="comet"></i></div>
 <div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg><div class="load"><i></i><p id="splashText"></p><p id="splashMore" aria-live="off"></p><button type="button" id="splashAgain" hidden>Try again</button><button type="button" id="splashBack">Return to the previous look on this device</button></div></div>
-<script src="/space.js" data-files="51"></script>
+<script src="/space.js" data-files="52"></script>
 <script src="/gw/ui.js"></script>
 <link rel="stylesheet" href="/fonts.css" data-step="Loading styles">
 <link rel="stylesheet" href="/look.css">
 <link rel="stylesheet" href="/frame.css">
+<link rel="stylesheet" href="/chats.css">
 
 <div class="frame" id="frame">
   <header class="bar" id="bar">
     <button class="ib" id="menuBtn" type="button" hidden aria-label="Your chats" title="Your chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
-    <h1 class="where"><button class="where-btn" id="whereBtn" type="button" aria-haspopup="dialog"><span id="where">Northstar</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></h1>
+    <h1 class="where"><button class="where-btn" id="whereBtn" type="button" aria-haspopup="dialog"><span class="where-t"><span id="where">Northstar</span><small id="whereSub" hidden></small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></h1>
     <div class="tabs" id="tabs" role="tablist" hidden></div>
     <div class="acts" id="acts"></div>
     <button class="status" id="statusBtn" type="button" aria-haspopup="dialog" data-state="unknown"><i class="dot" aria-hidden="true"></i><span id="statusText">Connecting</span></button>

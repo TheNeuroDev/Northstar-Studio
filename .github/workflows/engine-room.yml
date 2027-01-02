@@ -95,6 +95,16 @@ jobs:
         shell: bash
         run: cargo test --locked -- --show-output
 
+      # The new Chat's page and this program mean the same: a real browser, two devices, a stand-in for the model.
+      - name: The new Chat in a browser
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: .
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'northstar-e2e'; New-Item -ItemType Directory -Force -Path $d | Out-Null
+          npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error
+          $env:NODE_PATH = "$d\node_modules"; node tests\chats_real_e2e.js; exit $LASTEXITCODE
+
       - name: Build
         shell: bash
         run: |

@@ -68,7 +68,8 @@ export const over = [];
 export const heard = new EventTarget();
 const tell = () => heard.dispatchEvent(new Event('over'));
 // A window of the frame: beside the button that opened it, or from the bottom on a phone. Esc, Back, the cross and a press beside it close it.
-export function sheet(name, title, cls = '') {
+// moves: how it comes and goes, when not from its button (come).
+export function sheet(name, title, cls = '', moves = null) {
   const d = el('dialog', 'sheet ' + cls), head = el('div', 'sheet-head'), body = el('div', 'sheet-body'), h = el('h2', null, title);
   h.id = 'sheet-' + name; d.id = name; d.setAttribute('aria-labelledby', h.id);
   const x = button('ib', '', () => me.close(), '<path d="M6 6l12 12M18 6L6 18"/>'); x.setAttribute('aria-label', 'Close');
@@ -77,7 +78,7 @@ export function sheet(name, title, cls = '') {
   d.addEventListener('pointerdown', e => { from = e.target; });
   d.addEventListener('click', e => { if (e.target === d && from === d) me.close(); });
   const out = () => { const i = over.indexOf(me); if (i >= 0) { over.splice(i, 1); tell(); } };
-  const how = cls === 'menu' ? { ms: 200, out: 160 } : { from: 'scale(.86)', ms: 340, out: 240 };
+  const how = moves || (cls === 'menu' ? { ms: 200, out: 160 } : { from: 'scale(.86)', ms: 340, out: 240 });
   const me = {
     d, body, title: h,
     open() { if (d.open) return; const back = d.classList.contains('leaves'); d.classList.remove('leaves'); d.inert = false; d.showModal(); if (!back) source(d); come(d, how); over.push(me); tell(); },

@@ -114,7 +114,7 @@ function worlds() {
 
 /* ---------------- hints ---------------- */
 // One per section, once, and never two at a time. One press closes it, one switch ends them all.
-const HINT = {
+export const HINT = {
   chat: 'Earlier chats are in the list at the top left.',
   studio: 'Progress is shown in Activity, at the top right.',
   code: 'A project stays open while other sections are in use.',

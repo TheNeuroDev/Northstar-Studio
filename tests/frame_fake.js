@@ -34,7 +34,7 @@ exports.start = async (port = 0) => {
   const page = (name, choice, how) => {   // page.rs
     let t = web(name);
     if (name === 'frame.html') { const i = web('index.html'); t = t.replace(/<!-- The head of index\.html[^]*?-->/, () => i.slice(i.indexOf('<head>') + 6, i.indexOf('<!-- end of what frame.html takes over -->'))); }
-    if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"`);
+    if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"${G.chat ? ' data-chat="new"' : ''}`);
     t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
     const word = k => new RegExp(`const ${k}: &str = "(.+)";`).exec(RS)[1].replace(/\\"/g, '"');   // as page.rs writes it
     { const set = (G.ui && G.ui.brand || UI.brand).accent, c = /^#[0-9a-f]{6}$/i.test(set || '') ? set : how === 'ASKS' || how === 'HANDED' || how === 'FULL' ? word('COLOR') : ''; if (c) t = t.replace('<html lang="en"', `<html lang="en" data-accent style="--accent:${c}"`); }
@@ -61,12 +61,15 @@ exports.start = async (port = 0) => {
     }
     if (p === '/api/v1/live') {
       if (!G.live) return json({ error: 'not found' }, 404);
+      const slow = G.slowLine && G.slowLine(u.searchParams.get('chat') || ''); if (slow) return void setTimeout(() => { if (r.destroyed) return; const was = G.slowLine; G.slowLine = null; server.emit('request', q, r); G.slowLine = was; }, slow);   // a phone that wakes, a relay far away
       r.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); streams.add(r); q.on('close', () => streams.delete(r));
-      for (const k in said) write(r, k); return;
+      for (const k in said) write(r, k); if (G.chat) chats.connect(r, u.searchParams.get('chat') || ''); return;
     }
+    if (p.startsWith('/api/v1/chat/file/')) return send(200, TYPES.svg, PIC(p.length));
     let body = ''; q.on('data', d => { body += d; }); q.on('end', () => {
       let b = {}; try { b = JSON.parse(body); } catch {}
       if (p === '/gw/ui.js') return G.noUi ? json({ error: 'starting' }, 503) : json({ ...UI, ...G.ui });
+      if (G.chat) { const a = chats.answer(p, u, post, b, q); if (a) { if (post) G.did.push([p, b]); return Promise.resolve(a).then(a => a.lost ? r.destroy() : a.text != null ? send(200, 'text/markdown', a.text, { 'content-disposition': 'attachment; filename="chat.md"' }) : json(a.body, a.code || 200)); } }
       if (p === '/gw/debug') { G.debug.push(...(b.lines || [])); return json({ ok: true }); }
       if (p === '/gw/status') return json(status());
       if (p === '/api/v1/jobs') return json(said.jobs());
@@ -112,8 +115,9 @@ exports.start = async (port = 0) => {
       send(404, 'text/plain', '');
     });
   });
+  G.tell = k => say(k); const chats = require('./chats_fake')(G, now);   // the new Chat's side of it (G.chat = true shows it)
   const beat = setInterval(() => { if (!G.hang) for (const r of streams) r.write('event: here\ndata: {}\n\n'); }, 1000); beat.unref();
   await new Promise(done => server.listen(port, '127.0.0.1', done));
-  return { G, say, streams, url: `http://127.0.0.1:${server.address().port}`, drop() { for (const r of streams) r.destroy(); streams.clear(); }, stop() { clearInterval(beat); this.drop(); server.closeAllConnections(); return new Promise(done => server.close(done)); } };
+  return { G, say, streams, chats, url: `http://127.0.0.1:${server.address().port}`, drop() { for (const r of streams) r.destroy(); streams.clear(); }, stop() { clearInterval(beat); this.drop(); server.closeAllConnections(); return new Promise(done => server.close(done)); } };
 };
 if (require.main === module) exports.start(+process.argv[2] || 1260).then(f => console.log(f.url));

@@ -74,6 +74,7 @@ const Inside = (() => {
   function pollNow() { const st = frame.status(); if (st && st !== at) { at = st; tickStatus(); } }
 
   window.Live = { on: frame.hear };
+  if (frame.ask) Chat.askAboutUrl = frame.ask;   // the new Chat is the frame's own
 
   /* ---------------- messages go to the frame ---------------- */
   // There they lie over open windows too, cover no button, and one that says what went wrong stays until it is closed.
