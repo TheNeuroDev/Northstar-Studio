@@ -56,7 +56,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/which-tests.py
 
-  # A job that is left out never carries its real name (a skipped job would count as passed for a required check).
+  # A job that is left out never carries its real name (a skipped job would count as passed for a required check): GitHub
+  # shows the name of a skipped job as it is written here, formula and all.
   # Twice: with Node, and as on a computer that runs Northstar, which has no Node or Bun of its own (deploy.ps1 runs these
   # tests there, on the Bun inside Code's gate program).
   fast:
@@ -134,7 +135,7 @@ jobs:
   # Code's wall for real: a Windows user of its own, folder permissions on every drive, then the break-out test as that
   # user. Its own job, because the computer is not fit for anything else afterwards.
   wall:
-    name: "${{ needs.plan.outputs.all != 'false' && 'Code''s wall (Windows)' || 'Code''s wall (left to the draft on top)' }}"
+    name: "Code's wall (${{ needs.plan.outputs.all == 'false' && 'left to the draft on top' || 'Windows' }})"
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.all != 'false' }}
     runs-on: windows-latest
@@ -151,7 +152,7 @@ jobs:
   # The install line in the README, pasted for real: download, install, update, back, remove. Its own job, because it
   # installs Northstar and adds a Windows user.
   install-line:
-    name: "${{ needs.plan.outputs.all != 'false' && 'Install line (Windows)' || 'Install line (left to the draft on top)' }}"
+    name: "Install line (${{ needs.plan.outputs.all == 'false' && 'left to the draft on top' || 'Windows' }})"
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.all != 'false' }}
     runs-on: windows-latest
