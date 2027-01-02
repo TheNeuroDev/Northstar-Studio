@@ -8,13 +8,13 @@ const PARTS = {
   async logs() {
     for (const [name, dev] of [['wide', WIDE], ['phone', PHONE]]) await part('logs, ' + name, dev, async ({ p, G, ok, until, text, shot, ctx }) => {
       await until('two things went wrong', () => p.locator(`${L} .mrow`).count().then(n => n === 2)); const t = await text(L);
-      ok('in plain words, with how often', /A song could not be made\. The graphics card had too little memory\./.test(t) && /2 times/.test(t) && /last 7 days/.test(t), t); ok('the log\'s own lines only behind a press', !/OutOfMemoryError|gallery:/.test(t), t);
-      const more = p.locator(`${L} .mrow button`).first(); await more.click(); await until('then they are there', async () => /task t9 \(music\) failed/.test(await text(L))); ok('and the button says so', await more.getAttribute('aria-expanded') === 'true' && await more.innerText() === 'Hide details');
-      await more.click(); await until('and go again', async () => !/task t9/.test(await text(L))); await more.click(); await wait(400); ok('tidy', !(await tidy(p)).length, await tidy(p));
+      ok('in plain words, with how often', /A Studio job failed\. Out of VRAM\./.test(t) && /2 times/.test(t) && /last 7 days/.test(t), t); ok('the log\'s own lines only behind a press', !/OutOfMemoryError|gallery:/.test(t), t);
+      const more = p.locator(`${L} .mrow button`).first(); await more.click(); await until('then they are there', async () => /job j_9 failed/.test(await text(L))); ok('and the button says so', await more.getAttribute('aria-expanded') === 'true' && await more.innerText() === 'Hide details');
+      await more.click(); await until('and go again', async () => !/job j_9/.test(await text(L))); await more.click(); await wait(400); ok('tidy', !(await tidy(p)).length, await tidy(p));
       // For a bug report.
       if (ctx.grantPermissions) await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
       await btn(p, 'Copy for a bug report').click(); await until('what was copied is shown', () => p.locator(`${L} textarea`).isVisible()); const said = await p.locator(`${L} textarea`).inputValue();
-      ok('it says what, when, how often and with which Northstar', /^Northstar \S+ \(\w+\)/.test(said) && /A song could not be made/.test(said) && /\(2 times\)/.test(said) && /OutOfMemoryError/.test(said) && /\d{4}-\d\d-\d\d \d\d:\d\dZ/.test(said), said);
+      ok('it says what, when, how often and with which Northstar', /^Northstar \S+ \(\w+\)/.test(said) && /A Studio job failed/.test(said) && /\(2 times\)/.test(said) && /OutOfMemoryError/.test(said) && /\d{4}-\d\d-\d\d \d\d:\d\dZ/.test(said), said);
       ok('no name, folder or address of anybody', !/Ann|trip|example\.test|100\.64|D:\\|C:\\/.test(said) && /<a file>/.test(said), said); const clip = await p.evaluate(() => navigator.clipboard.readText()).catch(() => null); ok('and just that was copied', clip === null || clip.replace(/\r/g, '') === said, clip);
       ok('it says to read it first, and that nothing is sent', /review the text before posting/.test(await text(L)) && /sends nothing/.test(await text(L)) && !G.did.some(d => JSON.stringify(d).includes('OutOfMemory'))); await until('the button is itself again', async () => await btn(p, 'Copy for a bug report').count() === 1); await shot(`logs-${name}`);
       await wait(400); ok('still tidy', !(await tidy(p)).length, await tidy(p));

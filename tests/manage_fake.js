@@ -8,7 +8,8 @@ exports.start = (G, tell) => {
   const at = p => p[0] !== '/' ? '' : all[p] ? p : Object.keys(all).find(k => k.endsWith('/*') && p.startsWith(k.slice(0, -1)));   // "/api/v1/downloads/*": all below it
   return {
     get works() { return G.m.works; },
-    async other(p, b, post, u) { const r = await all[at(p)](b, post, u); return Array.isArray(r) && typeof r[0] === 'number' ? r : [200, r]; }, has: p => !!at(p),
+    // Another account's device looks at models and downloads, and changes none of them: as with everything under /api/v1/manage.
+    async other(p, b, post, u) { if (post && !G.m.own && /^\/(gw\/(models|picker)|api\/v1\/(models|downloads))\//.test(p) && !/\/look$/.test(p)) return [403, { error: 'Only the owner of this PC can change this, on the PC or on a device with the same Tailscale account.' }]; const r = await all[at(p)](b, post, u); return Array.isArray(r) && typeof r[0] === 'number' ? r : [200, r]; }, has: p => !!at(p),
     async answer(p, b, post, u) {
       if (post && !G.m.own) return [403, { error: 'Only the owner of this PC can change this, on the PC or on a device with the same Tailscale account.' }];
       const k = p.replace(/^\//, ''), f = all[k]; if (!f) return [404, { error: 'not found' }];
