@@ -552,7 +552,7 @@ function Handle-CodeFiles($ctx, $m, $path) {
             if ($Utf8.GetString($old).Contains("`r`n")) { $text = $text -replace "`n", "`r`n" }
             [IO.File]::WriteAllText($full, $text, (New-Object Text.UTF8Encoding $bom))
         } catch { Send-Json $ctx 500 @{ error = "Couldn't save it: $($_.Exception.Message)" }; return $true }
-        Log "code file edited: $(Split-Path -Leaf $dir)/$rel ($($text.Length) characters)"
+        Log "a code file was edited ($($text.Length) characters)"
         Send-Json $ctx 200 @{ ok = $true; m = [long]([DateTimeOffset](New-Object IO.FileInfo($full)).LastWriteTimeUtc).ToUnixTimeMilliseconds() }; return $true
     }
     if ($m -eq 'GET' -and $path -eq '/gw/code/zip') {
@@ -655,11 +655,11 @@ function Rename-CodeProject($from, $to) {
             if ($caseOnly) { $tmp = "$old.northstar-rename"; [IO.Directory]::Move($old, $tmp); [IO.Directory]::Move($tmp, $new) }
             else { [IO.Directory]::Move($old, $new) }
             $moved = $true
-        } catch { $err = $_.Exception.Message; Start-Sleep -Milliseconds 500 }
+        } catch { $err = $_.Exception.GetBaseException().GetType().Name; Start-Sleep -Milliseconds 500 }
     }
     if (-not $moved) {
         if ($caseOnly -and (Test-Path -LiteralPath "$old.northstar-rename")) { try { [IO.Directory]::Move("$old.northstar-rename", $old) } catch {} }
-        Log "code project rename failed: $old -> $new : $err"
+        Log "a code project could not be renamed ($err)"
         return & $fail 409 'A program on your computer has a file in this project open, so it could not be renamed. Close it and try again.'
     }
     # Move the chats. One that won't move stays filed under the old folder name: say so rather than hide it.
@@ -668,8 +668,8 @@ function Rename-CodeProject($from, $to) {
         $r = Oc-Send 'POST' "/session/$id/move" @{ directory = [string]$new }
         if ($r -and $r.IsSuccessStatusCode) { $n++ } else { $lost++ }
     }
-    if ($lost) { Log "code project renamed: $old -> $new ($n chats moved, $lost could not be moved)"; return @{ code = 200; body = [ordered]@{ ok = $true; name = $name; path = [string]$new; sessions = $n; warning = "$lost chat(s) couldn't move to the new name." } } }
-    Log "code project renamed: $old -> $new ($n chats moved)"
+    if ($lost) { Log "a code project was renamed ($n chats moved, $lost could not be moved)"; return @{ code = 200; body = [ordered]@{ ok = $true; name = $name; path = [string]$new; sessions = $n; warning = "$lost chat(s) couldn't move to the new name." } } }
+    Log "a code project was renamed ($n chats moved)"
     return @{ code = 200; body = [ordered]@{ ok = $true; name = $name; path = [string]$new; sessions = $n } }
 }
 

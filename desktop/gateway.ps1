@@ -383,7 +383,7 @@ while ($listener.IsListening) {
         $task = $listener.GetContextAsync()
         $Lap.Restart()
         try { Begin-Request $ctx } catch {
-            Log "error on $($ctx.Request.HttpMethod) $($ctx.Request.Url.PathAndQuery): $_"
+            Log "error on $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath): $_"   # without what stands behind the "?": names of projects and files
             try { Send-Json $ctx 500 @{ error = "$_" } } catch {}
         }
         Lap-Check "request $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
