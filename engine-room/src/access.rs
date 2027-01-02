@@ -6,6 +6,9 @@
 //! - The agent: Code's own user account. Four exact addresses, each only while its switch is on (the gateway checks that).
 //! - Helper: a paired second computer. It has its own key and its own addresses. In 1.0 no key can exist.
 //! - Anyone else is refused.
+//!
+//! One more rule, behind its own switch (`"shell": "new"` in config\engine-room.json): at this computer, pages are answered only
+//! in Northstar's own window. The owner's everyday browser, and so every extension in it, gets nothing (`window`).
 use crate::platform::Trace;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +45,8 @@ pub struct Rules {
     pub other_users: bool,
     /// Paired computers: (id, SHA-256 of the key). Always empty in 1.0.
     pub helpers: Vec<(String, String)>,
+    /// At this computer, only Northstar's own window gets an answer.
+    pub window_only: bool,
 }
 
 /// What a request says about itself. Everything in here can be made up by the caller, except what tailscale serve sets.
@@ -146,6 +151,46 @@ fn account(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool)
         Trace::NotHere if rules.agent_user.is_some() => Err(no("Northstar could not tell which program is asking. Try again.", "the caller can't be traced, and Code's agent has an account of its own")),
         Trace::NotHere => Ok(Caller::Unknown),
     }
+}
+
+/// What the window rule says of a request that `decide` let in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Window {
+    /// The rule has nothing to say, or the caller holds the window's cookie.
+    Pass,
+    /// The window showed its key: it is let in and gets the cookie with the answer.
+    Welcome,
+    Refuse,
+}
+pub const WINDOW_ONLY: &str = "Northstar runs in its own window.";
+pub const WINDOW_KEY: &str = "x-northstar-window";
+pub const WINDOW_COOKIE: &str = "nsw";
+/// The same text? Takes the same time wherever the first difference is. Nothing is the same as an empty secret.
+pub fn same(a: &str, b: &str) -> bool { !b.is_empty() && a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0 }
+/// Does the request carry the window's cookie? `cookie` is the Cookie header as it came.
+pub fn has_cookie(cookie: Option<&str>, secret: &str) -> bool {
+    cookie.unwrap_or_default().split(';').filter_map(|c| c.trim_start().split_once('=')).any(|(n, v)| n == WINDOW_COOKIE && same(v.trim_end(), secret))
+}
+/// The Cookie header without the window's cookie: what is behind the door gets the rest. None when nothing is left.
+pub fn other_cookies(all: &str) -> Option<String> {
+    let rest: Vec<&str> = all.split(';').map(str::trim).filter(|c| !c.is_empty() && c.split_once('=').is_none_or(|(n, _)| n != WINDOW_COOKIE)).collect();
+    (!rest.is_empty()).then(|| rest.join("; "))
+}
+/// `key`: the request showed the window's key of this start. `cookie`: it carries the cookie the window got for it.
+///
+/// The rule is for pages at this computer. A phone or a second computer has no window. A program with a key or an account of
+/// its own (Code's agent, Voice Control's bridge, a paired computer) is no page. Where the system can't tell who asks, there is
+/// no window yet. What it does not stop: a program that runs as the owner can read the key's file. Nothing in Northstar stops
+/// such a program, and no browser extension is one.
+pub fn window(ask: &Ask, who: &Caller, trace: &Trace, rules: &Rules, key: bool, cookie: bool, here: impl Fn(&str) -> bool) -> Window {
+    if !rules.window_only { return Window::Pass; }
+    let direct = *who == Caller::Owner && matches!(trace, Trace::User { .. });
+    // This computer's own tailnet name leads to this computer too: otherwise that would be the way round, in any browser.
+    let round = matches!(who, Caller::Tailnet { .. }) && { let from = ask.forwarded_for.and_then(|f| f.rsplit(',').next()).map(str::trim).unwrap_or_default(); from.parse::<std::net::IpAddr>().is_err() || here(from) };
+    if !direct && !round { return Window::Pass; }
+    let program = voice_control(ask.method, ask.path) || (ask.origin.is_none() && agent_path(ask.method, ask.path));
+    if program || (ask.method, ask.path) == ("GET", "/api/v1/version") || cookie { return Window::Pass; }
+    if key && direct { Window::Welcome } else { Window::Refuse }
 }
 
 #[cfg(test)]

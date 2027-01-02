@@ -447,7 +447,8 @@ function Handle-Models($ctx, $m, $path) {
         $free = Get-FreeBytes $ModelDirs.llm
         # The folders the image engine reads, there or not yet (a download or an upload makes them), and any other one there.
         $folders = [string[]]@(@('diffusion_models', 'text_encoders', 'vae', 'upscale_models') + @(if (Test-Path -LiteralPath $ModelDirs.image) { Get-ChildItem -LiteralPath $ModelDirs.image -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name } }) | Select-Object -Unique)
-        $dl = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and ($_.status -eq 'running' -or ((Get-Date) - $_.finished).TotalMinutes -lt 5) } | ForEach-Object {
+        $own = Test-Owner $req   # what is being downloaded is told to the owner only
+        $dl = @($Tasks.Values | Where-Object { $own -and $_.kind -eq 'model' -and ($_.status -eq 'running' -or ((Get-Date) - $_.finished).TotalMinutes -lt 5) } | ForEach-Object {
             [ordered]@{ id = $_.id; kind = $_.kind2; name = $_.name; status = $_.status; stage = $_.stage; progress = $_.progress; error = $_.error; use = [string[]]@($_.use | Where-Object { $_ }) } })
         $out = [ordered]@{ llm = [ordered]@{ dir = [string]$ModelDirs.llm; files = (Model-List 'llm') }
                            image = [ordered]@{ dir = [string]$ModelDirs.image; folders = $folders; files = (Model-List 'image') }
