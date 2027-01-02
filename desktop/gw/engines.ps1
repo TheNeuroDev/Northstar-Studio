@@ -143,7 +143,7 @@ function Model-Names {
 }
 
 # What's on disk (download .done markers). Only changes after a download, so re-checked at most every 30 s.
-$InstalledCache = @{ at = [DateTime]::MinValue; value = $null }
+$InstalledCache = @{ at = [DateTime]::MinValue; value = $null; wall = '' }   # wall: why Code is off although its program is here
 function Installed {
     if (((Get-Date) - $InstalledCache.at).TotalSeconds -lt 30 -and $InstalledCache.value) { return $InstalledCache.value }
     $v = @{}
@@ -159,10 +159,18 @@ function Installed {
     $v['speech'] = [bool](Test-Path "$Root\audio\speech\.venv\Scripts\python.exe")   # Talk: hearing + the Kokoro voice (CPU)
     $v['music'] = [bool](Test-Path "$Root\audio\ace-step\.venv")
     $v['voice_model'] = [bool](VoiceModel-Ready); $v['music_model'] = [bool](MusicModel-Ready)   # a model picked for the engine (gw\picker-audio.ps1)
+    # Code counts as here only with a wall that held: a setup that stopped half way must not look finished.
     $v['code'] = [bool](Test-Path "$Root\tools\opencode\opencode.exe")
+    $InstalledCache.wall = if ($v['code']) { Get-WallProblem (Get-CodeSettings) } else { '' }
+    if ($InstalledCache.wall) { $v['code'] = $false }
     $v['clip'] = [bool](Clip-Installed); $v['clip_model'] = [bool](Clip-HasWhisper)   # Whisper, fetched by setup-clip.ps1
     $v['cad'] = [bool](Cad-Installed)
     $v['mesh'] = [bool](Mesh-Installed)
+    $v['image_engine'] = [bool](Test-Path -LiteralPath "$Root\sd\sd-server.exe")   # pictures and video: the program, whatever models there are
+    $v['llm'] = [bool](((Get-LlmEngine).engine -eq 'magnitude' -or (Test-Path -LiteralPath (Get-LlmCfg 'chat').server)) -and -not (Install-Pending 'llm'))   # Chat's program: Code, Clip and 3D CAD use it too
+    # A part being installed has its folder long before it works (gw\install.ps1).
+    if (Install-Pending 'image') { $v['image_engine'] = $false }
+    foreach ($k in 'voice', 'music', 'clip', 'cad', 'code') { if ((Install-Pending $k) -or (Install-Old $k)) { $v[$k] = $false; if ($k -eq 'voice') { $v['speech'] = $false }; if ($k -eq 'code') { $InstalledCache.wall = '' } } }
     $InstalledCache.value = $v; $InstalledCache.at = Get-Date
     return $v
 }
@@ -202,10 +210,13 @@ function Status {
         busy = [int]($Pending.Count + @($Tasks.Values | Where-Object { $_.status -eq 'running' -and $_.kind -ne 'import' }).Count)   # imports use no GPU
         switching = $sw; pending = $Pending.Count; tasks = $Tasks.Count; saved = $(Sync-Gallery; $Gallery.Count); cost = (Energy-Brief)
         answering = [int]@($Streams.Values | Where-Object { -not $_.done }).Count   # chat answers being written
+        audio = (Audio-Names)   # the voice and music models' names (gw\picker-audio.ps1)
         installed = (Installed); clip = $($c = Clip-Running; if ($c) { [string]$c.id } else { $null })
         downloads = @($Tasks.Values | Where-Object { $_.kind -eq 'model' -and $_.kind2 -ne 'llm' -and $_.status -eq 'running' }).Count   # Studio says "downloading" only while one is
         running = (Running-Work)   # what runs now, so a reloaded page (or another device) shows it and gets its result
+        code_wall = [string]$InstalledCache.wall   # why Code is off although its program is here (Installed, above)
         parked = [bool]$script:Parked   # unloaded on purpose (/gw/unload): pages don't auto-load a model
+        install = (Install-Brief)       # what is still being installed (gw\install.ps1)
         agent_job = (AgentJob-Brief)    # the Code agent's Studio job, if any (gw\agentjob.ps1)
     }
 }
@@ -225,6 +236,12 @@ function Start-ProfileLoad {
     foreach ($k in $prof.models.Keys) { $models[$k] = $prof.models[$k] }
     $script:Switch.task = $Http.PostAsync("$Sd/sdcpp/v1/models/load", (JsonBody @{ recipe = $prof.recipe; models = $models }))
     $script:Switch.stage = 'load'; $script:Switch.loadAt = Get-Date
+}
+# Why llama-server didn't come up: the last error in its log (mode.ps1 lets no text of the user's into it, and starts it anew each time).
+function Llm-Why($engine) {
+    if ($engine -notin 'llm', 'code' -or (Model-Names).engine -eq 'magnitude') { return '' }
+    $l = Tail-Lines "$LogDir\llama-server.log" 64KB | Where-Object { $_ -match '^[\d.]+ E |^error|GGML_ASSERT' } | Select-Object -Last 1
+    return $(if ($l) { ': ' + ($l -replace '^[\d.]+ E ', '') } else { '' })
 }
 function Tick-Switch {
     # Note: inside a switch statement $switch is PowerShell's automatic enumerator (names are
@@ -249,7 +266,7 @@ function Tick-Switch {
                 if ($cur.engine -eq 'image' -and $cur.profile -and (Image-Profile) -ne $cur.profile) { Start-ProfileLoad }
                 else { $cur.stage = 'done'; Log "switch done: $($cur.engine) $($cur.profile) in $([int]$age)s" }
             } elseif ($age -gt $(if ($cur.engine -in 'llm', 'code' -and (Model-Names).engine -eq 'magnitude') { [Math]::Max($EngineTimeout[$cur.engine], (Get-LlmEngine).loadTimeoutSec) } else { $EngineTimeout[$cur.engine] })) {
-                $cur.stage = 'error'; $cur.error = "the $($cur.engine) engine did not start in time (see $Root\logs)"
+                $cur.stage = 'error'; $cur.error = "the $($cur.engine) engine did not start in time (see $Root\logs)"; Log "switch failed: $($cur.error)$(Llm-Why $cur.engine)"
             }
         }
         'load' {
@@ -277,9 +294,9 @@ function Tick-Switch {
                 }
                 $msg = try { ($Json.DeserializeObject($body))['error'] } catch { $body }
                 # stable-diffusion.cpp dropped models/load (and upscale) on 2026-11-24: scripts\install.ps1 pins the last release that has them.
-                if ($code -eq 404 -and -not $msg) { $msg = "this image engine is too new for Northstar. Delete the folder $Root\sd and run Install.cmd again: it gets the version that works" }
-                $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed ($code): $body"
-            } catch { $cur.stage = 'error'; $cur.error = "model load failed: $($_.Exception.InnerException.Message)" }
+                if ($code -eq 404 -and -not $msg) { $msg = "this image engine is too new for Northstar. Delete the folder $Root\sd and paste the install line from the Northstar GitHub page again: it gets the version that works" }
+                $cur.stage = 'error'; $cur.error = "model load failed: $msg"; Log "profile load failed, HTTP $code, $msg"
+            } catch { $cur.stage = 'error'; $cur.error = "model load failed: $($_.Exception.InnerException.Message)"; Log "switch failed: $(Error-Kind $cur.error)" }
         }
     }
 }

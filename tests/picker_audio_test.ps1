@@ -12,7 +12,7 @@ $src = [IO.File]::ReadAllText((Join-Path $gw 'picker-audio.ps1'), $Utf8)
 $ast = [Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
 $core = $ast.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and "$($n.Left)" -eq '$AudioPickerCore' }, $true)
 . ([scriptblock]::Create($core.Extent.Text))
-foreach ($fn in 'Set-EnvKeys', 'Save-AudioCfg', 'Use-AudioPick', 'MusicModel-Ready', 'VoiceModel-Ready', 'AudioEngine-Ok', 'Finish-AudioPick', 'Handle-AudioPicker') { . ([scriptblock]::Create($ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
+foreach ($fn in 'Set-EnvKeys', 'Save-AudioCfg', 'Use-AudioPick', 'Audio-Names', 'MusicModel-Ready', 'VoiceModel-Ready', 'AudioEngine-Ok', 'Finish-AudioPick', 'Handle-AudioPicker') { . ([scriptblock]::Create($ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true).Extent.Text)) }
 $rules = FromJson ([IO.File]::ReadAllText((Join-Path $gw 'picker-audio.json'), $Utf8))
 $GB = [long]1073741824
 $now = [DateTime]'2026-12-24'
@@ -116,7 +116,12 @@ $ModelDirs = @{ music = "$tmp/ace/checkpoints"; voice = "$tmp/voice/models" }
 $InstalledCache = @{ at = $now }
 $LlmSer = if ($jss) { $jss } else { [pscustomobject]@{} | Add-Member -PassThru ScriptMethod DeserializeObject { param($t) $t | ConvertFrom-Json -AsHashtable } }
 $env:HF_HOME = $tmp
+$AudioWas = @{}; $AudioCfgNames = @{ at = [DateTime]::MinValue; value = $null }
+$running = @{ voice = $false; music = $false }
+function Engine-Running { return $running }
 try {
+    $n = Audio-Names
+    Check 'no pick made: no name, the page uses the engine''s own' ($n['voice'] -eq '' -and $n['music'] -eq '')
     Check 'no .env: no music model' (-not (MusicModel-Ready))
     [IO.File]::WriteAllText($AceEnvFile, "# mine`r`nACESTEP_LM_BACKEND=vllm`r`nACESTEP_CONFIG_PATH=old-one`r`nPORT=8001`r`n")
     Use-AudioPick $t ''
@@ -127,7 +132,12 @@ try {
     Check 'picked but its files are not there: no music model' (-not (MusicModel-Ready))
     New-Item -ItemType Directory "$tmp/ace/checkpoints/acestep-v15-turbo" | Out-Null; [IO.File]::WriteAllText("$tmp/ace/checkpoints/acestep-v15-turbo/model.safetensors", 'x')
     Check 'picked and there: a music model' (MusicModel-Ready)
+    Check 'the status names the picked music model' ((Audio-Names)['music'] -eq $t.label)
+    $running['music'] = $true
     Use-AudioPick $x ''
+    Check 'picked while Music runs: the status names the one that still runs' ($t.label -ne $x.label -and (Audio-Names)['music'] -eq $t.label)
+    $running['music'] = $false; [void](Audio-Names); $running['music'] = $true
+    Check 'and the new one once Music started again' ((Audio-Names)['music'] -eq $x.label)
     $envTxt = [IO.File]::ReadAllText($AceEnvFile)
     Check 'a pick with no song planner turns it off' ($envTxt -match '(?m)^ACESTEP_INIT_LLM=false\r?$' -and $envTxt -match '(?m)^ACESTEP_LM_MODEL_PATH=\r?$')
     Check 'no voice.json and no older Chatterbox Turbo download: no voice model' (-not (VoiceModel-Ready))
@@ -148,6 +158,7 @@ try {
     foreach ($p in @($r.picks) + @($rv.picks)) { $p['source'] = 'huggingface'; $AudioPickCache.picks[$p.id] = $p }
     $sent = New-Object System.Collections.ArrayList; $dls = New-Object System.Collections.ArrayList; $script:body = $null
     function Read-Json($ctx) { return $script:body }
+    function Install-Pending($k) { '' }   # gw\install.ps1: nothing is being installed
     function Send-Json($ctx, $code, $obj) { [void]$sent.Add(@{ code = $code; obj = $obj }) }
     function Log($m) {}
     function Notify { }

@@ -24,7 +24,7 @@ const LINES = [
   '2026-12-12 06:29:35.123 | INFO     | acestep.handler:initialize_service:412 - Loading DiT model weights from checkpoints/acestep-v15-turbo',
   'Composing',
 ];
-const KINDS = [['music', 'Test song'], ['voice', 'Hello there, this is a fairly long line of text to speak'], ['clip', 'https://www.youtube.com/watch?v=x']];
+const KINDS = [['music', 'Test song'], ['voice', 'Hello there, this is a fairly long line of text to speak'], ['clip', 'holiday-talk']];
 
 function gateway(G) {
   return async route => {
@@ -76,7 +76,7 @@ const measure = () => {
     const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' });
     const G = { running: [{ id: kind + '-t1', kind, mode: '', title }], line: LINES[0] };
     await ctx.route('**/*', gateway(G));
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(400);

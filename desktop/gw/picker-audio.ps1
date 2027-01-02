@@ -215,6 +215,7 @@ $AudioPickerScript = {
 
 # Is the engine there? (Install.cmd or tools\setup-audio.ps1 puts it in; the picker only chooses its model.)
 function AudioEngine-Ok($feature) {
+    if (Install-Pending $feature) { return $false }   # still being installed (gw\install.ps1)
     if ($feature -eq 'voice') { return [bool](Test-Path -LiteralPath "$Root\audio\voice\.venv\Scripts\python.exe") }
     return [bool](Test-Path -LiteralPath "$Root\audio\ace-step\.venv")
 }
@@ -240,6 +241,9 @@ function Save-AudioCfg($file, $obj) {
 # Makes a pick the one its engine loads. Music: ACE-Step's .env (and config\music.json, so tools\setup-audio.ps1 can
 # write it again after a reinstall). Voice: config\voice.json for voice_server.py.
 function Use-AudioPick($p, $language) {
+    # The engine loads a pick when it starts. One that runs now keeps its model until then (Audio-Names).
+    $f = if ($p.family -eq 'ace-step') { 'music' } else { 'voice' }
+    if ((Engine-Running)[$f] -and -not $AudioWas.Contains($f)) { $AudioWas[$f] = (Audio-Names)[$f] }
     if ($p.family -eq 'ace-step') {
         $keys = [ordered]@{ ACESTEP_CONFIG_PATH = $p.dit; ACESTEP_LM_MODEL_PATH = $(if ($p.lm) { $p.lm } else { '' }); ACESTEP_INIT_LLM = $(if ($p.lm) { 'true' } else { 'false' }) }
         Set-EnvKeys $AceEnvFile $keys
@@ -248,6 +252,27 @@ function Use-AudioPick($p, $language) {
         Save-AudioCfg $VoiceCfgFile ([ordered]@{ label = $p.label; variant = $p.variant; class = $p.class; dir = $p.variant; language = [string]$language })
     }
     $InstalledCache.at = [DateTime]::MinValue
+    $AudioCfgNames.at = [DateTime]::MinValue
+}
+# The voice and music models' names for /gw/status: the one an engine runs with, or else the picked one ('' = no pick
+# made here: the page then uses the engine's own name).
+$AudioWas = @{}   # voice / music -> the name it still runs with, after another one was picked
+$AudioCfgNames = @{ at = [DateTime]::MinValue; value = $null }
+function Audio-Names {
+    if (((Get-Date) - $AudioCfgNames.at).TotalSeconds -gt 10) {
+        $v = @{}
+        foreach ($x in @('voice', $VoiceCfgFile), @('music', $MusicCfgFile)) {
+            $d = $null; if (Test-Path -LiteralPath $x[1]) { try { $d = $LlmSer.DeserializeObject([IO.File]::ReadAllText($x[1], $Utf8)) } catch {} }
+            $v[$x[0]] = [string]$(if ($d -is [System.Collections.IDictionary]) { $d['label'] })
+        }
+        $AudioCfgNames.value = $v; $AudioCfgNames.at = Get-Date
+    }
+    $run = Engine-Running; $out = [ordered]@{}
+    foreach ($f in 'voice', 'music') {
+        if (-not $run[$f]) { $AudioWas.Remove($f) }
+        $out[$f] = [string]$(if ($AudioWas.Contains($f)) { $AudioWas[$f] } else { $AudioCfgNames.value[$f] })
+    }
+    return $out
 }
 function Finish-AudioPick($group) {
     $a = $AudioPending[$group]; if (-not $a) { return }
@@ -302,7 +327,7 @@ function Handle-AudioPicker($ctx, $m, $path) {
     $c = $AudioPickCache[$feature]
     if (-not $p -or -not $c -or ((Get-Date) - $c.at).TotalHours -ge 24) { Send-Json $ctx 404 @{ error = 'That pick is out of date. Search again.' }; return $true }
     if (-not (AudioEngine-Ok $feature)) {
-        Send-Json $ctx 409 @{ error = "$(if ($feature -eq 'voice') { 'Voice runs Chatterbox' } else { 'Music runs ACE-Step 1.5' }), which isn't installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\setup-audio.ps1 in the Northstar folder), then pick again." }; return $true
+        Send-Json $ctx 409 @{ error = "$(if ($feature -eq 'voice') { 'Voice runs Chatterbox' } else { 'Music runs ACE-Step 1.5' }), which isn't installed on this computer yet. Add it in setup's Your computer step (or run tools\setup-audio.ps1 in the Northstar folder), then pick again." }; return $true
     }
     $lang = [string]$data['language']; $langs = @($p.languages | Where-Object { $_ })
     if ($langs.Count) { if (-not $lang) { $lang = 'en' }; if ($lang -notin $langs) { Send-Json $ctx 400 @{ error = 'Choose one of the languages listed.' }; return $true } } else { $lang = '' }

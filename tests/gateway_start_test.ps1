@@ -42,9 +42,18 @@ try {
     Check 'the power sampler is started where this test expects it' ($en.Contains($go))
     [IO.File]::WriteAllText("$root\gw\energy.ps1", $en.Replace($go, ''), $u8)
 
+    # What older versions kept in words outside the store: Clip's database, the music engine's songs and their words. They are the
+    # owner's to delete, so a start never does. A cut-off job's work folder goes, with the database in it.
+    $cache = 'audio\ace-step\.cache\acestep'; $u = "$root\clip\home\work\records-1\autoclip.db"
+    foreach ($f in "$root\clip\home\autoclip.db", $u, "$root\clip\home\config.json", "$root\$cache\local_redis\cache.db", "$root\$cache\tmp\api_audio\song.mp3") { New-Item -ItemType Directory -Force (Split-Path -Parent $f) | Out-Null; [IO.File]::WriteAllText($f, 'old', $u8) }
+
     $r = Start-Once
     Check 'an empty install starts' $r.ok
     if (-not $r.ok) { $r.text.Trim() -split "`r?`n" | Select-Object -First 12 | ForEach-Object { "       $_" } }
+    $kept = { @("$root\clip\home\autoclip.db", "$root\clip\home\config.json", "$root\$cache\before\local_redis\cache.db", "$root\$cache\before\tmp\api_audio\song.mp3" | Where-Object { -not (Test-Path -LiteralPath $_) -or [IO.File]::ReadAllText($_) -ne 'old' }) }
+    $gone = @(& $kept); Check "what older versions kept is still there, the songs put aside$(if ($gone) { ", but not $($gone -join ', ')" })" (-not $gone.Count)
+    Check 'a cut-off Clip job''s own database is gone' (-not (Test-Path -LiteralPath $u))
+    New-Item -ItemType Directory -Force "$root\$cache\tmp\api_audio" | Out-Null; [IO.File]::WriteAllText("$root\$cache\tmp\api_audio\new.mp3", 'new', $u8)   # a power cut with this version
     Check 'and shows the welcome screen' ($r.ui -and $r.ui.setup -eq $true -and $r.ui.brand.appName -eq 'Northstar')
 
     [IO.File]::WriteAllText("$root\config\northstar.json", '{"brand":{"appName":"My Studio"},"startView":"chat"}', $u8)
@@ -52,6 +61,8 @@ try {
     $r = Start-Once
     Check 'a configured install starts' $r.ok
     if (-not $r.ok) { $r.text.Trim() -split "`r?`n" | Select-Object -First 12 | ForEach-Object { "       $_" } }
+    Check 'what this version''s music engine left is gone at the next start' (-not (Test-Path -LiteralPath "$root\$cache\tmp"))
+    Check 'and what was put aside is still there' (-not @(& $kept).Count)
     Check 'without the welcome screen, on its own start page and name' ($r.ui -and $r.ui.setup -eq $false -and $r.ui.startView -eq 'chat' -and $r.ui.brand.appName -eq 'My Studio')
 } finally { Start-Sleep -Milliseconds 500; Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 if ($fails) { Write-Host "gateway_start_test: $fails failed"; exit 1 } else { Write-Host 'gateway_start_test: all passed'; exit 0 }

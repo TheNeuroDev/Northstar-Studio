@@ -1,10 +1,12 @@
 # Builds the engine room (engine-room\, the Rust program every request goes through) on Windows and on a Mac, and runs its
 # tests there. The program itself is kept with each run: scripts\engine-room.ps1 fetches it from the newest run on main.
+# A lower draft of a stack is left to the draft on top of it (job "Which tests" says why); build it on its own branch with
+# Actions > Engine room > Run workflow, or give the draft the label "all tests".
 name: Engine room
 
 on:
   pull_request:
-    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', '.github/workflows/engine-room.yml']
+    paths: ['engine-room/**', 'desktop/**', 'tests/**', 'scripts/engine-room.ps1', 'scripts/rust-notices.py', 'scripts/install.ps1', 'scripts/release-list.ps1', 'get.ps1', 'Install.cmd', 'northstar-icon.ico', 'THIRD-PARTY-NOTICES.md', '.github/workflows/engine-room.yml']
   push:
     branches: [main, 'ci/**']
   workflow_dispatch:
@@ -12,27 +14,69 @@ on:
 permissions:
   contents: read
 
+# One run at a time per branch: a newer push, or a run started by hand on the branch, replaces the one before it. On main a
+# run that has begun is never stopped: the next one waits for it, and of those waiting only the newest is kept (a stack
+# merged in one go is many pushes within a minute). A pull request from another repository has its own group, so a
+# stranger's branch name can't stop a run here.
 concurrency:
-  group: engine-room-${{ github.ref }}
-  cancel-in-progress: true
+  group: engine-room-${{ github.event.pull_request.head.repo.full_name == github.repository && format('refs/heads/{0}', github.head_ref) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 defaults:
   run:
     working-directory: engine-room
 
 jobs:
+  # All tests, or only the fast ones: scripts/which-tests.py says when and why. A draft with another draft of its own part
+  # built on it gets "Fast tests (Windows)" alone; the one on top runs everything with these changes in it.
+  plan:
+    name: Which tests
+    # Only a draft from this repository that does not go to main and has no "all tests" label can get fewer tests. For
+    # everything else this job is left out and the others start at once, without waiting in line for it first.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.base.ref != github.event.repository.default_branch && github.event.pull_request.head.repo.full_name == github.repository && !contains(github.event.pull_request.labels.*.name, 'all tests') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    defaults:
+      run:
+        working-directory: .   # not engine-room: this job fetches two files only
+    outputs:
+      all: ${{ steps.pick.outputs.all }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/which-tests.py
+            tests/which_tests_test.py
+          sparse-checkout-cone-mode: false
+
+      - name: The rule itself is tested first
+        run: python3 tests/which_tests_test.py
+
+      - name: All tests, or only the fast ones
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/which-tests.py
+
   build:
-    name: Build and test (${{ matrix.name }})
+    name: "Build and test (${{ needs.plan.outputs.all == 'false' && 'left to the draft on top' || matrix.name }})"
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.all != 'false' }}   # also when "Which tests" failed or was left out: then it runs
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows, os: windows-latest, exe: northstar.exe }
-          - { name: Mac, os: macos-latest, exe: northstar }
+          - { name: Windows, os: windows-latest, exe: northstar.exe, perl: 'C:\Strawberry\perl\bin\perl.exe' }
+          - { name: Mac, os: macos-latest, exe: northstar, perl: perl }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: never
+      OPENSSL_SRC_PERL: ${{ matrix.perl }}   # Git's own perl, first in a bash step on Windows, lacks parts that OpenSSL's build needs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,11 +103,32 @@ jobs:
           cd ../built && ./${{ matrix.exe }} version && ls -l
           (sha256sum ${{ matrix.exe }} || shasum -a 256 ${{ matrix.exe }}) > SHA256SUMS.txt
 
+      # The license texts of what is inside travel with the program.
+      - name: Third-party notices
+        shell: bash
+        run: |
+          PY=$(command -v python || command -v python3)
+          "$PY" ../scripts/rust-notices.py --out ../built/THIRD-PARTY-NOTICES.md
+          "$PY" ../tests/rust_notices_test.py ../built/THIRD-PARTY-NOTICES.md
+
+      # The star is inside the program: Windows itself is asked for it.
+      - name: The program's icon
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\icon_test.ps1 -Exe ..\built\northstar.exe
+
       # Real accounts and a real Windows service: what a pretend caller can't show.
       - name: Who may come in
         if: runner.os == 'Windows'
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\door_callers_test.ps1 -Exe ..\built\northstar.exe
+
+      # Northstar's own window, opened for real on this machine's desktop: what only it may reach, what its engine asks for
+      # outside this computer (nothing), and what stays when it is closed (nothing).
+      - name: Its own window
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\window_test.ps1 -Exe ..\built\northstar.exe
 
       # Today's gateway with the program in front of it: everything the page may count on, Voice Control's key, a slow
       # device, and what happens when either of the two stops.
@@ -89,6 +154,18 @@ jobs:
           foreach ($t in 'door_test', 'contract_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
           exit $bad
 
+      # Another account, a start before anyone has signed in, and the recovery code: with real Windows accounts.
+      - name: Who can open the store
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: |
+          $unit = Get-ChildItem target\debug -Recurse -Filter 'northstar-*.exe' | Sort-Object LastWriteTime | Where-Object { (& $_.FullName --list 2>$null) -match 'the_way_of_the_chip' } | Select-Object -Last 1
+          if (-not $unit) { 'the program with its own tests was not found'; exit 1 }; $bad = 0
+          "== data_chip_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_chip_test.ps1 -Unit $unit.FullName; if ($LASTEXITCODE) { $bad++ }
+          "== data_key_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_key_test.ps1 -Exe ..\built\northstar.exe; if ($LASTEXITCODE) { $bad++ }
+          "== data_signin_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_signin_test.ps1 -Exe ..\built\northstar.exe; if ($LASTEXITCODE) { $bad++ }
+          exit $bad
+
       # The way back from every state it can start in: 42 of them, each with something new on both sides.
       - name: The way back from every state
         if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
@@ -96,6 +173,13 @@ jobs:
         run: |
           $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path
           powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_back_test.ps1; exit $LASTEXITCODE
+
+      # The install line with a signed release, against a made-up GitHub: the program that was just built is checked against
+      # a signed list, places Northstar's files, removes what an older version left, and is refused when anything is off.
+      - name: The install line with a signed release
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\release_line_test.ps1 -Exe ..\built\northstar.exe
 
       - name: Keep the program
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

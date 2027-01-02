@@ -32,10 +32,6 @@ const SCENARIOS = [
     task: { status: 'failed', error: 'There is not enough space on the disk.', stage: 'save', progress: '' } },
   { name: 'chat-answer-error', expect: /error|went wrong|try again|stopp/i, hash: '#chat', stream500: true,
     steps: async p => { await p.fill('#chatInput', 'hello'); await p.click('#sendBtn'); await p.waitForTimeout(3500); } },
-  { name: 'clip-bad-link', expect: /YouTube links only/, hash: '', clipErr: 'Paste a YouTube video link, or download the video and use Upload a video.',
-    steps: async p => { await p.evaluate(() => window.NorthstarKit && 0); const b = await p.$('[data-mode="clip"]'); if (b) await b.click(); await p.waitForTimeout(600);
-      const inp = await p.$('#clipUrl, input[type="url"]'); if (inp) { await inp.fill('https://example.com/not-a-video'); }
-      await p.waitForTimeout(800); } },   // the page itself blocks a non-YouTube link (Make clips stays off)
 ];
 
 let T0 = 0;
@@ -56,7 +52,6 @@ function gateway(sc) {
       return json({ status: 'running', stage: 'x', progress: 'Working', pct: 0.2, ...(sc.task || {}) });
     }
     if (p === '/gw/use') return sc.use ? json(sc.use.body, sc.use.status) : json({ ok: true });
-    if (p === '/gw/clip' && m === 'POST' && sc.clipErr) return json({ error: sc.clipErr }, 400);
     if (p === '/gw/gallery') return json({ items: [], count: 0 });
     if (p === '/gw/chats') return json({ chats: [] });
     if (p === '/gw/memory') return json({ enabled: true, items: [] });
@@ -81,7 +76,7 @@ function gateway(sc) {
     if (process.argv[2] && sc.name !== process.argv[2]) continue;
     const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });
     await ctx.route('**/*', gateway(sc));
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     T0 = Date.now();
     await page.goto(ORIGIN + '/' + (sc.hash || ''), { waitUntil: 'domcontentloaded' });

@@ -8,7 +8,7 @@
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 const Picker = (() => {
-  const GB = b => (b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1) + ' GB';
+  const GB = b => b < 107374182 ? Math.max(1, Math.round(b / 1048576)) + ' MB' : (b / 1073741824).toFixed(b >= 10737418240 ? 0 : 1) + ' GB';
   const SOURCE = { huggingface: 'Hugging Face', modelscope: 'ModelScope' };
   const FIT = { fits: '', tight: 'Tight: may need a smaller file or RAM offload', big: 'Too big for this GPU', unknown: 'GPU memory unknown' };
   const NOUN = { image: 'image', edit: 'picture editing', upscale: 'upscaling', video: 'video', music: 'music', voice: 'voice' };
@@ -17,9 +17,9 @@ const Picker = (() => {
   function three(picks, vram, families) {
     let ok = picks.filter(p => p.fit === 'fits' && p.disk_ok && p.official);
     if (ok.length < 3) ok = picks.filter(p => p.fit === 'fits' && p.disk_ok);
-    // Rated families (web\rank.js) instead: the best for this computer, a lighter one and a stronger but slower one (or
-    // another good one), by quality and speed, with a plain line on what it's good at and why it suits this computer in place of the about line. Music, Voice, upscalers and
-    // families not rated yet keep size order.
+    // Image, Edit and Upscale (web\rank.js) instead: the best for this computer, a lighter one and another good one, by speed and
+    // detail, with a plain line on what it's good at and why it suits this computer in place of the about line. Music, Voice and Video
+    // keep size order.
     const ranked = Rank.studio(ok, vram, families);
     if (ranked) return ranked.map(r => ({ size: r.label, p: Object.assign({}, r.m, { about: r.reason }) }));
     ok = ok.slice().sort((a, b) => b.need_gb - a.need_gb);
@@ -37,9 +37,11 @@ const Picker = (() => {
     return t.map(([s, c]) => el('span', 'pk-tag ' + c, s));
   }
   function mount(box, opts = {}) {
-    const feature = opts.feature || 'image';
+    const feature = opts.feature || 'image', key = ['voice', 'music'].includes(feature) ? feature : 'image';   // key: the part it runs on
     let res = null, more = false;
     async function load(refresh) {
+      // Pictures and video: a model can download before their engine is in, but not when nobody asked for the engine.
+      if (key === 'image' && !Install.part(key) && S.st && S.st.installed && S.st.installed.image_engine === false) { res = { engine: false, picks: [] }; draw(); return; }
       box.replaceChildren(searching());
       try { res = await req('/gw/picker?feature=' + feature + (refresh ? '&refresh=1' : '')); draw(); }
       catch (e) { box.replaceChildren(el('div', 'ag-empty pk-fail', `The model search didn't finish: ${e.message}`), btnEl('Try again', () => load(true))); }
@@ -97,12 +99,17 @@ const Picker = (() => {
       }
       const acts = el('div', 'pk-acts');
       if (res.engine === false) {   // the engine itself isn't installed: nothing to download a model for yet
-        out.push(el('div', 'ag-empty', (res.note || '').replace(/, so these are.*$/, '') + ', which isn\'t installed on this computer yet. Run Install.cmd in the Northstar repo again (or tools\\setup-audio.ps1 in the Northstar folder), then come back here.'));
-        acts.append(btnEl('Check again', () => load(true)), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
+        const p = Install.part(key);
+        out.push(el('div', 'ag-empty', p ? Install.wait(p.key) + (p.state === 'failed' ? ' Setup\'s Your computer step says why.' : ' Its models show up here by themselves when it is in.')
+          : 'This feature isn\'t added yet. Its models show up here once it is in.'));
+        const come = e => { if (!box.isConnected) document.removeEventListener('northstar-install', come); else if (e.detail.came.includes(key)) { document.removeEventListener('northstar-install', come); load(true); } };
+        document.addEventListener('northstar-install', come);
+        const again = btnEl('Check again', () => load(true));
+        acts.append(p ? again : btnEl('Add it' + Install.size(key), async e => { e.target.disabled = true; if (await Install.act(key, 'add')) { draw(); if (key === 'image') load(); } else e.target.disabled = false; }, 'btn primary'), btnEl('Skip this feature', skip, 'btn')); out.push(acts);
         box.replaceChildren(...out); return;
       }
       const top = three(res.picks, res.vram_gb, res.families);
-      out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file.' : 'Sizes include the text encoder and VAE each model needs.'))));
+      out.push(el('small', 'md-note', `Found on ${src} for a GPU with ${res.vram_gb || '?'} GB. ` + (res.note || (feature === 'upscale' ? 'Each upscaler is one small file, from its maker\'s own page where there is one.' : 'Sizes include the text encoder and VAE each model needs.'))));
       if (top.length) for (const { size, p } of top) out.push(row(p, size));
       else out.push(el('div', 'ag-empty', 'None of the models found fits this computer well. Show more lists them all, with what each needs.'));
       const shown = new Set(top.map(x => x.p.id)), rest = res.picks.filter(p => !shown.has(p.id)).sort((a, b) => (a.fit === 'fits' ? 0 : 1) - (b.fit === 'fits' ? 0 : 1) || b.downloads - a.downloads);
@@ -122,7 +129,7 @@ const Picker = (() => {
       const d = el('details', 'wc-more pk-own'), s = el('summary', null, 'Use my own'), fam = el('select', 'text-input'), url = el('input', 'text-input'), go = btnEl('Check it', check), list = el('div');
       for (const f of res.families || []) { const o = el('option', null, f.label); o.value = f.id; fam.append(o); }
       fam.setAttribute('aria-label', 'Kind of model'); url.placeholder = 'https://huggingface.co/owner/model'; url.setAttribute('aria-label', 'Model page link'); url.spellcheck = false; url.autocomplete = 'off';
-      d.append(s, el('small', 'md-note', 'Paste the page of a model of one of these kinds (a fine-tune or another quantization). Northstar checks that its engine can load the files.'), fam, url, go, list);
+      d.append(s, el('small', 'md-note', 'Paste the page of a model of one of these kinds (a fine-tune or another quantization). Northstar checks that its engine can load the files.' + (feature === 'upscale' ? ' An upscaler file you already have goes in through Manage > Add a model (Image & video, folder upscale_models), then Use for Upscale.' : '')), fam, url, go, list);
       async function check() {
         go.disabled = true; list.replaceChildren(el('div', 'ag-empty', 'Checking…'));
         try {

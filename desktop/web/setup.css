@@ -34,11 +34,12 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
   .go-wrap, html[data-density] .go-wrap { margin: 0 calc(-1 * var(--g3)) calc(-1 * var(--g3)); padding: var(--g2) var(--g3) calc(var(--g2) + var(--page-b)); }
 }
 
-.welcome { position: fixed; inset: 0; z-index: 50; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; background: var(--bg);
+.welcome { position: fixed; inset: 0; z-index: 50; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px;
   padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(24px + var(--safe-b)); }
-/* The app's star field fills the whole screen behind the card (base.css .starfield). */
-.welcome > .starfield { position: fixed; }
-.welcome > .wc-card { position: relative; }
+/* It stands in the same space as the page (space.js): the page steps out of the way while it is open. */
+.shell:has(~ .welcome:not([hidden])) { opacity: 0; visibility: hidden; transition: opacity .24s, visibility 0s .24s; }
+.come, .wc-wait { animation: come .38s cubic-bezier(.16,.84,.3,1) backwards; }
+@keyframes come { from { opacity: 0; transform: translateY(14px) scale(.97); } }
 .welcome[hidden] { display: none; }
 .welcome .btn.primary { grid-column: auto; }
 .wc-wait { margin: auto 0 0; color: var(--muted); }
@@ -48,6 +49,7 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-steps { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .wc-steps button, .wc-skip { min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--faint); font-size: 13px; }
 .wc-steps button:hover, .wc-skip:hover { color: var(--text); }
+.wc-steps button:disabled { opacity: .4; cursor: default; }
 .wc-steps button[aria-current] { background: var(--surface-3); color: var(--text); }
 .wc-skip { flex-shrink: 0; }
 /* Phones: one row. The step you're on keeps its name; the others become short bars you can still tap (named for screen readers). */
@@ -133,6 +135,7 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .wc-tag { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; color: var(--faint); background: var(--surface-3); }
 .wc-check[data-ok="true"] .wc-tag { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .wc-how { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.3); color: var(--muted); }
+.wc-sac { margin: 0; font-size: 12.5px; line-height: 1.5; }
 .wc-how[hidden] { display: none; }
 /* Your computer step: its hardware under the title, and each feature's model line (whether one is here, apart from its engine). */
 .wc-hw { margin: -2px 0 4px; font-size: 13px; color: var(--faint); }
@@ -239,3 +242,65 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 .pk-feature { border-top: 1px solid var(--line-2); padding: 10px 0; }
 .pk-feature > summary { font-size: 15px; }
 .pk-feature > summary small { margin-left: 8px; font-weight: 400; color: var(--muted); }
+
+.wc-icons { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.wc-icons > .md-note { grid-column: 1 / -1; }
+.wc-tick { padding: 0; border: 0; background: none; gap: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wc-tick::before { content: ''; position: absolute; inset: -10px -8px; }   /* a finger's height, though the switch is small */
+.wc-sum { margin: 12px 0 0; font-size: 13.5px; color: var(--muted); }
+
+/* What is still being installed (install.js): a row of the top bar on every view, so it covers
+   nothing, and the same one in setup above its buttons. It slides in and out (.on, install.js). */
+.inst { display: flex; align-items: center; gap: 12px; }
+.inst[hidden] { display: none; }
+#instBar { order: 4; flex: 0 0 100%; min-width: 0; max-height: 0; margin-top: calc(-1 * var(--inst-gap, 16px)); padding: 0 10px 0 14px; opacity: 0; overflow: hidden; border: 1px solid var(--line-2); border-radius: 16px; background: var(--panel-2);
+  transition: max-height .45s var(--ease), margin-top .45s var(--ease), padding .45s var(--ease), opacity .45s var(--ease); }
+#instBar.on { max-height: 160px; margin-top: 0; padding-block: 9px; opacity: 1; }
+.top.has-inst { flex-wrap: wrap; }
+.top.stacked #instBar { --inst-gap: 10px; }
+.top.measuring { flex-wrap: nowrap; }   /* fitTop (views.js): do the tabs fit beside the rest? */
+.top.measuring #instBar { position: absolute; }
+.inst-star { width: 24px; height: 24px; flex: none; fill: var(--rose); animation: inst-glow 2.4s ease-in-out infinite alternate; }
+@keyframes inst-glow { from { opacity: .5; } }
+#instBar[data-bad="true"] .inst-star { animation: none; fill: var(--bad); }
+.inst-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.inst-t b { font-size: 13.5px; font-weight: 600; }
+.inst-t small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#instBar[data-bad="true"] .inst-t small { white-space: normal; }
+.inst-n { flex: none; font-size: 12px; color: var(--faint); }
+.inst-x { width: 28px; height: 28px; flex: none; }
+.inst-bar { position: relative; height: 4px; margin-top: 4px; border-radius: 4px; overflow: hidden; background: var(--surface-3); }
+.inst-bar i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 4px; background: var(--grad); transition: width .6s; }
+.inst-bar.any i { width: 34%; animation: inst-any 1.7s ease-in-out infinite; }
+@keyframes inst-any { from { left: -34%; } to { left: 100%; } }
+.wc-check[data-inst="running"]::before { background: var(--rose); }
+.wc-check[data-inst="failed"]::before { background: var(--bad); }
+.wc-how.bad { color: var(--bad); }
+/* Activity at setup's top right: the new frame's button and ring. The list is always laid out and only fades, so nothing jumps. */
+.wc-head .act { position: relative; flex: none; }
+.act-btn { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--muted); }
+.act-btn:hover, .act.on .act-btn { color: var(--text); background: var(--surface-2); }
+.act-btn svg { grid-area: 1 / 1; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.act-i { width: 18px; height: 18px; }
+.act-btn .act-ring { width: 34px; height: 34px; stroke-width: 2.2; rotate: -90deg; }
+.act-ring circle { stroke: transparent; transition: stroke .3s, stroke-dasharray .6s; }
+.act-btn:is([data-state="fills"], [data-state="turns"]) { color: var(--text); }
+.act-btn:is([data-state="fills"], [data-state="turns"]) circle:first-child { stroke: var(--line-2); }
+.act-btn:is([data-state="fills"], [data-state="turns"]) .done { stroke: color-mix(in oklab, var(--rose), #fff 15%); }
+.act-btn[data-state="turns"] .act-ring { animation: act-turn 1.4s linear infinite; }
+.act-btn[data-state="wrong"] circle:first-child { stroke: var(--bad); }
+@keyframes act-turn { to { rotate: 270deg; } }
+.act-list { position: absolute; z-index: 2; top: calc(100% + 8px); right: 0; width: min(340px, calc(100vw - 76px)); max-height: min(60vh, 440px); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 16px; border: 1px solid var(--line-2); border-radius: 16px; background: color-mix(in srgb, var(--panel) 96%, #fff); box-shadow: 0 18px 50px rgba(0,0,0,.5); text-align: left;
+  opacity: 0; visibility: hidden; transform: translateY(-6px) scale(.98); transform-origin: top right; transition: opacity .2s, transform .28s cubic-bezier(.16,.84,.3,1), visibility 0s .28s; }
+.act.on .act-list { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.act-list h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; font-size: 14px; font-weight: 600; }
+.act-list h3 span { font-size: 12px; font-weight: 400; color: var(--muted); }
+.act-list p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.act-row b { display: block; font-size: 13.5px; font-weight: 550; overflow-wrap: anywhere; }
+.act-row small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--muted); font-variant-numeric: tabular-nums; }
+.act-row small.bad { color: var(--bad); }
+.act-row .inst-bar { margin-top: 7px; }
+.act-row .btn { margin-top: 8px; }
+@media (max-width: 600px) { .wc-head { gap: 6px; } .wc-skip span { display: none; } .wc-steps button:not([aria-current]) { width: 15px; } .act-btn { width: 36px; height: 36px; } }
+@media (max-width: 640px) { #instBar { --inst-gap: var(--g1); } #instBar .inst-n { display: none; } }
+@media (prefers-reduced-motion: reduce) { .inst-star { animation: none; } .inst-bar.any i { animation-duration: 6s; } .act-btn[data-state="turns"] .act-ring { animation-duration: 6s; } .act-list { transform: none; } }

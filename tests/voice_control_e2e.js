@@ -62,7 +62,7 @@ const gateway = w => async route => {
       if (!pt) return; const real = window.matchMedia.bind(window);
       window.matchMedia = q => { const x = /any-pointer: (coarse|fine)/.exec(q); return x ? { matches: pt.includes(x[1]), media: q, addEventListener() {}, removeEventListener() {} } : real(q); };
     }, [pointers, storage]);
-    const page = await ctx.newPage(); page.errs = []; page.on('pageerror', e => page.errs.push(String(e).slice(0, 160)));
+    const page = await require('./arrive')(ctx.newPage()); require('./settle')(page); page.errs = []; page.on('pageerror', e => page.errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/' + hash, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(900);
     return page;
   }

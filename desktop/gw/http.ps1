@@ -114,6 +114,7 @@ function Send-Page($ctx) {
         $js = (ConvertTo-Json -InputObject $cfg -Depth 12 -Compress).Replace('<', '\u003c')   # no "</script>" from a model's name
         $html = $html.Replace('<script src="/gw/ui.js"></script>', "<script>window.NORTHSTAR_UI = $js;</script>")
         if ([string]$cfg.brand.accent -match '^#[0-9a-fA-F]{6}$') { $html = $html.Replace('<html lang="en">', "<html lang=`"en`" data-accent style=`"--accent:$($cfg.brand.accent)`">") }   # as setAccent does (core.js)
+        $line = Install-Line; if ($line) { $html = $html.Replace('<p id="splashText"></p>', "<p id=`"splashText`">$([Net.WebUtility]::HtmlEncode($line))</p>") }   # gw\install.ps1
     } catch { Log "page settings: $_" }   # the page then asks /gw/ui.js itself
     $b = $Utf8.GetBytes($html)
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -189,7 +190,7 @@ function Reap-Waits {
         $Waits.RemoveAt($i)
         try { & $w.then $w.ctx $w.task $w.state $late }
         catch {
-            Log "error on $($w.ctx.Request.HttpMethod) $($w.ctx.Request.Url.PathAndQuery): $_"
+            Log "error on $($w.ctx.Request.HttpMethod) $($w.ctx.Request.Url.AbsolutePath): $_"
             try { Send-Json $w.ctx 500 @{ error = "$_" } } catch {}
         }
     }
@@ -265,7 +266,7 @@ function Read-Body($ctx) {
 function Read-Json($ctx) {
     $b = Read-Body $ctx
     if ($b.Length -eq 0) { return @{} }
-    return $Json.DeserializeObject($Utf8.GetString($b))
+    try { return $Json.DeserializeObject($Utf8.GetString($b)) } catch { throw 'The request was not valid JSON.' }   # .NET's own error repeats the whole request
 }
 # Free bytes on the drive that holds $path ($null if unknown). Writes that could fill the disk check it first.
 function Get-FreeBytes($path) {

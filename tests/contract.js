@@ -46,7 +46,7 @@ const PARTS = [
   }),
   part('Status', async () => {
     const s = (await get('/gw/status')).json;
-    has(s, { engine: 'string', ready: 'boolean', image: 'string', llm: 'boolean', code: 'boolean', talk: 'boolean', talk_ready: 'boolean', speech: 'string', ws: 'boolean', chat_model: 'string', code_model: 'string', same_model: 'boolean', llm_engine: 'string', busy: 'number', pending: 'number', tasks: 'number', saved: 'number', answering: 'number', installed: 'object', downloads: 'number', parked: 'boolean' }, 'has everything the page reads');
+    has(s, { engine: 'string', ready: 'boolean', image: 'string', llm: 'boolean', code: 'boolean', talk: 'boolean', talk_ready: 'boolean', speech: 'string', ws: 'boolean', chat_model: 'string', code_model: 'string', same_model: 'boolean', llm_engine: 'string', busy: 'number', pending: 'number', tasks: 'number', saved: 'number', answering: 'number', installed: 'object', downloads: 'number', parked: 'boolean', code_wall: 'string' }, 'has everything the page reads');
     ok(s.engine === 'off' && s.ready === false && s.busy === 0 && s.switching === null, 'nothing runs on an empty install', s);
     const i = s.installed; ok(['edit', 'video', 'upscale', 'voice', 'speech', 'music', 'code', 'clip', 'cad', 'mesh'].every(k => typeof i[k] === 'boolean'), 'every part says if it is installed', i);
     ok(Array.isArray(s.running) || s.running === null || s.running === undefined || typeof s.running === 'object', 'what runs is listed');
@@ -58,6 +58,7 @@ const PARTS = [
     let r = await post('/gw/unload', {}); ok(r.code === 200 && r.json.off === true && (await get('/gw/status')).json.parked === true, 'freeing the GPU with nothing on it works, and is remembered');
     for (const [p, b, e] of [['/gw/voice/tts', { text: 'hi' }, 'needs-voice-engine'], ['/gw/music', { prompt: 'x' }, 'needs-music-engine'], ['/gw/talk/stt', { wav: 'x' }, 'needs-speech']]) { r = await post(p, b); ok(r.code === 409 && r.json.error === e, `${p} says which engine it needs`, r.text); }
     ok((await post('/gw/upscale', { id: 'nope' })).code === 404 && (await get('/gw/task/nope')).code === 404 && (await post('/gw/task/cancel', { task: 'nope' })).code === 404, 'an unknown picture or task is a 404');
+    r = await post('/gw/clip', { url: 'https://example.com/watch?v=x', count: 1 }); ok(r.code === 400 && /no longer takes links/.test(r.json.error), 'an old page that sends Clip a link is told to upload the video', r.text);
   }),
   part('Chats', async () => {
     const id = 'c_contract0001', text = 'Grüße, 星 ✨ "quotes" \\ and\nlines';
@@ -117,13 +118,15 @@ const PARTS = [
     r = (await get('/gw/code/models')).json; has(r, { models: 'array', current: 'string', chat: 'string' }, '/gw/code/models');
   }),
   part('Setup and settings', async () => {
-    let r = (await get('/gw/setup')).json; has(r, { first: 'boolean', gpu: 'string', vram_gb: 'number', ram_gb: 'number', free: 'number', checks: 'array', appName: 'string', startView: 'string', ctx: 'number', cpu_moe: 'number' }, '/gw/setup');
+    let r = (await get('/gw/setup')).json; has(r, { first: 'boolean', gpu: 'string', vram_gb: 'number', ram_gb: 'number', free: 'number', checks: 'array', appName: 'string', startView: 'string', ctx: 'number', cpu_moe: 'number', shortcuts: 'object', sac: 'boolean' }, '/gw/setup');
     ok(r.first === true && r.ram_gb > 0 && r.free > 0, 'a first start, and it knows this computer\'s memory and free disk', { first: r.first, ram: r.ram_gb, free: r.free });
-    ok(['llm', 'image', 'voice', 'music', 'clip', 'cad', 'code'].every(k => r.checks.some(c => c.key === k && typeof c.ok === 'boolean' && c.label && c.how)), 'every feature is listed with how to add it');
+    ok(['llm', 'image', 'voice', 'music', 'clip', 'cad', 'code'].every(k => r.checks.some(c => c.key === k && typeof c.ok === 'boolean' && c.label && c.get > 0)), 'every feature is listed with what it downloads');
     ok((await post('/gw/setup', { startView: 'chat', accent: '#3b9dff', ctx: 16384 })).code === 200, 'settings are saved'); r = (await get('/gw/setup')).json; ok(r.startView === 'chat' && r.accent === '#3b9dff' && r.ctx === 16384, 'and read back at once', r);
     for (const bad of [{ accent: 'red;}' }, { startView: 'x' }, { ctx: 5 }, { appName: '<b>' }]) ok((await post('/gw/setup', bad)).code === 400, `refused: ${JSON.stringify(bad)}`);
     ok((await post('/gw/setup/remove', { key: 'llm' })).code === 400 && (await post('/gw/setup/remove', { key: '../x' })).code === 400, 'the needed engine can\'t be removed');
     await post('/gw/setup', { startView: 'studio', accent: '' });
+    r = (await get('/gw/shortcuts')).json; asTested(r, mock.shortcuts(), '/gw/shortcuts'); ok(r.here && !r.asked && !r.desktop && !r.start, 'no icon was put anywhere unasked', r);
+    r = (await post('/gw/shortcuts', { desktop: true, start: true })).json; ok(r.desktop && r.start && r.asked, 'asked for, both icons are there', r); r = (await post('/gw/shortcuts', { desktop: false, start: false })).json; ok(!r.desktop && !r.start && (await post('/gw/shortcuts', { desktop: 1 })).code === 400, 'and gone again', r);
     r = (await get('/gw/energy')).json; has(r, { rate: 'object', power: 'object', today: 'object', month: 'object', all: 'object' }, '/gw/energy');
     r = (await post('/gw/energy/rate', { price_c: 17.5, count: 'all' })).json; ok(r.rate.price_c === 17.5 && r.rate.count === 'all' && (await post('/gw/energy/rate', { price_c: 'x' })).code === 400 && (await post('/gw/energy/rate', {})).code === 400, 'the electricity price is saved, a wrong one refused');
     r = (await get('/gw/energy/details?range=week')).json; has(r, { range: 'string', studio: 'array', chats: 'array', other: 'array' }, '/gw/energy/details'); asTested(r, mock.energyDetails(), 'it'); asTested((await get('/gw/energy')).json, mock.energy(), '/gw/energy');

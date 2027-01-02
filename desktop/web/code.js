@@ -69,7 +69,8 @@ const Code = (() => {
   // OpenCode 2's web app opens a chat at /server/<base64url(server address)>/session/<id>; the chat carries its folder.
   // A project has no address of its own, so its link is the chat Northstar last opened in it.
   const projUrl = p => chatUrl(store.get('code.chat.' + b64url(p.path), null));
-  // Two states: 'workspace' = OpenCode in an iframe under the Northstar header; 'launcher' = hero + projects.
+  // Three states: 'workspace' = OpenCode in an iframe under the Northstar header; 'launcher' = hero + projects;
+  // 'settings' = the Settings tab alone, opened from the launcher: no project, no iframe, OpenCode may be off.
   // The iframe is made the first time it's needed and then only hidden, so a session survives view switches.
   let state = null, frame = null, frameUrl = null, probeN = 0, authed = false;
   const isInstalled = () => !(S.st && S.st.installed && S.st.installed.code === false);
@@ -82,9 +83,14 @@ const Code = (() => {
   function setState(s) {
     if (s === 'workspace' && !canEmbed()) s = 'launcher';
     if (s === 'workspace') VoiceControl.show(false, { keep: true });   // an opened project needs the whole view
-    state = s; store.set('code.state', s); $('#codeView').dataset.state = s;
-    if (s === 'workspace') { window.scrollTo({ top: 0 }); ensureFrame(); } else render();
+    if (state === 'settings' && s !== 'settings' && tab === 'set') setTab('ws');   // a project opens on its workspace
+    state = s; $('#codeView').dataset.state = s;
+    if (s !== 'launcher') window.scrollTo({ top: 0 });
+    if (s === 'settings') { $('#wsName').textContent = 'Settings'; setTab('set'); }
+    if (s === 'workspace') ensureFrame(); else render();
   }
+  // Closes OpenCode's page at once, so it can't load the project again; ensureFrame opens it anew.
+  function letGo() { if (frame) frame.remove(); frame = frameUrl = null; wsLoadHide(); }
   function ensureFrame() {
     if (state !== 'workspace' || V.view !== 'code' || !S.st || !S.reachable) return;
     if (!wsUp()) { if (!switching()) startWs().then(ok => { if (ok) ensureFrame(); }); return; }
@@ -342,7 +348,7 @@ const Code = (() => {
   function frameLoaded() {
     if (!frameUrl || frameUrl === wsUrl()) return;
     if (!LD.heard) LD.stuckT = setTimeout(() => { if (!LD.heard) wsLoadHide(); }, 1500); else LD.stuckT = setTimeout(wsLoadHide, 12000);
-    probe(ok => { if (!ok) { frameUrl = null; frame.src = 'about:blank'; wsLoadHide(); showAuth(true); } });
+    probe(ok => { if (!ok && frame) { frameUrl = null; frame.src = 'about:blank'; wsLoadHide(); showAuth(true); } });
   }
   async function signIn(e) {
     e.preventDefault();
@@ -359,7 +365,11 @@ const Code = (() => {
     authed = true; $('#wsPass').value = ''; showAuth(false); ensureFrame();
   }
   function reload() { if (!frame) return ensureFrame(); if (!authed) return checkAuth(); showAuth(false); frameUrl = current(); frame.src = frameUrl; wsLoadShow(); }
-  function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } tellModel(); }
+  // Why Code can't be used here: '' = it can, its wall isn't complete (the gateway's words), or it isn't installed.
+  const whyOff = () => Install.wait('code') || (S.st && S.st.code_wall) || (isInstalled() ? '' : NOT_ADDED);
+  const NOT_ADDED = 'Code isn\'t added yet. It lets your model write and run code in projects.';
+  let offShown = '';
+  function sync() { if (state === 'workspace') { if (!canEmbed()) setState('launcher'); else ensureFrame(); } else if (state && whyOff() !== offShown) render(); tellModel(); }
   async function load() {
     if (!state) setState('launcher');   // Code always opens on the Projects page
     try { data = await req('/gw/code/projects'); } catch { data = data || { root: 'C:\\Northstar\\Code', port: 8443, localPort: 4097, projects: [] }; }
@@ -367,9 +377,9 @@ const Code = (() => {
   }
   function render() {
     const u = wsUrl(), note = $('#codeNote');
-    const installed = isInstalled();
     note.hidden = true;
-    if (!installed) { note.hidden = false; note.innerHTML = IC.info + '<span>The coding workspace isn\'t installed on your computer yet (run tools\\setup-code.ps1 in the Northstar folder).</span>'; }
+    if ((offShown = whyOff())) { note.hidden = false; note.innerHTML = IC.info + `<span>${esc(offShown)}</span>`;
+      if (offShown === NOT_ADDED) { const b = el('button', 'btn', 'Add it' + Install.size('code')); b.type = 'button'; b.onclick = async () => { b.disabled = true; await Install.act('code', 'add'); render(); }; note.append(b); } }
     else if (!u) { note.hidden = false; note.innerHTML = IC.info + `<span>The workspace opens at this computer (http://127.0.0.1:1240) or from ${esc(BRAND.appName)}'s tailnet address.${tailnet() ? ` <a href="${tailnet()}">Open ${esc(tailnet().replace(/^https:\/\/|\/$/g, ''))}</a>` : ''}</span>`; }
     const root = (data && data.root) || 'C:\\Northstar\\Code';
     for (const k of ['#codeRoot', '#tipRoot']) { const e = $(k); e.textContent = ''; root.split('\\').forEach((p, i, a) => { e.append(p + (i < a.length - 1 ? '\\' : '')); if (i < a.length - 1) e.append(document.createElement('wbr')); }); }
@@ -379,7 +389,7 @@ const Code = (() => {
       const a = el('a', 'proj'); const pu = projUrl(p); if (pu) { a.href = pu; a.target = '_blank'; a.rel = 'noopener'; }
       // A plain click opens it in the embedded workspace; Ctrl/middle-click still gets a new tab.
       if (canEmbed()) a.onclick = e => { if (pu && (e.ctrlKey || e.metaKey || e.shiftKey || e.button)) return; e.preventDefault(); openProject(p); };
-      else a.onclick = e => { e.preventDefault(); copyText(p.path); };
+      else a.onclick = e => { e.preventDefault(); if (offShown) toast(offShown, 'error'); else copyText(p.path); };
       a.innerHTML = `<span class="ic">${IC.folder}</span><div><b>${esc(p.name)}</b><small>${p.git ? '<span>git</span>·' : ''}<span>${esc(fmtDate(p.modified))}</span></small></div>`;
       a.title = p.path;
       grid.append(a);
@@ -802,6 +812,8 @@ const Code = (() => {
     $('#agWall').textContent = !wall ? 'Not walled off yet: Windows does not stop shell commands. To wall the agent in, run tools\\setup-agent-user.ps1 on your computer as administrator.'
       : open ? (ag.admin && ag.gwadmin !== false ? 'Wall off: the agent runs as you, with administrator rights.' : 'Wall off: the agent runs as you.')
       : 'Walled off: the agent runs as its own Windows user (NorthstarAgent) and Windows blocks everything outside the Code folder and the extra folders below.';
+    const gaps = wall && !open && ag.wall_open || [];   // a memory card, say: no Windows permissions to keep anyone out
+    if (gaps.length) $('#agWall').textContent += ` It can't cover ${gaps.join(', ')}: the agent can read and change what is there. Take a card or stick out or format it as NTFS, then paste the install line again.`;
     $('#agFoldersBox').hidden = !wall;
     const fl = $('#agFolders'); fl.innerHTML = '';
     const folders = ag.folders || [];
@@ -1039,7 +1051,7 @@ const Code = (() => {
     try {
       await post('/gw/code/settings/apply', {});
       for (let k = 0; k < 40; k++) { await sleep(1500); try { const s = await req('/gw/code/settings'); if (!s.applying && s.workspace) { ag = s; break; } } catch { } }
-      agDirty = false; renderAgent(); toast('Workspace restarted with the new settings.', 'info', 2400); reload();
+      agDirty = false; renderAgent(); toast('Workspace restarted with the new settings.', 'info', 2400); if (state === 'workspace') reload(); else letGo();
     } catch (e) { $('#agApplyText').textContent = 'Saved. Restart the workspace to use it now (a reply in progress stops).'; toast(e.message, 'error'); }
     b.disabled = false; PrivateSearch.load();   // where Code searches now
   }
@@ -1067,7 +1079,7 @@ const Code = (() => {
         const cb = r.querySelector('input'); cb.checked = picked2.has(p.name);
         cb.onchange = () => { cb.checked ? picked2.add(p.name) : picked2.delete(p.name); syncSel(); };
         const a = r.querySelector('a'); a.textContent = p.name; a.title = p.path;
-        a.onclick = e => { e.preventDefault(); if (canEmbed()) { openProject(p); setTab('art'); } };
+        a.onclick = e => { e.preventDefault(); if (canEmbed()) openProject(p).then(() => { if (state === 'workspace') setTab('art'); }); };
         r.querySelector('small').textContent = sesTxt;
         const rb = r.querySelector('.ren'); rb.title = 'Rename'; rb.setAttribute('aria-label', 'Rename ' + p.name);
         rb.onclick = e => { e.preventDefault(); renaming = p.name; renderSet(); };
@@ -1107,7 +1119,7 @@ const Code = (() => {
       const to = inp.value.trim(), wasOpen = wsProject() === p.name;
       save.disabled = true; inp.disabled = true; save.textContent = 'Renaming…'; msg.classList.remove('bad'); msg.textContent = '';
       // Let go of the open workspace first, so OpenCode isn't holding the folder while it moves.
-      if (wasOpen && frame) { frame.src = 'about:blank'; frameUrl = null; }
+      if (wasOpen) letGo();
       try {
         const res = await post('/gw/code/rename', { from: p.name, to });
         renaming = null;
@@ -1153,17 +1165,18 @@ const Code = (() => {
   $('#setYes').onclick = async () => {
     const names = [...picked2], open = wsProject();
     $('#setYes').disabled = true;
+    if (names.includes(open)) letGo();   // so OpenCode's page doesn't load the project again while it goes
     try {
       const r = await post('/gw/code/delete', { names });
       for (const n of r.deleted || []) picked2.delete(n);
-      if ((r.failed || []).length) toast(`Couldn't delete ${r.failed.map(f => f.name).join(', ')}: ${r.failed[0].error}`, 'error', 7000);
+      if ((r.failed || []).length) toast(`Couldn't delete ${r.failed.map(f => f.name).join(', ')}: ${r.failed[0].error}`, 'error', 12000, r.failed.some(f => f.restart) ? { label: 'Restart workspace', fn: restart } : null);
       else toast(`Deleted ${r.deleted.length} project${r.deleted.length === 1 ? '' : 's'}`, 'ok', 2600);
-      if (open && (r.deleted || []).includes(open)) { art = null; prevPath = null; }
+      if (open && (r.deleted || []).includes(open)) { art = null; prevPath = null; store.set('code.chat.' + segOf(), null); store.set('code.ws', null); store.set('code.ws.dir', null); }
     } catch (e) { toast(e.message, 'error'); }
     finally { $('#setYes').disabled = false; $('#setConfirm').hidden = true; }
     await loadSet(); load();
   };
-  $('#codeManage').onclick = () => { if (canEmbed()) { setState('workspace'); setTab('set'); } else toast(`Open ${BRAND.appName} at this computer (http://127.0.0.1:1240) or from its tailnet address to manage projects.`, 'info'); };
+  $('#codeSettings').onclick = () => setState('settings');
   // A different project opened in the workspace: start its tabs fresh.
   let lastProj = null;
   function projChanged() { const p = wsProject(); if (p === lastProj || editDirty()) return;   // unsaved typing in Preview > Edit waits for Save or Cancel

@@ -35,25 +35,9 @@ function Pages([string[]]$list, [int]$at = [Math]::Max(1, [Math]::Min($(if ($env
     }
     Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }
-$pw = Join-Path $env:TEMP 'northstar-e2e\node_modules'
-if (-not $env:NODE_PATH -and (Test-Path "$pw\playwright-core")) { $env:NODE_PATH = $pw }
+$node = & (Join-Path $PSScriptRoot 'find_node.ps1')   # Node, Bun, or the Bun inside Code's gate program
 $hasPw = [bool]($env:NODE_PATH -and (Test-Path (Join-Path $env:NODE_PATH 'playwright-core')))
-# The JavaScript runtime: Node if installed, else Bun, else (on the desktop) OpenCode's own binary, which is Bun when
-# BUN_BE_BUN=1 (mode.ps1 runs the Code gate the same way). So the desktop needs no Node for these tests.
-$node = (Get-Command node -ErrorAction SilentlyContinue).Source
-if (-not $node) { $node = (Get-Command bun -ErrorAction SilentlyContinue).Source }
-if (-not $node) {
-    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }
-    $gateExe = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
-    if (Test-Path -LiteralPath $gateExe) { $node = $gateExe; $env:BUN_BE_BUN = '1' }
-}
 $hasNode = [bool]$node
-# Tests that start the real Code gate run it on Bun: this desktop's own gate binary will do when no other Bun is found.
-if (-not $env:NORTHSTAR_GATE_EXE) {
-    $dRoot = try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }
-    $ge = Join-Path $dRoot 'tools\code-gate\northstar-gate.exe'
-    if (Test-Path -LiteralPath $ge) { $env:NORTHSTAR_GATE_EXE = $ge }
-}
 if ($node) { Set-Alias node $node -Scope Script }
 $ps = { param($f, [string[]]$a) & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $f) @a }
 
@@ -72,12 +56,14 @@ if ($Layer -eq 'fast') {
     Step 'Code add-ons: address checks + OpenCode config (code_mcp_test.ps1)' { & $ps 'code_mcp_test.ps1' }
     Step 'Code skills: name checks, save/read/delete, built-in listing (code_skills_test.ps1)' { & $ps 'code_skills_test.ps1' }
     Step 'Code house rules + plugins follow their switches (code_rules_test.ps1)' { & $ps 'code_rules_test.ps1' }
+    Step 'Code starts only with a wall that held (agent_wall_state_test.ps1)' { & $ps 'agent_wall_state_test.ps1' }
     Step 'Phone pings: settings, quiet hours, what is sent (notify_test.ps1)' { & $ps 'notify_test.ps1' }
     Step 'readiness checks never wait on a closed port (engine_ready_test.ps1)' { & $ps 'engine_ready_test.ps1' }
     Step 'Talk: which voice speaks, Kokoro fallback when your voice is off, busy or fails (talk_voice_test.ps1)' { & $ps 'talk_voice_test.ps1' }
     Step 'vision projectors: recognition, list flag, auto-attach (models_vision_test.ps1)' { & $ps 'models_vision_test.ps1' }
     Step 'model rename re-points Chat and Code, also with no vision file (models_rename_test.ps1)' { & $ps 'models_rename_test.ps1' }
     Step 'electricity price file: one price, old two-price files added up, on/off and what to count (energy_rate_test.ps1)' { & $ps 'energy_rate_test.ps1' }
+    Step 'The music engine keeps no song and no words once the song is in Studio (music_leftovers_test.ps1)' { & $ps 'music_leftovers_test.ps1' }
     Step 'the real gateway.ps1 starts, empty and configured (gateway_start_test.ps1)' { & $ps 'gateway_start_test.ps1' }
     Step 'welcome screen settings, first model, switch after download, uninstall route (setup_test.ps1)' { & $ps 'setup_test.ps1' }
     Step 'phone and laptop access: Tailscale status, links, saved tailnet name, who may start a step (remote_test.ps1)' { & $ps 'remote_test.ps1' }
@@ -86,17 +72,25 @@ if ($Layer -eq 'fast') {
     Step 'A model is switched on however long its download takes (long_download_test.ps1)' { & $ps 'long_download_test.ps1' }
     Step 'Music and Voice picks: their engine''s own models, planner and language, what a pick writes, install route (picker_audio_test.ps1)' { & $ps 'picker_audio_test.ps1' }
     Step 'what the page may count on from any gateway, checked on the real one: files, guards, status, chats, memory, Code files, settings (contract_test.ps1)' { & $ps 'contract_test.ps1' @("$node" | Where-Object { $_ }) }
+    Step 'Only the owner changes models, downloads and features: every address, as four people (owner_only_test.ps1)' { & $ps 'owner_only_test.ps1' }
+    Step 'Code: a project is deleted and renamed while Code has it loaded, stays while the agent works, says who holds it (code_delete_test.ps1)' { & $ps 'code_delete_test.ps1' }
+    Step 'The measuring kit sees Northstar''s own programs from a window without administrator rights (northstar_processes_test.ps1)' { & $ps 'northstar_processes_test.ps1' }
     Step 'one-step installer: engine picker, skip names, plan mode; uninstaller from a copy (install_test.ps1)' { & $ps 'install_test.ps1' }
+    Step 'what is still being installed: state, waiting, cut off, try again (install_parts_test.ps1)' { & $ps 'install_parts_test.ps1' }
+    Step 'a release''s list of files: key, signature, and what the install line refuses (release_list_test.ps1)' { & $ps 'release_list_test.ps1' }
     Step 'Chat & Code engine setting: llama.cpp or Magnitude (llm_engine_test.ps1)' { & $ps 'llm_engine_test.ps1' }
     Step 'Magnitude bridge: paths, model name, streaming, limits (magnitude_bridge_test.ps1)' { & $ps 'magnitude_bridge_test.ps1' }
     Step 'hand-off: nothing left behind, note and changelog required (handoff_test.ps1)' { & $ps 'handoff_test.ps1' }
     Step 'your data: what the scripts and the front door agree on (data_files_test.ps1)' { & $ps 'data_files_test.ps1' }
+    Step 'The logs hold none of your words, also when something goes wrong (logs_private_test.ps1)' { & $ps 'logs_private_test.ps1' }
     Step 'guards + page caching: origin, body limit, links, download targets, hashed files (audit_guards_test.ps1)' { & $ps 'audit_guards_test.ps1' }
     # Voice Control's bridge is standard library only (3.11+ for its test); the Microsoft Store's Python will do if it really runs.
     $vcPy = foreach ($c in @(Get-Command python -All -ErrorAction SilentlyContinue)) { if ((& $c.Source -c 'import tomllib; print(1)' 2>$null) -eq '1') { $c.Source; break } }
     Step 'Voice Control: the key, what it opens, computers checking in, on the real gateway (voice_control_test.ps1)' { & $ps 'voice_control_test.ps1' @("$vcPy" | Where-Object { $_ }) }
     if ($vcPy) { Step 'Voice Control bridge: settings, dry runs, stops on a locked screen (voice_bridge_test.py)' { & $vcPy (Join-Path $PSScriptRoot 'voice_bridge_test.py') } }
     else { Skip 'voice_bridge_test.py' 'no Python 3.11 or newer' }
+    if ($vcPy) { Step 'A Clip job leaves no word of the video on the disk, however it ends (clip_private_test.py)' { & $vcPy (Join-Path $PSScriptRoot 'clip_private_test.py') } }
+    else { Skip 'clip_private_test.py' 'no Python 3.11 or newer' }
     $cadPy = if ($env:NORTHSTAR_CAD_PY) { $env:NORTHSTAR_CAD_PY } else { Join-Path $(try { (. (Join-Path $Repo 'scripts\northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' }) 'cad\.venv\Scripts\python.exe' }
     if (Test-Path -LiteralPath $cadPy) { Step 'Model: CAD build, script check, fix loop, time limit, cancel (cad_test.py)' { & $cadPy (Join-Path $PSScriptRoot 'cad_test.py') } }
     else { Skip 'cad_test.py' 'the 3D Models engine is not installed (tools\setup-cad.ps1), or NORTHSTAR_CAD_PY' }
@@ -127,9 +121,10 @@ if ($Layer -eq 'fast') {
         Step 'Private web search page: settings, globe button, preview, results (search_page_test.js)' { & node (Join-Path $PSScriptRoot 'search_page_test.js') }
         Step 'Code studio_job tool files a Studio job (studio_plugin_test.js)' { & node (Join-Path $PSScriptRoot 'studio_plugin_test.js') }
         Step 'Code at this PC without Tailscale: gate sign-in, cookie, other local pages refused, tailnet unchanged (code_gate_local_test.js)' { & node (Join-Path $PSScriptRoot 'code_gate_local_test.js') }
+        Step 'What the page tells the log of an error: its kind, never its words (error_kind_test.js)' { & node (Join-Path $PSScriptRoot 'error_kind_test.js') }
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
-        Step 'Model ranking: newer and faster beats bigger, reasons, Studio by quality (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
+        Step 'Model ranking: newer and faster beats bigger, reasons, Studio by speed and detail (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
         Step 'QR codes match a reference encoder (qr_test.js)' { & node (Join-Path $PSScriptRoot 'qr_test.js') }
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
         Step 'Chat attachments: what goes to which model, text from files and PDFs (chat_attach_test.js)' { & node (Join-Path $PSScriptRoot 'chat_attach_test.js') }
@@ -148,11 +143,12 @@ if ($Layer -eq 'fast') {
             'Add voice read-aloud script: swap, edit, hide, on screen while recording, desktop + phone|voice_script_e2e.js',
             'Studio top bar: mode tabs never run into the pills, phone to wide desktop|topbar_fit_e2e.js',
             'Studio welcome: every mode names its model and its line fits the canvas|studio_hero_e2e.js',
+            'Studio: every tab says whether its own model is loaded, example prompts and Random show whole|studio_status_e2e.js',
             'Gallery viewer: page behind stays still, whole picture with details under it|viewer_scroll_e2e.js',
             'Studio card titles and labels stay on one line in a narrow composer|studio_titles_e2e.js',
             'Layouts: phone, tablet (half-screen window), desktop, and the Size setting|tablet_layout_e2e.js',
             'Code Preview > Edit: change a text file in place, refuses stale saves, desktop + phone|code_edit_e2e.js',
-            'Code settings: the window stays put, Private web search says when Code isn''t private yet, desktop + phone|code_settings_e2e.js',
+            'Code settings: the window stays put, Private web search says when Code isn''t private yet, opened from the start page without a project, desktop + phone|code_settings_e2e.js',
             'Models & files sheet: grouping, In use tags, use, rename, delete, download, upload, llmfit picks, Uninstall Northstar, desktop + phone|models_e2e.js',
             'Welcome screen: first start, checks, model, settings, skip, run again, desktop + phone|setup_e2e.js',
             'Power & cost sheet: one price, work only or all the time, off switch, desktop + phone|cost_e2e.js',

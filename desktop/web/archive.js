@@ -567,7 +567,7 @@ async function clipSave(e, dl, c) {
   } catch (err) {
     clipSaving.delete(c.file); clipDlPaintAll(c.file);
     toast('The download did not finish (' + err.message + '). Tap Save to try again.', 'error', 6000);
-    Dbg.log('clip save failed ' + err.message);
+    Dbg.log('clip save failed ' + errorKind(err.message));
   }
 }
 // One smart Download button for an item. On devices that can share files (iPhone, Android) images and
@@ -634,7 +634,7 @@ function clipJobRow(t) {
   const row = el('div', 'clip-job'); row.id = 'clipJob';
   const pc = Math.round(Math.max(0, Math.min(1, +t.pct || 0)) * 100);
   const top = el('div', 'clip-job-top');
-  top.append(el('b', null, t.title && t.title !== 'YouTube video' && t.title !== 'Video link' ? t.title : 'Fetching the video…'), el('span', null, pc + '%'));
+  top.append(el('b', null, t.title || 'Video'), el('span', null, pc + '%'));
   const bar = el('div', 'clip-job-bar'); const fill = el('i'); fill.style.width = Math.max(3, pc) + '%'; bar.append(fill);
   const sub = el('div', 'clip-job-sub', plainProgress(t.progress) || 'Starting');
   const stop = el('button', 'tool'); stop.type = 'button';
@@ -794,7 +794,7 @@ function buildIdeas() {
 }
 window.addEventListener('scroll', () => { $('#top').classList.toggle('scrolled', scrollY > 8); }, { passive: true });
 document.addEventListener('keydown', e => {
-  if (e.key === '/' && !lb.open && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); if (V.view === 'chat') $('#chatInput').focus(); else if (V.view === 'studio') T[cfg.mode].focus(); }
+  if (e.key === '/' && !lb.open && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); if (V.view === 'chat') $('#chatInput').focus(); else if (V.view === 'studio') T[cfg.mode]?.focus(); }
 });
 document.addEventListener('visibilitychange', () => {
   document.documentElement.classList.toggle('away', document.hidden);   // pauses the background animations (base.css)

@@ -42,8 +42,9 @@ if ($Remove) {
 
 $Uv = "$Root\tools\uv\uv.exe"
 if (-not (Test-Path -LiteralPath $Uv)) { throw "uv not found at $Uv (setup-audio.ps1 installs it)" }
-$env:UV_PYTHON_INSTALL_DIR = "$Root\tools\python"; $env:UV_CACHE_DIR = "$Root\tools\uv-cache"
+. "$PSScriptRoot\install-state.ps1"
 Stop-Search
+Use-OwnPython "$Dir\.venv"
 New-Item -ItemType Directory -Force $Dir | Out-Null
 
 Write-Host '1/4 Python 3.11 environment'

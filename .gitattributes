@@ -2,5 +2,20 @@
 # with patterns written for them. .cmd files need Windows line endings to run.
 * text=auto eol=lf
 *.cmd text eol=crlf
-# GitHub's ZIP downloads and releases carry their version in this file (gw\setup.ps1 Get-Version).
+# What GitHub packs, and get.ps1 downloads, carries its version in this file (gw\setup.ps1 Get-Version).
 desktop/VERSION text eol=lf export-subst
+# What reaches a person's PC: only what Northstar and its installer run, and the licenses. The rest (tests, guides, tools for
+# working on Northstar) is left out of what GitHub packs: an antivirus took a test for a virus and stopped an install. A new
+# file or folder at the top or in scripts/ stays out unless it is named here. scripts/file-list.py goes by these lines too.
+/* export-ignore
+/desktop -export-ignore
+/scripts -export-ignore
+/scripts/* export-ignore
+/scripts/install.ps1 -export-ignore
+/scripts/start-install.ps1 -export-ignore
+/Install.cmd -export-ignore
+/Uninstall.cmd -export-ignore
+/northstar-icon.ico -export-ignore
+/LICENSE -export-ignore
+/THIRD-PARTY-NOTICES.md -export-ignore
+/files.sha256 -export-ignore

@@ -46,18 +46,33 @@
 <link rel="apple-touch-startup-image" href="/startup-2732x2048.png" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
 <link rel="apple-touch-startup-image" href="/startup-2064x2752.png" media="(device-width: 1032px) and (device-height: 1376px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
 <link rel="apple-touch-startup-image" href="/startup-2752x2064.png" media="(device-width: 1032px) and (device-height: 1376px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
-<!-- The star's own look, inside the page: the first thing on the screen waits for no other file. Your color is --accent (Send-Page). -->
+<!-- The space's own look, inside the page: the first thing on the screen waits for no other file. Your color is --accent (Send-Page). -->
 <style>
 html { background: #07070a; }
-.splash { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; }
-.splash svg { width: 72px; height: 72px; fill: var(--accent, #ff5d8f); filter: drop-shadow(0 0 22px color-mix(in srgb, var(--accent, #ff5d8f) 75%, transparent)); transform-origin: 50% 45.83%; animation: splash-star 3.6s ease-in-out infinite; }   /* the star's middle is at 12,11 of its 24 by 24 box */
-.splash:not(.done) ~ * { visibility: hidden; }
+.ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  background: radial-gradient(90% 60% at 80% 0%, color-mix(in srgb, var(--rose, var(--accent, #ff5d8f)) 16%, transparent), transparent 70%), radial-gradient(70% 50% at 0% 100%, color-mix(in srgb, var(--violet, var(--accent, #8d6bff)) 12%, transparent), transparent 70%); }
+.ambient canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.splash { position: fixed; inset: 0; z-index: 120; font: 13px/1.45 system-ui, sans-serif; color: #928d9d; text-align: center; }
+.splash svg { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; translate: -50% -45.83%; fill: #fff; filter: drop-shadow(0 0 4px var(--accent, #ff5d8f)); transition: opacity .7s; }   /* the star far ahead, until space.js has drawn it there. Its middle is at 12,11 of its 24 by 24 box */
+.splash.drawn svg { opacity: 0; }
+.load { position: absolute; left: 24px; right: 24px; bottom: calc(11px + env(safe-area-inset-bottom, 0px)); opacity: 0; transition: opacity .26s; }
+.splash:is(.drawn, .failed):not(.ready) .load { opacity: 1; transition: opacity .9s .5s; }
+.load p { margin: 0; min-height: 1.45em; font-variant-numeric: tabular-nums; }   /* what is waited for and how much is in, or what is being installed (gw\install.ps1 Install-Line); under it, when nothing comes any more */
+.load p, .load span { transition: opacity .15s; }
+.load .turn { opacity: 0; }
+.load > i { display: none; width: 120px; height: 2px; margin: 0 auto 12px; border-radius: 2px; background: linear-gradient(var(--accent, #ff5d8f) 0 0) 0 0 / calc(var(--p, 0) * 100%) 100% no-repeat rgba(255,255,255,.13); }
+.splash:is(.calm, .off) .load > i { display: block; }
+.failed .load p { font-size: 15px; color: #d6d2de; }
+.failed .load #splashMore { margin-top: 4px; color: #a19daa; }
+.load button { min-height: 44px; margin-top: 16px; padding: 0 16px; border: 0; border-radius: 12px; background: #ece8f2; color: #17131d; font: 600 15px system-ui, sans-serif; animation: load-in .3s; }
+@keyframes load-in { from { opacity: 0; } }
+/* Until the page comes, only the space shows. opacity as well: a part of the page with visibility: visible would show through a hidden one. */
+.splash:not(.done) ~ * { visibility: hidden; opacity: 0; }
 .splash.done { display: none; }
-@keyframes splash-star { 0%, 50%, 100% { transform: none; opacity: 1; } 25% { transform: rotate(45deg) scale(.86); opacity: .65; } 75% { transform: rotate(-45deg) scale(.86); opacity: .65; } }   /* right, center, left, center */
-@media (prefers-reduced-motion: reduce) { .splash svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .splash svg { width: 72px; height: 72px; fill: var(--accent, #ff5d8f); opacity: .6; filter: drop-shadow(0 0 22px color-mix(in srgb, var(--accent, #ff5d8f) 75%, transparent)); } }
 </style>
 <script>
-// A stylesheet that doesn't arrive is asked for again, up to five times. The star stays until it is in (main.js), so the page never shows half styled.
+// A stylesheet that doesn't arrive is asked for again, up to five times. The loading screen stays until it is in (main.js), so the page never shows half styled.
 var stylesAgain = [];
 addEventListener('error', function (e) {
   var link = e.target; if (link.rel !== 'stylesheet' || link.again) return;
@@ -67,11 +82,12 @@ addEventListener('error', function (e) {
 </script>
 </head>
 <body data-view="studio">
-<div class="ambient" aria-hidden="true"><div class="starfield"><i></i></div></div>
-<!-- Shown first, in your color, until your own data is in (main.js). Goes by itself if a script fails (base.css). -->
-<div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg></div>
-<!-- After the star on purpose: a browser draws what stands before a stylesheet without waiting for it, and nothing after it. -->
-<link rel="stylesheet" href="/fonts.css">
+<div class="ambient" aria-hidden="true"><canvas id="haze"></canvas><canvas id="sky"></canvas></div>
+<!-- Shown first, until your own things are in (main.js). space.js draws it and brings the page in; without it, it goes by itself (base.css). -->
+<div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg><div class="load"><i></i><p id="splashText"></p><p id="splashMore" aria-live="off"></p><button type="button" id="splashAgain" hidden>Try again</button></div></div>
+<script src="/space.js" data-files="43"></script>
+<!-- After the space on purpose: a browser draws what stands before a stylesheet without waiting for it, and nothing after it. -->
+<link rel="stylesheet" href="/fonts.css" data-step="Loading styles">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/views.css">
@@ -119,6 +135,7 @@ addEventListener('error', function (e) {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/></svg>
       </button>
     </div>
+    <div class="inst" id="instBar" role="region" aria-label="Still being installed" hidden></div>
   </header>
 
   <main class="studio" id="create">
@@ -126,7 +143,7 @@ addEventListener('error', function (e) {
       <div class="canvas is-empty" id="canvas">
         <div class="hero" id="hero">
           <div class="hero-inner">
-            <span class="eyebrow"><i></i><span id="heroEyebrow">Running on your computer</span></span>
+            <span class="eyebrow"><i></i><span id="heroEyebrow">On your computer</span></span>
             <h1 id="heroTitle">Make light<br><em>out of words.</em></h1>
             <p id="heroText">Describe a scene and press Generate. Every image is saved to your computer and waits for you in your gallery.</p>
             <div class="ideas" id="ideas"></div>
@@ -394,23 +411,9 @@ addEventListener('error', function (e) {
       <div class="panel" data-panel="clip" role="tabpanel">
         <div class="panel-head"><h2>Clip <em>a video</em></h2><span class="model" data-label="clip">autoclip · local</span></div>
         <div class="field">
-          <div class="label"><span>Video</span><span id="clipSourceNote"></span></div>
-          <div class="seg" id="clipSources" role="group" aria-label="Where the video comes from"></div>
-        </div>
-        <div class="field" id="clipFileField" hidden>
-          <div class="label"><span>Video file</span><span id="clipFileState"></span></div>
+          <div class="label"><span>Upload a video</span><span id="clipFileState"></span></div>
           <div class="clip-file" id="clipFile"></div>
           <input type="file" id="clipFileInput" accept="video/*,.mp4,.mov,.m4v,.mkv,.webm,.avi" hidden>
-        </div>
-        <div class="field" id="clipLinkField">
-          <label class="label" for="clipUrl"><span>Video link</span><span id="clipUrlState"></span></label>
-          <div class="prompt-wrap">
-            <textarea id="clipUrl" class="text line" rows="1" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="YouTube link"></textarea>
-            <div class="prompt-tools">
-              <button class="tool" id="clipPaste" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="4" rx="1.5"/><path d="M9 6H7a2 2 0 00-2 2v11a2 2 0 002 2h10a2 2 0 002-2V8a2 2 0 00-2-2h-2"/></svg>Paste</button>
-              <button class="tool right" data-clear="clipUrl" type="button">Clear</button>
-            </div>
-          </div>
         </div>
         <div class="field">
           <div class="label"><span>How many clips</span><small>best moments first</small></div>
@@ -694,7 +697,7 @@ addEventListener('error', function (e) {
         <small>Takes effect next time Code loads</small>
       </div>
     </section>
-    <div class="sec-head"><h2>Your <em>projects</em></h2><span id="codeRoot">C:\Northstar\Code</span><button class="btn sm" id="codeManage" type="button">Manage</button></div>
+    <div class="sec-head"><h2>Your <em>projects</em></h2><span id="codeRoot">C:\Northstar\Code</span><button class="btn sm" id="codeSettings" type="button">Settings</button></div>
     <div class="proj-grid" id="projGrid"></div>
     <details class="tips-wrap" id="codeTips"><summary>How it works</summary>
     <div class="tips">
@@ -1116,7 +1119,8 @@ addEventListener('error', function (e) {
     </section>
     <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
     <section class="md-uninstall"><h4>Setup &amp; uninstall</h4>
-      <div class="md-end"><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button><span class="md-version" id="mdVersion"></span></div>
+      <div id="mdIcons" hidden></div>
+      <div class="md-end"><button class="btn" id="mdFeatures" type="button">Add or remove features</button><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button><span class="md-version" id="mdVersion"></span></div>
       <small class="md-note">Setup shows this computer's parts, your model and your choices again, so you can change any of them. Uninstall asks before it removes anything.</small>
     </section>
   </div>
@@ -1202,24 +1206,25 @@ addEventListener('error', function (e) {
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script src="/gw/ui.js"></script>
-<script src="/core.js"></script>
+<script src="/core.js" data-step="Loading core components"></script>
 <script src="/sky.js"></script>
 <script src="/qr.js"></script>
 <script src="/status.js"></script>
-<script src="/studio.js"></script>
+<script src="/install.js"></script>
+<script src="/studio.js" data-step="Loading Studio"></script>
 <script src="/archive.js"></script>
 <script src="/cad.js"></script>
 <script src="/cad-open.js"></script>
 <script src="/modelstates.js"></script>
 <script src="/views.js"></script>
-<script src="/chat-attach.js"></script>
+<script src="/chat-attach.js" data-step="Loading Chat"></script>
 <script src="/search.js"></script>
 <script src="/chat.js"></script>
 <script src="/talk.js"></script>
 <script src="/dictate.js"></script>
-<script src="/code.js"></script>
+<script src="/code.js" data-step="Loading Code"></script>
 <script src="/voice-control.js"></script>
-<script src="/notify.js"></script>
+<script src="/notify.js" data-step="Loading models and settings"></script>
 <script src="/cost.js"></script>
 <script src="/rank.js"></script>
 <script src="/fit.js"></script>

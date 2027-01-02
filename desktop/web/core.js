@@ -52,7 +52,7 @@ const PHONE = '(max-width: 640px)';
 const UI = window.NORTHSTAR_UI || {};
 // The app's name, from the brand block in the desktop config (C:\Northstar\Engine\config\northstar.json).
 // Your accent color (welcome screen; brand.accent in northstar.json). '' = the built-in colors. Styles: setup.css.
-function setAccent(hex) { const r = document.documentElement; if (hex) { r.dataset.accent = ''; r.style.setProperty('--accent', hex); } else { delete r.dataset.accent; r.style.removeProperty('--accent'); } }
+function setAccent(hex) { const r = document.documentElement; if (hex) { r.dataset.accent = ''; r.style.setProperty('--accent', hex); } else { delete r.dataset.accent; r.style.removeProperty('--accent'); } if (typeof Entrance !== 'undefined') Entrance.color(hex); }
 const BRAND = { appName: 'Northstar', shortName: 'Northstar', slug: 'northstar', ...(UI.brand || {}) };
 if (/^#[0-9a-f]{6}$/i.test(BRAND.accent || '')) setAccent(BRAND.accent);
 // How roomy the controls are (welcome screen > Your way; brand.density in northstar.json): '' = spacious (the original
@@ -85,7 +85,7 @@ const HERO = {
   video: ['Set it<br><em>in motion.</em>', 'Describe a shot, or start from one of your images, and the model turns it into a short clip. Video needs the strongest GPU.'],
   voice: ['Give it<br><em>a voice.</em>', 'Type a script and pick a voice. Add your own from a short recording; it stays on your computer.'],
   music: ['A song<br><em>in a minute.</em>', 'Describe the style, write lyrics or let the model write them, and the model composes the track.'],
-  clip: ['Long video in,<br><em>short clips out.</em>', 'Paste a YouTube link, or upload a video. ' + BRAND.appName + ' finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.'],
+  clip: ['Long video in,<br><em>short clips out.</em>', 'Upload a video. ' + BRAND.appName + ' finds the best moments, keeps the speaker in frame and burns in captions. Download the clips right here, on any device.'],
   cad: ['Turn ideas<br><em>into objects.</em>', 'Describe a part in plain words and your Chat model writes it as CAD code: exact sizes, STEP for CAD, STL or 3MF for printing, and a dimension you change rebuilds in seconds. Or use your own text-to-3D model for organic shapes, as a mesh.']
 };
 const RATIOS = [['1:1',1,1],['4:5',4,5],['3:4',3,4],['2:3',2,3],['9:16',9,16],['4:3',4,3],['3:2',3,2],['16:9',16,9],['21:9',21,9]];
@@ -146,19 +146,8 @@ const CLIP_STYLE_NOTE = { bold_pop: 'big words, the spoken one pops', karaoke_fi
 // A target becomes a range the Chat model is told to pick within; clips still end on a full sentence.
 const CLIP_LENS = [0, 15, 20, 30, 45, 60, 75, 90];
 const clipLenRange = t => t ? [Math.round(t * 0.7), Math.max(Math.round(t * 1.3), Math.round(t * 0.7) + 5)] : null;
-const CLIP_SOURCES =[['link', 'YouTube link'], ['file', 'Upload a video']];
-const CLIP_SOURCE_NOTE = { link: 'your computer downloads it', file: 'from this device, up to 4 GB' };
 const CLIP_EXT = /\.(mp4|mov|m4v|mkv|webm|avi)$/i;
 const CLIP_MAX = 4 * 1024 ** 3;
-// A YouTube video link the gateway accepts (watch, youtu.be, Shorts, live).
-const CLIP_YT = /^https:\/\/(www\.|m\.|music\.)?(youtube\.com\/(watch\?|shorts\/|live\/)|youtu\.be\/)[\w\-?=&%.#\/]+$/;
-// Only YouTube links (other video: download it and use Upload a video). Share links were removed 2026-12-10.
-const CLIP_YT_HOST = /^https:\/\/[^\/]*(youtube\.com|youtu\.be)([:\/]|$)/i;
-function clipUrlOk(v) { return v.length <= 400 && CLIP_YT.test(v); }
-function clipUrlKind(v) {
-  if (clipUrlOk(v)) return 'YouTube video';
-  return CLIP_YT_HOST.test(v) ? 'not a YouTube video link' : 'YouTube links only: use Upload a video for other videos';
-}
 const VOICE_TAGS = ['[laugh]', '[chuckle]', '[sigh]', '[gasp]', '[cough]', '[clear throat]', '[sniff]', '[groan]', '[shush]'];
 const IDEAS = {
   image: [
@@ -241,7 +230,7 @@ const DEFAULTS = {
   video: { prompt: '', shape: '16:9', res: '480', len: '2', steps: 20, seed: '', seedLock: false, srcId: null },
   voice: { text: '', voice: '', temp: 0.8, scriptOn: true, scriptIdx: 0, scriptText: '' },
   music: { prompt: '', lyrics: '', instrumental: false, auto: true, duration: 60, seed: '', seedLock: false },
-  clip: { prompt: '', count: 3, ratio: '9:16', style: 'bold_pop', source: 'link', len: 0 },
+  clip: { count: 3, ratio: '9:16', style: 'bold_pop', len: 0 },
   cad: { prompt: '', tries: 3, limit: 60, write: 600, think: false, check: true, from: null, writer: '', kind: 'code', mesh: '', size: 100, unit: 'mm', meshStop: 600, preview: true, srcId: null }
 };
 const cfg = (() => {
@@ -369,7 +358,6 @@ function coverBg(it) { const h = hue(it.id); return `linear-gradient(135deg, hsl
 // The tools' own error text, turned into what happened and what to try. The original goes to the desktop log.
 const PLAIN_ERRORS = [
   [/no speech (was )?detected/i, "This video has no talking to caption (it may be mostly music). Try a video where people speak."],
-  [/sign in to confirm|sign-in check|not a bot/i, "YouTube wants to check you're not a bot. Try again later, or save the video and upload the file instead."],
   [/being used by another process|file is in use|sharing violation/i, 'That file is still open somewhere, maybe playing on another device. Close it and try again.'],
   [/out of memory|\boom\b|cudaMalloc failed|failed to allocate/i, "The GPU ran out of memory. Close games or other GPU apps (or unload with the power button), then try again."],
   [/llama-server exited|chat model stopped while answering/i, 'The chat model stopped unexpectedly. Press Regenerate to try again.'],
@@ -379,8 +367,13 @@ const PLAIN_ERRORS = [
   [/cannot find an overload|cannot convert|you cannot call a method on a null/i, 'Something went wrong on your computer. Try again. If it keeps happening, the details are in the Northstar log.'],
 ];
 function plainError(msg) { const s = String(msg || ''); for (const [re, say] of PLAIN_ERRORS) if (re.test(s)) return say; return s; }
+// What the log gets of an error: the plain sentence, or the kind and how it begins. Never what an engine or a file said: that can be your words.
+function errorKind(msg) {
+  const s = String(msg || ''), known = PLAIN_ERRORS.find(([re]) => re.test(s)), kind = s.match(/\bHTTP \d{3}\b|\b[A-Z]\w{2,40}(?:Error|Exception)\b/);
+  return known ? known[1] : `${s.split(/[:\n(]/)[0].replace(/(["'“‘]).*?["'”’]/g, '...').slice(0, 60)}${kind ? ' (' + kind[0] + ')' : ''}`;
+}
 function toast(msg, kind = 'ok', ms = 3600, action) {
-  if (kind === 'error') { Dbg.log('error shown: ' + msg); msg = plainError(msg); }   // raw text lands in chat-debug.log
+  if (kind === 'error') { Dbg.log('error shown: ' + errorKind(msg)); msg = plainError(msg); }
   const t = el('div', 'toast ' + kind); t.append(el('i'), el('span', null, msg));
   if (action) {   // e.g. { label: 'Undo', fn }: one tap, then the toast goes
     const a = el('button', 't-act', action.label); a.type = 'button';

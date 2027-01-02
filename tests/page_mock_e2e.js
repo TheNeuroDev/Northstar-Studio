@@ -123,7 +123,7 @@ async function fakeGateway(route, mode) {
     for (const mode of ['up', 'down']) {
       const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
       await ctx.route('**/*', r => fakeGateway(r, mode));
-      const page = await ctx.newPage(); const errs = [];
+      const page = await require('./arrive')(ctx.newPage()); const errs = [];
       page.on('pageerror', e => errs.push(String(e).slice(0, 200)));
       const shot = async tag => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${name}-${mode}-${tag}.png`) }); };
       await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
@@ -146,6 +146,8 @@ async function fakeGateway(route, mode) {
       check(await page.isVisible('#notifySheet') && !(await page.isChecked('#ntOn')) && !(await page.isVisible('#ntSetup')), `${name}: phone pings open from the bell, off by default`);
       await page.evaluate(() => document.querySelector('#ntOn').click());
       check(await page.isVisible('#privSheet'), `${name}: turning pings on asks before leaving private mode`);
+      // The open sheet asks the gateway again every 5 seconds, also behind this question: a yes after that still counts.
+      await page.evaluate(() => Notify.load());
       await page.click('#privYes');
       await page.waitForFunction(() => !document.querySelector('#ntSetup').hidden, null, { timeout: 3000 }).catch(() => {});
       check(NT.on && (await page.textContent('#ntTopic')) === NT.topic && await page.isHidden('#ntSrvNote'), `${name}: pings on, the topic shows`);
@@ -266,6 +268,12 @@ async function fakeGateway(route, mode) {
       await page.evaluate(() => document.querySelector('#agExplain').click()); await until(() => AGENT.explain === true);
       await page.waitForFunction(() => /Walled off/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
       check(/Walled off/.test(await page.textContent('#agWall')) && /Code folder/.test(await page.textContent('#agNoFenceTitle')), `${name}: with the agent user the wall shows on`);
+      AGENT.wall_open = ['E:\\ (exFAT)'];
+      await page.evaluate(() => document.querySelector('#agExplain').click()); await until(() => AGENT.explain === false);
+      await page.waitForFunction(() => /exFAT/.test(document.querySelector('#agWall').textContent), null, { timeout: 3000 }).catch(() => {});
+      check(/Walled off.*can't cover E:\\ \(exFAT\)/.test(await page.textContent('#agWall')), `${name}: and a memory card it can't cover is named`);
+      AGENT.wall_open = [];
+      await page.evaluate(() => document.querySelector('#agExplain').click()); await until(() => AGENT.explain === true);
       check(await page.isVisible('#agAdminRow') && await page.isDisabled('#agAdmin'), `${name}: admin switch waits for the wall switch`);
       check(/runs without administrator rights/.test(await page.textContent('#agAdminNote')), `${name}: without admin rights itself, Northstar says the admin switch gives the agent none`);
       await page.fill('#agFolderNew', 'D:\\Photos'); await page.click('#agFolderAdd');

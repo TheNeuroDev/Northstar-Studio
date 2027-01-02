@@ -27,7 +27,7 @@
 #   POST /gw/talk/say {text, voice} -> {wav, sr, seconds, ms, engine, fallback}   one sentence of speech, answered at
 #        once: Chatterbox (GPU) for your voices when it is loaded and free, else Kokoro (CPU) stands in
 #   POST /gw/music    {prompt, lyrics, duration, instrumental, auto_lyrics, seed} -> {task}
-#   POST /gw/clip     {url|upload, count, style, ratio, min?, max?} -> {task}   video link or upload -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
+#   POST /gw/clip     {upload, count, style, ratio, min?, max?} -> {task}   uploaded video -> short clips (min/max: clip length range, s) (gw\clip.ps1; needs engine llm)
 #   POST /gw/clip/cancel {task}
 #   POST /gw/cad      {prompt, from?, params?, tries?, limit?, write?, think?, check?} -> {task}   Studio > 3D Models: CAD part (gw\cad.ps1; a prompt needs engine llm), or {mesh: id, prompt, image?, size?} for a mesh model (gw\mesh.ps1; frees the GPU)
 #   POST /gw/cad/cancel {task}
@@ -51,6 +51,8 @@
 #   GET  /gw/picker?feature=image, POST /gw/picker/install {id} | skip {feature, skip}   Studio model picks searched live (gw\picker.ps1)
 #   GET  /gw/picker?feature=music|voice, POST /gw/picker/install-audio {id, language}   Music and Voice picks (gw\picker-audio.ps1)
 #   GET  /gw/setup, POST /gw/setup {done, appName, accent, density, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
+#   POST /gw/install {key, do: add|skip}   parts still being installed; how far they are: /gw/status install (gw\install.ps1)
+#   GET  /gw/shortcuts, POST /gw/shortcuts {desktop, start}   this computer's icons on the Desktop and in the Start menu, its own user only (gw\setup.ps1)
 #   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project
@@ -147,6 +149,7 @@ function Get-UiConfig {
     if (-not $r.fallbackProfile) { $r.fallbackProfile = $first }
     if (-not $r.labels.Contains('edit') -and $r.labels.Contains($r.editProfile)) { $r.labels['edit'] = $r.labels[$r.editProfile] }
     $r.brand = $Brand
+    $r.parts = [ordered]@{}; if ($InstallSizes) { foreach ($k in $InstallParts.Keys) { $r.parts[$k] = [long]$InstallSizes[$k][0] } }   # what each part downloads, for the buttons that add one
     $r.video = if ($Profiles.Contains('video') -and $Profiles['video'].video) { $Profiles['video'].video } else { $null }   # fps, inputs, res (gw\picker.ps1)
     return $r
 }
@@ -177,8 +180,14 @@ $Quick = New-Object System.Net.Http.HttpClient       # readiness checks
 $Quick.Timeout = [TimeSpan]::FromSeconds(2)
 
 $LogLines = 0
+# A log holds no text of yours: no chats, prompts, lyrics or file contents. Windows repeats them in its errors: a text that isn't
+# JSON comes back whole behind the place where reading stopped ("... (12): {the whole chat}"), a wrong value in quotes.
+function Log-Text($msg) {
+    $t = ([string]$msg) -replace '(?s)\((\d+)\): .*$', '($1)' -replace '(?s)JSON primitive: .*$', 'JSON primitive' -replace '(?s)"[^"]{60,}"', '"..."' -replace '(?s)convert value ".*?" to', 'convert a value to' -replace '[\x00-\x1f\x7f]+', ' '
+    return $t.Substring(0, [Math]::Min(400, $t.Length))
+}
 function Log($msg) {
-    try { [IO.File]::AppendAllText("$LogDir\gateway.log", "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg`r`n", $Utf8) } catch {}
+    try { [IO.File]::AppendAllText("$LogDir\gateway.log", "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $(Log-Text $msg)`r`n", $Utf8) } catch {}
     if ((++$script:LogLines % 500) -eq 0 -and (Get-Command Rotate-Log -ErrorAction SilentlyContinue)) { Rotate-Log "$LogDir\gateway.log" }   # gw\health.ps1
 }
 if ($ModelsCfg.error) { Log "models: $($ModelsCfg.error)" }
@@ -194,6 +203,7 @@ function JsonBody($obj) {
 . "$Root\gw\engines.ps1"
 
 . "$Root\gw\tasks.ps1"
+if (-not (Engine-Running).music) { Clear-MusicLeftovers }   # after a power cut, say
 
 . "$Root\gw\http.ps1"
 
@@ -294,7 +304,7 @@ function Start-LlmProxy($ctx, $target, $chat, $extra = '') {
 }
 # Chat: answers that survive a dropped connection.
 . "$Root\gw\llmstream.ps1"
-# Studio > Clip: YouTube link -> short clips with autoclip (C:\Northstar\Engine\clip, tools\setup-clip.ps1).
+# Studio > Clip: an uploaded video -> short clips with autoclip (C:\Northstar\Engine\clip, tools\setup-clip.ps1).
 . "$Root\gw\clip.ps1"
 # Studio > 3D Models: CAD parts (CadQuery in C:\Northstar\Engine\cad, tools\setup-cad.ps1; scripts written by the Chat model).
 . "$Root\gw\cad.ps1"
@@ -312,6 +322,7 @@ function Start-LlmProxy($ctx, $target, $chat, $extra = '') {
 . "$Root\gw\fit.ps1"      # model picks for this PC's hardware (llmfit) + a Hugging Face repo's GGUF files
 . "$Root\gw\picker.ps1"   # Studio model picks searched live (setup's Your Studio step)
 . "$Root\gw\picker-audio.ps1"   # Music and Voice picks: their engine's own models (after picker.ps1)
+. "$Root\gw\install.ps1"  # what is still being installed (before setup.ps1, which shows it)
 . "$Root\gw\setup.ps1"    # first start: the welcome screen's checks and settings
 . "$Root\gw\remote.ps1"   # optional phone and laptop access: the welcome screen's Tailscale card
 . "$Root\gw\agentguard.ps1"
@@ -376,12 +387,13 @@ while ($listener.IsListening) {
         $task = $listener.GetContextAsync()
         $Lap.Restart()
         try { Begin-Request $ctx } catch {
-            Log "error on $($ctx.Request.HttpMethod) $($ctx.Request.Url.PathAndQuery): $_"
+            Log "error on $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath): $_"
             try { Send-Json $ctx 500 @{ error = "$_" } } catch {}
         }
         Lap-Check "request $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath)"
     }
     $Lap.Restart(); try { Tick-Switch } catch { Log "switch error: $_"; if ($script:Switch) { $script:Switch.stage = 'error'; $script:Switch.error = "$_" } }; Lap-Check 'Tick-Switch'
+    try { Tick-Install } catch { Log "install error: $_" }; Lap-Check 'Tick-Install'
     try { Tick-Tasks } catch { Log "task error: $_" }; Lap-Check 'Tick-Tasks'
     try { Tick-Energy } catch { Log "energy error: $_" }; Lap-Check 'Tick-Energy'
     try { Tick-Notify } catch { Log "notify error: $_" }; Lap-Check 'Tick-Notify'
@@ -394,6 +406,6 @@ while ($listener.IsListening) {
     if ((Get-Date) -ge $nextPoll) {
         if ($Pending.Count) { $Lap.Restart(); try { Poll-Pending } catch { Log "poll error: $_" }; Lap-Check 'Poll-Pending' }
         $nextPoll = (Get-Date).AddSeconds(1)
-        if ((Get-Date) -ge $nextPrune) { $nextPrune = (Get-Date).AddDays(1); try { Prune-Trash } catch { Log "trash prune error: $_" }; Rotate-Log "$LogDir\gateway.log" }
+        if ((Get-Date) -ge $nextPrune) { $nextPrune = (Get-Date).AddDays(1); try { Prune-Trash } catch { Log "trash prune error: $_" }; Rotate-Log "$LogDir\gateway.log"; Prune-Logs }
     }
 }

@@ -3,7 +3,7 @@
 #   GET /gw/health   read-only, no GPU, cached for 60 s
 #   {status: ok|warn, problems: [plain-English lines], version, deployed, started, uptime_h, disk_free_gb, errors_24h,
 #    last_errors: [up to 8 log lines], folders: {MB per folder}, strays: [leftover helper processes], logs: {MB}}
-# The weekly check and tests\smoke.ps1 read it. Log rotation lives here too.
+# The weekly check and tests\smoke.ps1 read it. pid is the gateway's own process, for tests\northstar_processes.ps1. Log rotation lives here too.
 $GatewayStarted = Get-Date
 $HealthCache = @{ at = [DateTime]::MinValue; value = $null }
 
@@ -14,6 +14,12 @@ function Rotate-Log($file, [long]$max = 10MB, [int]$keep = 5) {
         for ($i = $keep - 1; $i -ge 1; $i--) { if (Test-Path -LiteralPath "$file.$i") { Move-Item -LiteralPath "$file.$i" "$file.$($i + 1)" -Force } }
         Move-Item -LiteralPath $file "$file.1" -Force
     } catch {}
+}
+# Each Clip, 3D and mesh job has a log of its own, and Music's and the search's can be from before they were told to write no text.
+# One that nothing has written to for a week goes; one in use can't.
+function Prune-Logs {
+    Get-ChildItem -Path "$LogDir\clip-*.log", "$LogDir\cad-*.log", "$LogDir\mesh-*.log", "$LogDir\music-server.log*", "$Root\search\searxng.log" -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne 'clip-setup.log' -and $_.Name -ne 'cad-setup.log' -and $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 function Tail-Lines($file, [long]$bytes = 2MB) {
     if (-not (Test-Path -LiteralPath $file)) { return @() }
@@ -52,7 +58,7 @@ function Health {
     # Helper processes with no job to belong to (a cancel or crash that didn't clean up).
     $strays = @()
     if (-not (Clip-Running)) {
-        $strays = @(Get-CimInstance Win32_Process -Filter "Name='yt-dlp.exe' OR Name='ffmpeg.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
+        $strays = @(Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -ne 'python.exe' -or $_.CommandLine -like '*clip_run.py*' } |
             ForEach-Object { "$($_.Name) pid $($_.ProcessId), started $(if ($_.CreationDate) { $_.CreationDate.ToString('MMM d HH:mm') })" })
         # ffmpeg is also used by the music engine while it saves a song
@@ -72,7 +78,7 @@ function Health {
         status = [string]$(if ($problems.Count) { 'warn' } else { 'ok' }); problems = [string[]]@($problems | ForEach-Object { [string]$_ })
         version = [string](Get-Version); deployed = [string]$deployed; started = $GatewayStarted.ToString('yyyy-MM-dd HH:mm:ss'); uptime_h = [double][Math]::Round(((Get-Date) - $GatewayStarted).TotalHours, 1)
         disk_free_gb = [double]$free; errors_24h = [int]$errs.Count; last_errors = [string[]]@($errs | Select-Object -Last 8 | ForEach-Object { [string]$_ })
-        folders = $folders; strays = [string[]]@($strays | ForEach-Object { [string]$_ }); logs = $logs; checked = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        pid = [int]$PID; admin = [bool]$IsAdmin; folders = $folders; strays = [string[]]@($strays | ForEach-Object { [string]$_ }); logs = $logs; checked = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
     }
     $HealthCache.at = Get-Date; $HealthCache.value = $v
     return $v

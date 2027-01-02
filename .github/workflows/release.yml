@@ -1,37 +1,78 @@
-# Publishes a release when a version tag is pushed: git tag v0.1.0 && git push origin v0.1.0
-# The release holds a ZIP of the repo at that tag (what "Code > Download ZIP" gives, under a versioned name) and
-# SHA256SUMS.txt, so a download can be checked: (Get-FileHash .\northstar-studio-v0.1.0.zip).Hash in PowerShell.
-# Release notes are GitHub's own list of the PRs merged since the last tag. See docs/RELEASING.md.
-name: Release
+# When a release is published: builds the program from the release's tag, writes the list of the release's files, signs the
+# list with Northstar's key and attaches all three to the release. The install line (get.ps1) takes a release only with
+# this list, once a key is written there. How to release, and how the key is made: docs\RELEASING.md.
+# A pre-release counts: publish one first, let this attach the files, and only then make it the newest release.
+name: Release files
 
 on:
-  push:
-    tags: ['v*']
+  release:
+    types: [published]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  files:
+    name: Build, list and sign
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # to attach the three files to the release, nothing else
+    env:
+      CARGO_TERM_COLOR: never
+      TAG: ${{ github.event.release.tag_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
 
-      - name: Build the ZIP and its checksum
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          case "$TAG" in v[0-9]*) ;; *) echo "Tag $TAG is not a version (v1.2.3)"; exit 1 ;; esac
-          name="northstar-studio-$TAG"
-          git archive --format=zip --prefix="$name/" -o "$name.zip" "$GITHUB_SHA"
-          sha256sum "$name.zip" > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+      # rust-toolchain.toml says which version; rustup is on the image.
+      - name: Rust
+        shell: bash
+        working-directory: engine-room
+        run: rustup show active-toolchain || rustup toolchain install
 
-      - name: Publish the release
+      # The program carries the release's own name (build.rs reads NORTHSTAR_TAG), so the page shows it.
+      - name: Build the program
+        shell: pwsh
+        working-directory: engine-room
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+[0-9A-Za-z.-]*$') { throw "A release's tag must be a version like v1.0.0, not '$env:TAG'." }
+          $env:NORTHSTAR_TAG = $env:TAG
+          cargo build --locked --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory ..\release | Out-Null
+          Copy-Item target\release\northstar.exe ..\release\northstar-windows-x64.exe
+          & ..\release\northstar-windows-x64.exe version
+
+      - name: List and sign
+        shell: pwsh
+        env:
+          NORTHSTAR_RELEASE_KEY: ${{ secrets.NORTHSTAR_RELEASE_KEY }}
+        run: |
+          $commit = (git rev-parse HEAD).Trim()
+          .\scripts\release-list.ps1 make -Tag $env:TAG -Commit $commit -Files release\northstar-windows-x64.exe -Out release\release.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      # The list must pass the very check of the install line, with the key that is written in get.ps1 at this tag.
+      - name: Check it as the install line will
+        shell: pwsh
+        run: |
+          $commit = (git rev-parse HEAD).Trim()
+          $key = [regex]::Match([IO.File]::ReadAllText('get.ps1'), "(?m)^\s*\`$Signer = '([A-Za-z0-9+/=]*)'").Groups[1].Value
+          if (-not $key) { throw 'get.ps1 has no key yet ($Signer), so nobody could check this release. Write the public half there first (docs\RELEASING.md).' }
+          .\scripts\release-list.ps1 check -List release\release.json -Key $key -Tag $env:TAG -Commit $commit -Files release\northstar-windows-x64.exe
+          if ($LASTEXITCODE) { throw 'The list is not signed with the key in get.ps1: the secret NORTHSTAR_RELEASE_KEY and $Signer are not two halves of one key.' }
+
+      - name: Attach the files to the release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" "northstar-studio-$TAG.zip" SHA256SUMS.txt --title "Northstar Studio $TAG" --generate-notes --verify-tag
+        run: |
+          gh release upload $env:TAG release\northstar-windows-x64.exe release\release.json release\release.json.sig --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

@@ -17,7 +17,7 @@ const GATE = path.join(__dirname, '..', 'desktop', 'tools', 'code-gate.js');
 const SHOTS = process.env.SHOTS ? path.join(__dirname, 'shots') : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ORIGIN = 'https://northstar.test', WS = ORIGIN + ':8443';
-const BUN = process.env.BUN || [process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun.exe'), process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun')].find(f => f && fs.existsSync(f));
+const BUN = process.env.BUN || [process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun.exe'), process.env.NODE_PATH && path.join(process.env.NODE_PATH, 'bun', 'bin', 'bun'), process.versions.bun && process.execPath, process.env.NORTHSTAR_GATE_EXE].find(f => f && fs.existsSync(f));   // the last two: on a computer that runs Northstar (tests\find_node.ps1)
 if (!BUN) { console.log('skipped: Bun not found (cd %TEMP%\\northstar-e2e && npm i bun, or set BUN)'); process.exit(3); }
 
 // ---- fake OpenCode: a page that preloads two big files, then fetches its chat view and shows a message box ----
@@ -119,7 +119,7 @@ const watch = () => new Promise(done => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ns-gate-test-')); fs.mkdirSync(path.join(root, 'secrets'));
   for (const [f, v] of [['opencode-username.txt', USER], ['opencode-password.txt', PASS], ['opencode-server-key.txt', KEY]]) fs.writeFileSync(path.join(root, 'secrets', f), v);
   fs.mkdirSync(path.join(root, 'config')); fs.writeFileSync(path.join(root, 'config', 'northstar.json'), JSON.stringify({ publicHost: 'northstar.test', allowedTailnetUsers: ['*'] }));   // who may come in has a test of its own
-  const gate = spawn(BUN, [GATE], { env: { ...process.env, NORTHSTAR_ROOT: root, NORTHSTAR_GATE_PORT: String(gatePort), NORTHSTAR_GATE_UPSTREAM: `http://127.0.0.1:${upPort}` }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const gate = spawn(BUN, [GATE], { env: { ...process.env, BUN_BE_BUN: '1', NORTHSTAR_ROOT: root, NORTHSTAR_GATE_PORT: String(gatePort), NORTHSTAR_GATE_UPSTREAM: `http://127.0.0.1:${upPort}` }, stdio: ['ignore', 'pipe', 'pipe'] });
   let gateErr = ''; gate.stderr.on('data', d => { gateErr += d; });
   let browser;
   try {
@@ -150,7 +150,7 @@ const watch = () => new Promise(done => {
     for (const [sz, dev] of Object.entries({ desktop: { viewport: { width: 1366, height: 860 } }, phone: { ...devices['iPhone 13'] } })) {
       const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', ignoreHTTPSErrors: true });
       await ctx.route('**/*', routes(gatePort));
-      const page = await ctx.newPage(); const errs = [];
+      const page = await require('./arrive')(ctx.newPage()); const errs = [];
       if (process.env.DBG) { page.on('console', m => console.log('console[' + m.type() + ']', m.text().slice(0, 300))); await ctx.addInitScript(() => addEventListener('error', e => console.log('ERR ' + location.href + ' ' + (e.error && e.error.stack || e.message)))); }
       page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
       await page.goto(ORIGIN + '/#code', { waitUntil: 'domcontentloaded' });

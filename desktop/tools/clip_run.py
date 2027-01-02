@@ -1,7 +1,7 @@
 """Run one autoclip job for Northstar Studio's Clip mode and report progress as JSON.
 
 Started by the gateway (gw\\clip.ps1) with the Clip engine's own Python (C:\\Northstar\\Engine\\clip\\.venv, see
-tools\\setup-clip.ps1). It does what `autoclip clip <url>` does, but writes its progress to a small
+tools\\setup-clip.ps1). It does what `autoclip clip <file>` does, but writes its progress to a small
 JSON file the gateway polls instead of drawing a terminal progress bar:
 
     {"status": "running|done|failed|cancelled", "stage": "...", "message": "...", "progress": 0.42,
@@ -10,12 +10,9 @@ JSON file the gateway polls instead of drawing a terminal progress bar:
 
 Cancel: create <status file>.cancel and the job stops within about a second (see watch_cancel).
 
-Every job deletes autoclip's copy of the video and the job's work files when it ends, whatever the outcome (the
-gateway copies the finished clips into Studio, then removes the exports). Uploaded videos (NORTHSTAR_CLIP_UPLOAD=1)
-are moved, not copied, into autoclip's media store, and the gateway removes the upload folder.
-
-Sources: a YouTube link, or an uploaded video. (Share links from Dropbox, Drive, OneDrive and Frame.io were
-removed 2026-12-10 to keep Clip simple.)
+Every job deletes autoclip's copy of the video, its database and the job's work files when it ends, whatever the outcome (the
+gateway copies the finished clips into Studio, then removes the exports). The uploaded video is moved, not copied,
+into autoclip's media store, and the gateway removes the upload folder. An uploaded file is the only source.
 """
 
 from __future__ import annotations
@@ -44,7 +41,7 @@ def _child_pids() -> list[int]:
                     ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
                     ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_char * 260)]
 
-    k = ctypes.windll.kernel32
+    k = ctypes.WinDLL("kernel32")   # its own: a cancel asks from two threads at once, and ctypes.windll shares the argtypes set below
     k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
     k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
     k.Process32First.argtypes = k.Process32Next.argtypes = [ctypes.c_void_p, ctypes.POINTER(Entry)]
@@ -67,7 +64,7 @@ def _child_pids() -> list[int]:
 
 
 def _kill_children() -> None:
-    """End every child process (ffmpeg under yt-dlp, autoclip's ffmpeg/ffprobe) with its own children."""
+    """End every child process (autoclip's ffmpeg/ffprobe) with its own children."""
     import subprocess
     for pid in _child_pids():
         try:
@@ -80,8 +77,7 @@ def _kill_children() -> None:
 def watch_cancel(cancel_path: Path, finished: threading.Event, hard_stop) -> None:
     """Stop the job within about a second of Cancel, whatever it is doing.
 
-    autoclip only checks for cancel between pipeline steps, and the YouTube download (yt-dlp, in this process)
-    never checks at all. So: interrupt the main thread (KeyboardInterrupt, caught in main() as a cancel, which
+    autoclip only checks for cancel between pipeline steps. So: interrupt the main thread (KeyboardInterrupt, caught in main() as a cancel, which
     then deletes the partial files) and end the child processes it may be waiting on, which would otherwise
     hold off the interrupt until they finish on their own. If the main thread is stuck inside native code
     (Whisper, model loading) and has not wound down after 3 seconds, hard_stop() reports the cancel and exits.
@@ -95,7 +91,7 @@ def watch_cancel(cancel_path: Path, finished: threading.Event, hard_stop) -> Non
         if finished.is_set():
             return
         _thread.interrupt_main()
-        for _ in range(3):   # children started just after the first sweep, e.g. yt-dlp's merge step
+        for _ in range(3):   # children started just after the first sweep
             _kill_children()
             if finished.wait(1.0):
                 return
@@ -153,7 +149,7 @@ def clip_words(job_id: str):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default=os.environ.get("NORTHSTAR_CLIP_SOURCE", ""),
-                    help="YouTube URL or local media file (default: $NORTHSTAR_CLIP_SOURCE, which the gateway sets)")
+                    help="the video file (default: $NORTHSTAR_CLIP_SOURCE, which the gateway sets)")
     ap.add_argument("--status", required=True, help="JSON progress file to write")
     ap.add_argument("--count", type=int, default=3)
     ap.add_argument("--style", default="")
@@ -163,12 +159,10 @@ def main() -> int:
     a = ap.parse_args()
     if not a.source:
         ap.error("no source: pass --source or set NORTHSTAR_CLIP_SOURCE")
-    upload = os.environ.get("NORTHSTAR_CLIP_UPLOAD") == "1"
 
     status_path = Path(a.status)
     cancel_path = Path(str(status_path) + ".cancel")
-    state: dict = {"status": "running", "stage": "prepare" if upload else "download",
-                   "message": "Reading your video" if upload else "Fetching the video",
+    state: dict = {"status": "running", "stage": "prepare", "message": "Reading your video",
                    "progress": 0.0, "title": "", "clips": [], "error": None, "pid": os.getpid()}
     last = [0.0]
 
@@ -193,8 +187,9 @@ def main() -> int:
 
     write(True)
     cleanup: list[Path] = []
+    closers: list = []
     # Anything this job adds to autoclip's media / work / exports folders (only one job runs at a time) goes
-    # when it does not finish: a cancelled YouTube download is not in `cleanup` yet, its .part files are here.
+    # when it does not finish: what a cancel left half made is not in `cleanup` yet.
     home = Path(os.environ.get("AUTOCLIP_HOME", Path.home() / ".autoclip"))
     before = {sub: {d.name for d in (home / sub).iterdir()} if (home / sub).is_dir() else set()
               for sub in ("media", "work", "exports")}
@@ -223,6 +218,12 @@ def main() -> int:
         from autoclip.pipeline import export, ingest, runner
 
         _no_thinking()
+        # autoclip writes the clips' titles, first words and the video's name into a database for a history that Northstar
+        # doesn't show. They belong in Northstar's own store only, so it lies in the work files and goes with them.
+        records = paths.work_dir() / f"records-{new_id()}"
+        paths.db_path = lambda: records / paths.DB_NAME
+        cleanup.append(records)
+        closers.append(db.reset_connections)   # Windows deletes no open file
         db.init()
         settings = config.load()
         if a.count:
@@ -237,13 +238,9 @@ def main() -> int:
             settings.clips.max_duration_s = max(a.max, settings.clips.min_duration_s + 5)
 
         base = 0.03   # how much of the bar getting the video takes
-        if ingest.is_youtube_url(a.source):
-            source = ingest.ingest_youtube(a.source, settings.ingest)
-            cleanup.append(paths.source_media_dir(source.id))   # clips are copied to Studio: the download isn't needed after
-        else:
-            src = Path(a.source)
-            source = ingest.ingest_file(src, move=upload, title=src.stem if upload else None)
-            cleanup.append(paths.source_media_dir(source.id))
+        src = Path(a.source)
+        source = ingest.ingest_file(src, move=True, title=src.stem)
+        cleanup.append(paths.source_media_dir(source.id))
         store.create_source(source)
         state["title"] = source.title or ""
         state["duration"] = source.duration_s
@@ -291,16 +288,15 @@ def main() -> int:
             state.update(status="cancelled", message="Cancelled", error="Cancelled.")
         else:
             msg = str(exc).strip() or name
-            if "Sign in to confirm" in msg or "bot" in msg.lower():
-                msg = ("YouTube asked for a sign-in check. Try again later, or set ingest.cookies_from_browser "
-                       "in the clip engine's home\\config.json. " + msg)
             state.update(status="failed", error=msg[:600])
             traceback.print_exc()
     finished.set()
-    if state["status"] != "done":   # partial downloads, work files and exports of a failed or cancelled job
+    if state["status"] != "done":   # work files and exports of a failed or cancelled job
         _kill_children()   # a cancel's children may still hold their files open
         cleanup.extend(leftovers())
-    for d in cleanup:   # an uploaded video is private, and downloads pile up: don't leave copies behind
+    for close in closers:
+        close()
+    for d in cleanup:   # an uploaded video is private: don't leave copies behind
         shutil.rmtree(d, ignore_errors=True)
     write(True)
     return 0 if state["status"] == "done" else 1

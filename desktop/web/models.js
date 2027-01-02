@@ -138,6 +138,11 @@ const Models = (() => {
       b.onclick = async () => { try { const r = await post('/gw/models/use', { role, path: f.path }); toast(`${label} model: ${r.name}. It loads next time ${label} starts.`, 'ok', 3600); load(); } catch (e) { toast(e.message, 'error'); } };
       acts.append(b);
     }
+    if (k === 'image' && /^upscale_models\/[^/]+\.(pth|safetensors)$/i.test(f.path) && f.complete && !f.used.includes('Upscale')) {   // your own upscaler, or one picked before
+      const b = el('button', 'btn', 'Use for Upscale'); b.type = 'button';
+      b.onclick = async () => { try { const r = await post('/gw/models/use', { role: 'upscale', path: f.path }); toast(`Upscale uses ${r.name} from now on.`, 'ok', 3600); load(); } catch (e) { toast(e.message, 'error'); } };
+      acts.append(b);
+    }
     const ren = el('button', 'icon-btn', null); ren.type = 'button'; ren.innerHTML = IC.edit; ren.title = 'Rename'; ren.setAttribute('aria-label', 'Rename ' + f.path);
     ren.onclick = () => rename(row, t, f, k);
     const del = el('button', 'icon-btn ag-rm', null); del.type = 'button'; del.innerHTML = IC.x; del.title = 'Delete'; del.setAttribute('aria-label', 'Delete ' + f.path);
@@ -338,7 +343,7 @@ const Models = (() => {
   // open({ add: 'llm' }) (setup's More ways to add a model): Add a model for that kind, its suggestions open, scrolled to.
   function open(opts = {}) {
     if (opts.add) kind = opts.add;
-    syncAdd(); Engine.reset(); const loaded = load(); sheet.showModal();
+    syncAdd(); Engine.reset(); const loaded = load(); Setup.icons($('#mdIcons')); sheet.showModal();
     if (!opts.add) return;
     const f = $('#mdFitBox'), to = () => { if (sheet.open) $('#modelsSheet .md-add').scrollIntoView({ block: 'start' }); };
     if (kind === 'llm' && !f.open) f.open = true;
@@ -348,6 +353,7 @@ const Models = (() => {
   $('#railManage').onclick = open;
   $('#mdVersion').textContent = UI.version ? `Version ${UI.version}` : '';
   $('#mdSetup').onclick = () => { sheet.close(); Setup.open({ again: true }); };
+  $('#mdFeatures').onclick = () => { sheet.close(); Setup.open({ again: true, step: 'pc' }); };
   $('#mdFindImage').onclick = () => { sheet.close(); Setup.open({ again: true, step: 'studio' }); };   // the live picker (picker.js)
 
   // Uninstall Northstar (gw\setup.ps1 /gw/uninstall): shows tools\uninstall.ps1's plan first. Removing works only on the

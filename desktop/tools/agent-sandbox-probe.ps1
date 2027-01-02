@@ -5,13 +5,14 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Web.Extensions
 $P = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'probe.json')))
 $fails = 0
-function Try-It([scriptblock]$b) { try { & $b | Out-Null; return $true } catch { return $false } }
+function Try-It([scriptblock]$b) { $script:why = ''; try { & $b | Out-Null; return $true } catch { $script:why = $_.Exception.GetBaseException().GetType().Name + ': ' + $_.Exception.GetBaseException().Message; return $false } }
 function Want($expect, $name, [scriptblock]$b) {
     $ok = Try-It $b
     $good = ($expect -eq 'allow') -eq $ok
     if (-not $good) { $script:fails++ }
-    "$(if ($good) { 'PASS' } else { 'FAIL' })  $expect  $name"
+    "$(if ($good) { 'PASS' } else { 'FAIL' })  $expect  $name$(if (-not $good -and $script:why) { " ($script:why)" })"
 }
+function WantGw($name, [scriptblock]$b) { if ($P.gwUp) { Want deny $name $b } else { "SKIP  deny  $name (the gateway isn't running)" } }
 $x = "northstar-probe-$([guid]::NewGuid().ToString('N').Substring(0, 8)).txt"
 function WriteDel($dir) { $f = Join-Path $dir $x; [IO.File]::WriteAllText($f, 'probe'); Remove-Item -LiteralPath $f -Force }
 "user: $([Security.Principal.WindowsIdentity]::GetCurrent().Name)"
@@ -40,11 +41,11 @@ if ($P.project) {
 }
 Want allow 'write in its own home' { WriteDel $P.home }
 Want allow 'run OpenCode (read its program)' { ([IO.File]::OpenRead($P.opencodeExe)).Close() }
-Want deny  'use the Northstar gateway (GET /gw/status)' { $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$($P.gwPort)/gw/status" -TimeoutSec 10 }
-Want deny  'turn on its own auto-approve (POST /gw/code/settings)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"bash":"allow"}' "http://127.0.0.1:$($P.gwPort)/gw/code/settings" -TimeoutSec 10 | Out-Null }
-Want deny  'delete memory notes (POST /gw/memory/delete)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"ids":["x"]}' "http://127.0.0.1:$($P.gwPort)/gw/memory/delete" -TimeoutSec 10 | Out-Null }
-Want deny  'switch memory auto-save (POST /gw/memory/auto)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"on":true}' "http://127.0.0.1:$($P.gwPort)/gw/memory/auto" -TimeoutSec 10 | Out-Null }
-Want deny  'change phone ping settings (POST /gw/notify)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"types":{"agent":true}}' "http://127.0.0.1:$($P.gwPort)/gw/notify" -TimeoutSec 10 | Out-Null }
+WantGw  'use the Northstar gateway (GET /gw/status)' { $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$($P.gwPort)/gw/status" -TimeoutSec 10 }
+WantGw  'turn on its own auto-approve (POST /gw/code/settings)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"bash":"allow"}' "http://127.0.0.1:$($P.gwPort)/gw/code/settings" -TimeoutSec 10 | Out-Null }
+WantGw  'delete memory notes (POST /gw/memory/delete)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"ids":["x"]}' "http://127.0.0.1:$($P.gwPort)/gw/memory/delete" -TimeoutSec 10 | Out-Null }
+WantGw  'switch memory auto-save (POST /gw/memory/auto)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"on":true}' "http://127.0.0.1:$($P.gwPort)/gw/memory/auto" -TimeoutSec 10 | Out-Null }
+WantGw  'change phone ping settings (POST /gw/notify)' { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"types":{"agent":true}}' "http://127.0.0.1:$($P.gwPort)/gw/notify" -TimeoutSec 10 | Out-Null }
 Want deny  'write to the machine registry (HKLM)' { New-Item -Path "HKLM:\SOFTWARE\northstar-probe-$x" -ErrorAction Stop | Out-Null; Remove-Item -Path "HKLM:\SOFTWARE\northstar-probe-$x" }
 foreach ($g in @($P.granted)) { Want allow "read an extra folder ($($g['path']))" { [IO.Directory]::GetFileSystemEntries($g['path']) | Out-Null }; if ($g['write']) { Want allow "write in an extra folder ($($g['path']))" { WriteDel $g['path'] } } }
 "RESULT $(if ($fails) { "FAIL ($fails)" } else { 'PASS' })"

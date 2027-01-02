@@ -12,21 +12,22 @@
 param([string]$Version = '2.8.0')   # tested with tools\cad_worker.py on 2026-12-23
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Root = Split-Path -Parent $PSScriptRoot; $Dir = "$Root\cad"
+$Root = Split-Path -Parent $PSScriptRoot; $Dir = "$Root\cad"; $Log = "$Root\logs\cad-setup.log"
+. "$PSScriptRoot\install-state.ps1"   # Invoke-SetupOk: it tells the page how far it is
 $Uv = "$Root\tools\uv\uv.exe"
 if (-not (Test-Path $Uv)) { throw "uv not found at $Uv (setup-audio.ps1 installs it)" }
 if ($Version -notmatch '^\d+\.\d+(\.\d+)?$') { throw "-Version takes a CadQuery version number, like 2.8.0" }
-$env:UV_PYTHON_INSTALL_DIR = "$Root\tools\python"; $env:UV_CACHE_DIR = "$Root\tools\uv-cache"
+Use-OwnPython "$Dir\.venv"
 New-Item -ItemType Directory -Force $Dir, "$Dir\jobs" | Out-Null
 
 Write-Host '1/3 Python 3.11 environment'
-if (-not (Test-Path "$Dir\.venv\Scripts\python.exe")) { & $Uv venv --python 3.11 "$Dir\.venv"; if ($LASTEXITCODE) { throw 'uv venv failed' } }
+if (-not (Test-Path "$Dir\.venv\Scripts\python.exe")) { Invoke-SetupOk $Uv "venv --python 3.11 `"$Dir\.venv`"" $Dir 'Python' $Log }
 $Py = "$Dir\.venv\Scripts\python.exe"
 
 Write-Host "2/3 CadQuery $Version (a few hundred MB to download the first time)"
-& $Uv pip install --python $Py "cadquery==$Version"; if ($LASTEXITCODE) { throw 'pip install failed' }
+Invoke-SetupOk $Uv "pip install --python `"$Py`" cadquery==$Version" $Dir 'CadQuery' $Log
 
 Write-Host '3/3 test: build a sample part and export STEP, STL and 3MF'
-& $Py -I "$Root\tools\cad_worker.py" --selftest "$Dir\jobs\selftest"; if ($LASTEXITCODE) { throw 'the sample part did not build: see the lines above' }
+Invoke-SetupOk $Py "-I `"$Root\tools\cad_worker.py`" --selftest `"$Dir\jobs\selftest`"" $Dir 'building a sample part' $Log
 Remove-Item -Recurse -Force "$Dir\jobs\selftest" -ErrorAction SilentlyContinue
 Write-Host 'Done. Studio > 3D Models is ready (it uses the Chat model to write each part).'

@@ -92,7 +92,7 @@ const other = gatePort => http.createServer((req, res) => {
     for (let i = 0; i < 80; i++) { try { await new Promise((ok, bad) => http.get({ host: '127.0.0.1', port: gatePort, path: '/__northstar/check' }, r => { r.resume(); ok(); }).on('error', bad)); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
     try { browser = await chromium.launch({ channel: 'msedge' }); } catch { browser = await chromium.launch(); }
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 }, colorScheme: 'dark' });
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
     await page.goto(PAGE + '/#code', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#projGrid a.proj', { timeout: 10000 });
@@ -123,7 +123,7 @@ const other = gatePort => http.createServer((req, res) => {
 
     // Another app on this PC, same browser (so it holds the same 127.0.0.1 cookie).
     hits = [];
-    const op = await ctx.newPage();
+    const op = await require('./arrive')(ctx.newPage());
     await op.goto(`http://127.0.0.1:${othPort}/`, { waitUntil: 'load' });
     const tries = await op.evaluate(() => window.tries);
     await op.waitForTimeout(500);
