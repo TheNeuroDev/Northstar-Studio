@@ -65,6 +65,8 @@
 .fit-tag.well { color: var(--ok); border-color: rgba(74,222,128,.35); background: rgba(74,222,128,.12); }
 .fit-tag.slowly { color: var(--warn); border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.10); }
 .fit-tag.no { color: var(--bad); border-color: rgba(248,113,113,.4); background: rgba(248,113,113,.12); }
+.fit-takes { display: inline-flex; gap: 6px; margin-left: 8px; vertical-align: -3px; color: var(--muted); }
+.fit-takes svg { width: 16px; height: 16px; display: block; }
 .md-t small.fit-reason { color: var(--muted); line-height: 1.45; }
 .md-t small.fit-size { line-height: 1.45; }
 .md-t .fit-size b { font-size: inherit; font-weight: 600; }
@@ -90,6 +92,7 @@
 .md-dl .btn[aria-disabled="true"] { opacity: .6; cursor: default; }
 .md-dl .btn.armed { background: rgba(248,113,113,.18); border-color: rgba(248,113,113,.55); color: #fff; }
 .md-dl .md-t small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.md-dl .md-first { color: var(--text); }   /* how long it takes; how much and how fast stand back */
 .md-dl[data-state="done"] .md-t small { color: var(--ok); }
 .md-dl[data-state="failed"] .md-t small { color: var(--bad); }
 .md-dl[data-state="failed"] .md-bar i { background: var(--bad); }
