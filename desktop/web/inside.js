@@ -51,7 +51,7 @@ const Inside = (() => {
   const answers = {
     show(at) {
       for (const d of $$('dialog[open]')) d.close();
-      if (at === 'manage') $('#railManage').click();
+      if (at === 'manage') todays();
       else if (at === 'gallery') { if (V.view !== 'studio') applyView('studio'); gallery = true; $('#archive').scrollIntoView({ behavior: 'instant' }); }
       else if (at === 'studio' && V.view === 'studio') scrollTo({ top: 0, behavior: root.dataset.motion === 'full' ? 'smooth' : 'instant' });
       else if (at !== V.view) { goView(at, { user: true }); if (at === 'studio') gallery = false; }
@@ -62,10 +62,15 @@ const Inside = (() => {
     menu: () => $('#railBtn').click(),
     back() { const l = layers(); if (l.length) l.at(-1)(); },
     status() { if (!document.hidden) pollNow(); },
+    setup: o => Setup.open({ again: true, ...o }),
     look({ text, motion, shades = {} }) { root.dataset.motion = motion; for (const k in shades) root.style.setProperty(k, shades[k]); size(text); },
     color(c) { root.dataset.accent = ''; root.style.setProperty('--accent', c); },
     log: Dbg.log, tell,
   };
+
+  // Manage: a section of the frame's own once it is switched on. What leads there from this page (setup, Studio's tips) goes there.
+  const todays = $('#railManage').onclick;
+  if (root.dataset.manage) { const was = Models.open; Models.open = o => frame.open('manage', o && o.add ? { at: 'models', add: o.add } : {}) || was(o); $('#railManage').onclick = () => Models.open(); }
 
   /* ---------------- one status for both ---------------- */
   // The frame hears how things stand as it happens; this page takes that instead of asking for itself.

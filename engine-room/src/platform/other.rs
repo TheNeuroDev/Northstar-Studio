@@ -68,14 +68,14 @@ pub fn end_program(_: &Program) -> bool { false }
 pub const PYTHON: &str = "bin/python";
 /// What this computer calls itself.
 pub fn name() -> String { std::process::Command::new("hostname").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
-/// Which disk a folder is on (or will be), and how much of it is free for this user.
-pub fn space(folder: &std::path::Path) -> Option<(String, u64)> {
+/// Which disk a folder is on (or will be), how much of it is free for this user, and how big it is.
+pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
     let at = folder.ancestors().find(|p| p.exists())?;
     let c = std::ffi::CString::new(at.as_os_str().as_bytes()).ok()?;
     let mut s = unsafe { std::mem::zeroed::<libc::statvfs>() };
     if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 { return None; }
     #[allow(clippy::useless_conversion, clippy::unnecessary_cast)] // they are of another size on a Mac
-    let free = u64::from(s.f_bavail) * (s.f_frsize as u64);
-    Some((std::fs::metadata(at).ok()?.dev().to_string(), free))
+    let (free, all) = (u64::from(s.f_bavail) * (s.f_frsize as u64), u64::from(s.f_blocks) * (s.f_frsize as u64));
+    Some((std::fs::metadata(at).ok()?.dev().to_string(), free, all))
 }

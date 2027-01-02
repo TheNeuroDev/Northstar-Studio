@@ -1,0 +1,66 @@
+// The new Manage: Storage, This Northstar and Advanced (desktop\web\manage-storage.js, manage-here.js) with a made-up Northstar.
+//   node tests\manage_here_e2e.js [storage here advanced] [--shots]
+const { part, go, wait, run, PHONE, WIDE } = require('./frame_e2e');
+const SETS = [['wide', WIDE], ['phone', PHONE]], at = { at: '#manage', look: { hints: false } }, on = f => G => { G.manage = 'new'; if (f) f(G); };
+// Nothing may stick out at the side, and what a thumb presses is big enough (with the room around a small button).
+const tidy = p => p.evaluate(() => { const own = document.querySelector('#own-manage'), w = own.clientWidth; return [own.scrollWidth > w && 'wider than the screen', ...[...own.querySelectorAll('#mg-storage *, #mg-here *, #mg-advanced *')].filter(e => e.checkVisibility() && !e.closest('.sr-only') && e.getBoundingClientRect().right > w + 1).map(e => (e.className || e.tagName) + ' sticks out'), ...[...own.querySelectorAll('#mg-storage button, #mg-here button')].filter(b => b.checkVisibility()).map(b => [b.textContent, b.getBoundingClientRect().height - 2 * (parseFloat(getComputedStyle(b, '::after').top) || 0)]).filter(([, h]) => h < 43.5).map(([t, h]) => `${t} ${h}`)].filter(Boolean); });
+
+const PARTS = {
+  async storage() {
+    for (const [name, dev] of SETS) await part('storage, ' + name, dev, async ({ p, G, f, ok, until, shot, text }) => {
+      const S = '#mg-storage ', kind = k => p.locator(`${S}[data-k="${k}"]`); await until('it is there', () => p.locator(S + '.disk').count().then(n => n === 2));
+      const said = await p.locator(S + '.card.pad').first().innerText(); ok('a disk says in words what its bar shows', /C:/.test(said) && /212 GB free of 1000 GB/.test(said) && /Northstar 137 GB/.test(said) && /Everything else 65\d GB/.test(said), said);
+      ok('and to somebody who can\'t see it', /Northstar uses 137 GB/.test(await p.locator(S + '.disk').first().getAttribute('aria-label')));
+      const w = await p.locator(S + '.disk').first().evaluate(b => [b.offsetWidth, ...[...b.children].map(i => i.offsetWidth)]); ok('the bar is right', Math.abs(w[1] / w[0] - .1365) < .02 && Math.abs(w[2] / w[0] - .6515) < .02, w);
+      ok('every kind has its line', await p.locator(S + '[data-k]').count() === 11 && /64 GB/.test(await kind('studio').innerText()), await kind('studio').innerText()); await shot(`storage-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
+      // Counted again: the last numbers stay, the rows stay the same ones, and the end is told.
+      await kind('models').evaluate(r => { r.mine = true; }); G.m.countMs = 3000; await p.click(S + '>> text=Count again'); await until('it says that it counts', async () => /Counting again/.test(await text(S)) && await p.locator(S + 'button:has-text("Count again")').isDisabled());
+      ok('with the last numbers', /58 GB/.test(await kind('models').innerText())); G.m.storage.kinds[3].bytes = 70e9; await until('then the new ones', async () => /70 GB/.test(await kind('models').innerText()) && /Counted just now/.test(await text(S)));
+      ok('in the same rows', await kind('models').evaluate(r => r.mine === true)); await wait(300);
+      // For good, with a second press.
+      const del = kind('deleted').locator('button'); await del.click(); ok('deleting for good asks once more', /for good/.test(await del.innerText()) && !G.did.some(d => d[1].do === 'empty')); await del.click();
+      await until('and then does it', async () => G.did.some(([u, b]) => u === '/api/v1/manage/storage' && b.do === 'empty') && !(await del.isVisible()));
+      await kind('models').locator('button').click(); await until('a line leads to its models', () => p.evaluate(() => document.activeElement?.id === 'mg-models-h'));
+      await kind('code').locator('button').click(); await until('or to its section', async () => await p.evaluate(() => document.body.dataset.at) === 'code');
+    }, { ...at, set: on() });
+    // (The count begins while the page still comes in, and has to go on after that.)
+    await part('storage, the first count', PHONE, async ({ p, G, f, until, text }) => {
+      await until('it says that it counts for the first time', async () => /first time/.test(await text('#mg-storage')) && /…/.test(await text('#mg-storage [data-k="studio"]')));
+      await until('and shows what came out', async () => /64 GB/.test(await text('#mg-storage [data-k="studio"]')), 15000);
+    }, { ...at, set: on(G => { G.m.storage.counted = null; G.m.countMs = 6000; }) });
+    await part('storage, another account', PHONE, async ({ p, ok, until }) => {
+      await until('it is there', () => p.locator('#mg-storage .disk').count()); ok('only looks', !(await p.locator('#mg-storage button:has-text("Count again")').isVisible()) && !(await p.locator('#mg-storage [data-k="deleted"] button').count()));
+    }, { ...at, set: on(G => { G.m.own = G.m.here = false; }) });
+  },
+  async here() {
+    await part('this Northstar, icons', WIDE, async ({ p, G, ok, until, shot }) => {
+      const sw = n => p.locator(`#mg-icons [role="switch"]:has-text("${n}")`), on = async n => await sw(n).getAttribute('aria-checked') === 'true'; await until('the switches say what is there', async () => await sw('desktop').isVisible() && await on('desktop') && !(await on('Start menu')));
+      await sw('Start menu').click(); await until('one press makes one', async () => G.m.icons.start && G.m.icons.desktop && await on('Start menu')); await shot('here-icons');
+      G.m.icons.taken = true; await sw('desktop').click(); await until('the next takes one away, and it says which icon is whose', async () => !G.m.icons.desktop && !(await on('desktop')) && await p.locator('#mg-icons .note').isVisible());
+      G.m.noIcon = true; await sw('desktop').click(); await until('refused: the switch goes back', async () => !(await on('desktop')) && !(await sw('desktop').isDisabled())); ok('and nothing was made', !G.m.icons.desktop);
+    }, { ...at, set: on(), broken: true });
+    await part('this Northstar, no icons elsewhere', PHONE, async ({ p, ok, until }) => {
+      await until('it is there', () => p.locator('#mg-here #mg-health').isVisible()); await wait(600); ok('a phone has no say in the icons of the computer', !(await p.locator('#mg-icons').isVisible()));
+    }, { ...at, set: on(G => { G.m.here = false; }) });
+    for (const [name, dev] of SETS) await part('this Northstar, ' + name, dev, async ({ p, G, ok, until, shot, text }) => {
+      const H = '#mg-here ', health = () => text(H + '#mg-health'); await until('all is well, in one line', async () => /^Good$/m.test(await health())); ok('which one it is', /1\.0\.0-test/.test(await text(H)) && /TEST-PC/.test(await text(H)) && /abc1234/.test(await text(H)));
+      const more = p.locator(H + '#mg-health button'); await more.click(); await until('what was looked at is behind a press', async () => /enough room/.test(await text(H + '.mg-lines')) && await more.getAttribute('aria-expanded') === 'true'); await shot(`here-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
+      await more.click(); await more.click(); await wait(500); await until('three quick presses end open', async () => await p.locator(H + '.mg-lines').isVisible() && await p.locator(H + '.mg-lines').evaluate(l => l.offsetHeight > 80)); await more.click(); await until('and it closes', async () => !(await p.locator(H + '.mg-lines').count()));
+      // Something is wrong: said in one line, the raw words only in the details.
+      G.m.health = { ...G.m.health, good: false, lines: [{ is: 'look', text: 'D: has only 12 GB left. A model can take more than that.', more: '' }, { is: 'look', text: 'Something went wrong 23 times in the last day. If Northstar works as it should, there is nothing to do.', more: '2026-12-31 music failed: os error 5' }, ...G.m.health.lines.slice(1)] };
+      await go(p, 'chat'); await go(p, 'manage'); await until('two things need a look', async () => /2 things need a look/.test(await health())); ok('without raw words', !/os error/.test(await text(H))); await more.click(); await until('they come first', async () => /^D: has only 12 GB/.test((await text(H + '.mg-lines')).trim()) && /os error 5/.test(await text(H + '.mg-lines'))); await more.click();
+      G.m.healthDown = true; await go(p, 'chat'); await go(p, 'manage'); await until('no answer: a sentence and a way on', async () => /didn't say how it is/.test(await health())); G.m.healthDown = false; await p.click(H + '>> text=Try again'); await until('which works', async () => /2 things/.test(await health()));
+      await p.click(H + '[aria-label="Open: Look and comfort"]'); await until('Look and comfort opens', () => p.locator('dialog[open]').count()); await p.keyboard.press('Escape');
+      await p.click(H + '[aria-label="Open: Today\'s Manage"]'); await until('today\'s Manage is one press away', () => p.frame({ name: 'northstar-inside' }).evaluate(() => document.querySelector('#modelsSheet').open));
+    }, { ...at, set: on() });
+    await part('set up again', WIDE, async ({ p, until }) => { await p.click('#mg-here [aria-label="Open: Set up again"]'); await until('the first steps open', () => p.frameLocator('#old').locator('#welcome').isVisible()); }, { ...at, set: on() });
+  },
+  async advanced() {
+    for (const [name, dev] of SETS) await part('advanced, ' + name, dev, async ({ p, G, ok, until, shot, text, ctx }) => {
+      const A = '#mg-advanced '; await until('every engine that is here', () => p.locator(A + '.eng').count().then(n => n === 3)); const t = await text(A); ok('its version, its folder, who made it', /Version b12939/.test(t) && /C:\\Northstar\\Engine\\llama\.cpp/.test(t) && /Powered by llama\.cpp/.test(t), t);
+      ok('no version is made up', !/Version\s*(\n|$)/.test(await p.locator(A + '.eng').nth(1).innerText())); const a = p.locator(A + '.eng a').first(); ok('the link is a link out, and tells nobody where you came from', await a.getAttribute('href') === 'https://github.com/ggml-org/llama.cpp' && /noopener/.test(await a.getAttribute('rel')) && await a.getAttribute('target') === '_blank');
+      await p.locator(A + '.eng button').first().click(); await until('its folder can be copied', async () => /Copied|Marked/.test(await p.locator(A + '.eng button').first().innerText())); await shot(`advanced-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
+    }, { ...at, set: on() });
+  },
+};
+run(PARTS);

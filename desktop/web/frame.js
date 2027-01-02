@@ -19,14 +19,35 @@ const NAMES = { chat: 'Chat', studio: 'Studio', code: 'Code', gallery: 'Gallery'
 // What stands in the address: the section was called Manage before, and an address that somebody kept still opens it.
 const said = at => at === 'manage' ? 'settings' : at, asks = () => { const h = location.hash.slice(1); return h === 'settings' ? 'manage' : h; };
 const nav = [...$('#sections').querySelectorAll('button')];
-export function go(where, { back = false } = {}) {
+export function go(where, { back = false, today = false, ...o } = {}) {
   if (look.own.full && FULL.includes(where)) { location.href = '/?full=1#' + (where === 'gallery' ? 'archive' : where); return; }
   for (const o of [...over].reverse()) o.close();
+  if (OWN[where] && !today) { const was = mine; enter(where, o); if (!back && was !== where) note(where); return; }
+  leave(!api);   // the page inside says in a moment where it is, and only that comes in: from the side of what you leave
   if (!api) return void missing();
   const again = steps && steps.at === where;
   api.show(where);
   if (!back && !again && where !== 'manage') note(where);   // Settings is a window over the section you are in
 }
+
+/* ---------------- sections that the frame draws itself ---------------- */
+// Today's page inside goes on under them: what plays or is made there doesn't stop. A section is a module whose default export is
+// make(box, { go, today }) -> { show(o), hide() } (today(f): f gets the page inside, which shows from then on); it is fetched when you open it for the first time. page.rs says which are new.
+const OWN = { ...(root.dataset.manage && { manage: () => import('manage') }) };
+const made = {}; let mine = '';   // the one that shows in place of the page inside, or ''
+function enter(where, o = {}) {
+  if (mine && mine !== where) made[mine].now?.hide?.();
+  mine = where; let s = made[where];
+  if (!s) {
+    s = made[where] = { box: el('section', 'own'), now: null, o }; s.box.id = 'own-' + where; s.box.tabIndex = -1; s.box.setAttribute('aria-label', NAMES[where]); page.append(s.box);
+    OWN[where]().then(async m => { s.now = await m.default(s.box, { go, today: f => { leave(); if (api) f(api); } }); if (mine === where) s.now.show?.(s.o); }).catch(e => {
+      console.error(e); covers(cover(`${NAMES[where]} didn't open`, 'Try it once more. Everything else still works.', button('btn main', 'Try again', () => { s.box.remove(); delete made[where]; if (mine === where) enter(where, s.o); })), c => s.box.replaceChildren(c)); });
+  } else if (s.now) s.now.show?.(o); else s.o = o;
+  for (const k in made) made[k].box.hidden = k !== where;
+  page.classList.add('has-own'); draw(); settle();
+}
+function leave(draws = true) { if (!mine) return; made[mine].now?.hide?.(); made[mine].box.hidden = true; mine = ''; page.classList.remove('has-own'); if (draws) draw(); }
+
 for (const b of nav) b.onclick = () => go(b.dataset.go);
 arrows($('#sections'), () => nav);
 
@@ -44,7 +65,9 @@ function missing(is = true) {
 window.NorthstarFrame = {
   hello(a) { api = a; missing(false); hears($('#old').contentWindow); if (keep && keep.controller) { keep.controller.postMessage('right?'); setTimeout(anyhow, Math.max(1200, 2500 - performance.now())); } look.pass(a); if (live.status) a.status(live.status); },
   ready() { ready(); },
-  tell(o) { shows = { ...shows, ...o }; draw(); settle(); },
+  // The page inside went somewhere by itself (you opened a result from Activity): then that is what you want to see.
+  tell(o) { const was = shows; shows = { ...shows, ...o }; if (mine && was.view && (shows.view !== was.view || shows.part && shows.part !== was.part)) leave(); draw(); settle(); },
+  open: (where, o) => OWN[where] ? (go(where, o), true) : false,
   // One stream for both pages: what the page inside wants to hear of it (models.js, fit.js), at once and whenever it changes.
   hear(subject, f) { const now = () => { const v = live[subject]; if (v != null) f(v); }; now(); return live.on(kind => { if (kind === subject) now(); }); },
   // The space and the way in are the frame's (space.js). Its parts come in together with those of the page inside.
@@ -53,34 +76,35 @@ window.NorthstarFrame = {
   say, status: () => live.up === true && live.status, fly: activity.fly, hint: look.hint, settings: () => look.open(),
 };
 function draw() {
-  const at = shows.part || shows.view, title = shows.title || NAMES[at] || 'Northstar';
-  document.body.dataset.at = at; document.title = shows.title && shows.title !== NAMES[at] ? `${shows.title} · Northstar` : 'Northstar';
+  const s = mine ? { ...shows, view: mine, part: '', title: '', menu: false, tabs: [], tab: '', acts: [], over: 0, full: false } : shows;
+  const at = s.part || s.view, title = s.title || NAMES[at] || 'Northstar';
+  document.body.dataset.at = at; document.title = s.title && s.title !== NAMES[at] ? `${s.title} · Northstar` : 'Northstar';
   move(at);
   for (const b of nav) { if (b.dataset.go === at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   word($('#where'), title);
-  if ($('#menuBtn').hidden === !!shows.menu) { $('#menuBtn').hidden = !shows.menu; come($('#menuBtn'), { from: 'scale(.7)' }); }
-  const more = shows.acts.length > 0; $('#whereBtn').disabled = !more; $('#whereBtn').title = more ? title : '';
+  if ($('#menuBtn').hidden === !!s.menu) { $('#menuBtn').hidden = !s.menu; come($('#menuBtn'), { from: 'scale(.7)' }); }
+  const more = s.acts.length > 0; $('#whereBtn').disabled = !more; $('#whereBtn').title = more ? title : '';
   if (up && (shows.part === 'manage') !== store.get('manage', false)) store.set('manage', shows.part === 'manage');
-  drawTabs(); drawActs();
-  frame.classList.toggle('whole', !!shows.full);
+  drawTabs(s); drawActs(s);
+  frame.classList.toggle('whole', !!s.full);
   if (at && usable) look.hint(at);
 }
 // The sections lie in the space as they do on the screen: under each other beside a column, beside each other over a phone's row. What you open comes
-// from its side, and the sky moves along. Settings is a window over a section and comes by itself. Only what you do moves you: where a start puts you
+// from its side, and the sky moves along. Today's Settings is a window over a section and comes by itself. Only what you do moves you: where a start puts you
 // (a section from last time, Settings that was open) is simply where you are.
-let was = '', yours = false;
+let was = '', lay = false, yours = false;
 // A click without a pointer before it is a screen reader's or voice control's. One that the page inside makes itself, to open what a start asks for, is none of yours.
 const press = () => { yours = yours || came; }; function hears(w) { sky.hears(w); for (const k of ['pointerdown', 'keydown', 'click']) w.addEventListener(k, e => { if (k !== 'click' || w === window || e.isTrusted) press(); }, true); } hears(window);
 let came = false; heard.addEventListener('open', () => { came = true; });
 function move(at) {
-  if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was, to = (n(at) - 2) / 2, how = { now: !yours, up: !phone.matches }; was = at;
+  if (!at) return; const over = at === 'manage' && !mine, flat = !was || over || lay; lay = over; if (at === was) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), box = mine ? made[mine].box : old, to = (n(at) - 2) / 2, how = { now: !yours, up: !phone.matches }; was = at;
   Way?.look(to, how); sky.place(to, how);
-  if (flat || !yours || motion() === 'off' || !old?.animate) return;
-  old.animate([{ opacity: 0, transform: motion() === 'full' ? `translate${how.up ? 'Y' : 'X'}(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
+  if (flat || !yours || motion() === 'off' || !box?.animate) return;
+  box.animate([{ opacity: 0, transform: motion() === 'full' ? `translate${how.up ? 'Y' : 'X'}(${28 * by}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: motion() === 'full' ? 380 : 320, easing: IN });
 }
 // Tabs of the page inside (Studio's modes, a Code project's views), here so that they take no row of their own.
 let tabsAre = '';
-function drawTabs() {
+function drawTabs(shows) {
   const box = $('#tabs'), is = shows.tabs.map(t => t.k + t.l).join('|');
   box.hidden = !shows.tabs.length; frame.classList.toggle('has-tabs', !box.hidden);
   if (is !== tabsAre) {
@@ -95,7 +119,7 @@ function drawTabs() {
 }
 arrows($('#tabs'), () => [...$('#tabs').children], true);
 let actsAre = '';
-function drawActs() {
+function drawActs(shows) {
   const is = shows.acts.map(a => a.k + a.l).join('|'); if (is === actsAre) return; actsAre = is;
   $('#acts').replaceChildren(...shows.acts.map(a => { const b = button('ib', '', () => api.act(a.k), a.i); b.title = a.l; b.setAttribute('aria-label', a.l); return b; })); come($('#acts'), { from: 'none' });
 }
@@ -114,12 +138,13 @@ $('#menuBtn').onclick = () => api?.menu();
 // st.n: how many were open at this step. It is set right a moment later, when a window has opened or closed for good.
 // st.i: its number, counted from the first,, so that Back is told from Forward.
 let steps = history.state && history.state.n != null ? { i: 0, ...history.state } : null, soon = 0, moving = 0, gaveUp = -1e9, long = 0;
-const open = () => over.length + (shows.over || 0), here = () => shows.part === 'gallery' ? 'gallery' : shows.view;   // Settings is a window over a section
+let asked = '';   // a section that opens only once everything is in: until then the address goes on saying it, so a page that is loaded again for an update opens it too
+const open = () => over.length + (mine ? 0 : shows.over || 0), here = () => mine || (shows.part === 'gallery' ? 'gallery' : shows.view);   // today's Settings is a window over a section
 function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + said(st.at)); long = history.length; }
 function note(where) { if (!moving) put({ at: where, n: 0 }); }   // while a step is taken back, settle() does it afterwards: two at once can land anywhere
 heard.addEventListener('over', () => settle());
 function settle() { clearTimeout(soon); soon = setTimeout(() => {
-  if (moving) return;
+  if (moving || asked && !up) return;
   const at = here(); if (!at) return;
   if (!steps) { steps = { at, n: 0, i: 0 }; history.replaceState(steps, '', '#' + said(at)); }
   if (steps.at !== at && !(at === 'gallery' && steps.at === 'studio')) return put({ at, n: open() });   // the page inside went there itself
@@ -138,9 +163,10 @@ addEventListener('popstate', e => {
   press(); const was = steps, own = moving; clearTimeout(moving); moving = 0;
   steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[asks()] ? asks() : shows.view, n: 0 }) };
   if (own) return settle();   // the step taken back above. What was opened or chosen meanwhile stays, and gets a step of its own.
-  if (open() > steps.n) { for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else api?.back(); } }
-  else if (NAMES[steps.at] && steps.at !== here()) go(steps.at, { back: true });
-  else if (was && steps.i < was.i && steps.i > 0 && performance.now() - gaveUp > 3000) return history.back();   // an empty step: a press on Back never does nothing
+  const lies = open() > steps.n; if (lies) for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else if (!mine) api?.back(); }
+  if (OWN[steps.at] && steps.at !== mine) go(steps.at, { back: true });   // also out of today's Manage, which lies over a section
+  else if (!lies && NAMES[steps.at] && steps.at !== here()) go(steps.at, { back: true });
+  else if (!lies && was && steps.i < was.i && steps.i > 0 && performance.now() - gaveUp > 3000) return history.back();   // an empty step: a press on Back never does nothing
   settle();
 });
 
@@ -183,15 +209,15 @@ function ready(anyway) {
   if (Way) Way.ready(anyway || live.up !== true).then(inIs); else { $('#splash').classList.add('done'); inIs(); }   // plain, without the flash, when something is wrong
 }
 look.start(() => api);
-activity.start({ go, act: k => api?.act(k), inside: () => api });
+activity.start({ go, act: k => { leave(); api?.act(k); }, inside: () => api });
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
 begin();
 {
-  const asked = asks(), below = asked === 'gallery' ? 'studio' : asked === 'manage' ? '' : asked;   // to the page inside the gallery is a part of Studio
-  // Settings is a window over a section, so a reload (an update, too) has to be told that it was open.
-  if (asked === 'manage' || performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
-  if (asked === 'gallery') heard.addEventListener('ready', () => go(asked, { back: true }), { once: true });
-  if (look.own.full && FULL.includes(asked)) location.replace('/?full=1#' + asked);
+  const to = asks(), below = to === 'gallery' ? 'studio' : to === 'manage' ? '' : to;   // to the page inside the gallery is a part of Studio
+  // Today's Settings is a window over a section, so a reload (an update, too) has to be told that it was open.
+  if (to === 'manage' && !OWN[to] || performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
+  if (to === 'gallery' || OWN[to]) { asked = to; heard.addEventListener('ready', () => go(to, { back: true }), { once: true }); }
+  if (look.own.full && FULL.includes(to)) location.replace('/?full=1#' + to);
   old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';
   const late = () => { ready(true); if (!api) missing(); }, never = setTimeout(late, 20000);   // whatever happens, the star doesn't stay
   settings().then(() => {

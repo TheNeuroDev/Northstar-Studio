@@ -13,6 +13,9 @@ mod other;
 #[cfg(not(windows))]
 pub use self::other::*;
 
+/// Which disk a folder is on (or will be), and how much of it is free for this user.
+pub fn space(folder: &std::path::Path) -> Option<(String, u64)> { disk(folder).map(|d| (d.0, d.1)) }
+
 /// Who opened a connection to this computer's own address, as far as the system tells.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))] // most answers come from the Windows part

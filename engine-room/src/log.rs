@@ -6,8 +6,9 @@ use std::{io::Write, path::PathBuf, sync::{Mutex, OnceLock}, time::{Duration, Sy
 static FILE: OnceLock<Mutex<PathBuf>> = OnceLock::new();
 pub fn start(root: &std::path::Path) { let d = root.join("logs"); let _ = std::fs::create_dir_all(&d); let _ = FILE.set(Mutex::new(d.join("front-door.log"))); }
 /// Universal time, as 2026-12-30 04:15:09Z.
-fn now() -> String {
-    let s = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs();
+fn now() -> String { at(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs()) }
+/// The same for a moment that is `s` seconds after 1970.
+pub fn at(s: u64) -> String {
     let (days, t) = ((s / 86400) as i64, s % 86400);
     let z = days + 719_468; let era = z.div_euclid(146_097); let doe = z.rem_euclid(146_097); // days to a date, Howard Hinnant's method
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); let mp = (5 * doy + 2) / 153;

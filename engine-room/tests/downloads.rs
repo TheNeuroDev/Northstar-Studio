@@ -112,6 +112,7 @@ async fn the_page_of_before_and_the_new_one() {
         assert!(c == 400 && a["error"].is_string(), "{v}: {c} {a}");
     }
     for p in ["/api/v1/downloads/d_nothing00/stop", "/api/v1/downloads/d_nothing00/explode"] { assert_eq!(m.post(p, Value::Null).await.0, 404, "{p}"); }
+    assert_eq!(m.post("/api/v1/downloads/../x/stop", Value::Null).await.0, 400, "the door refuses such an address itself");
     // A name that leads out of the folder is only its last part.
     let (c, a) = m.post("/gw/models/download", json!({ "kind": "llm", "url": URL, "name": "..\\..\\config\\evil.gguf" })).await;
     assert_eq!((c, &a["path"]), (202, &json!("evil.gguf")));

@@ -370,5 +370,5 @@ const Fit = (() => {
     load();
     return { reload: load };
   }
-  return { mount, picks, choose, mains };
+  return { mount, picks, choose, mains, about, bytesOf, friendly, jobs };   // the rules are Manage's too (manage-find.js)
 })();

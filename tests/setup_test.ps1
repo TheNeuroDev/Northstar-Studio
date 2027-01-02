@@ -148,6 +148,9 @@ try {
     function RmPost($o) { $script:body = $o; $script:work = $null; [void](Handle-Setup $null 'POST' '/gw/setup/remove'); return $script:code }
     $music = Join-Path $tmp 'audio\ace-step'; New-Item -ItemType Directory -Force "$music\.venv" | Out-Null; [IO.File]::WriteAllText("$music\.venv\x.bin", 'abc')
     Check 'remove: the needed engine and Code are refused' ((RmPost @{ key = 'llm' }) -eq 400 -and (RmPost @{ key = 'code' }) -eq 400 -and (RmPost @{ key = '..' }) -eq 400 -and (Test-Path $music))
+    $script:here = $false
+    Check 'remove: refused from a phone, a laptop or the Code agent (review problem 203)' ((RmPost @{ key = 'music' }) -eq 403 -and $script:answer.error -match 'at the computer that runs Northstar' -and (Test-Path $music) -and -not $script:work)
+    $script:here = $true
     $script:running = @{ music = $true }
     Check 'remove: a part that is running is refused and kept' ((RmPost @{ key = 'music' }) -eq 409 -and (Test-Path $music) -and -not $script:work)
     $script:running = @{}
@@ -156,6 +159,11 @@ try {
     & $PartRemoveScript $null $moved 'Music'
     Check 'remove: and the background step deletes it' (-not (Test-Path -LiteralPath $moved[0]))
     Check 'remove: what is installed is read again' ($InstalledCache.at -eq [DateTime]::MinValue)
+    # The new Manage asks for the program alone: the models that lie in its folder stay where they are.
+    New-Item -ItemType Directory -Force "$music\.venv", "$music\checkpoints\mine" | Out-Null; [IO.File]::WriteAllText("$music\checkpoints\mine\m.bin", 'model')
+    [void](RmPost @{ key = 'music'; models = 'stay' }); $moved = @($script:work[1]); & $PartRemoveScript $null $moved 'Music'
+    Check 'remove: and keeps its models when it is asked to' ((Get-ChildItem $music -Name) -eq 'checkpoints' -and [IO.File]::ReadAllText("$music\checkpoints\mine\m.bin") -eq 'model' -and -not (Test-Path -LiteralPath $moved[0]))
+    Remove-Item -Recurse -Force $music
     $o = (Setup-Checks) | ForEach-Object { $_ } | Where-Object { $_.key -eq 'music' }
     Check 'remove: removable only when installed' (-not $o.removable)
     Check 'remove: a part that is already gone is fine' ((RmPost @{ key = 'clip' }) -eq 200 -and -not $script:work)

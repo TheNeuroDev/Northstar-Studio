@@ -24,6 +24,7 @@ mod files;
 mod gateway;
 mod live;
 mod log;
+mod manage;
 mod models;
 mod network;
 mod page;
@@ -68,6 +69,7 @@ pub struct Door {
     shelf: models::files::Shelf,
     /// What changes by itself, for every open page.
     pub live: Arc<live::Live>,
+    manage: manage::Manage,
 }
 pub fn sha256_hex(b: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect() }
 
@@ -126,6 +128,7 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     if let Some((f, get)) = models::routes::mine(door, &path) { return models::routes::serve(f, get, req).await; }
     if models::files::mine(door, &path) { return models::files::serve(door, owner, req).await; }
     if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, &who, req).await; }
+    if manage::mine(door, &path) { return manage::serve(door, &who, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
     if path == "/api/v1/network" { return network::serve(door, owner, req).await; }
     if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers(), owner); }
@@ -391,12 +394,13 @@ async fn run(a: Args) -> Result<(), String> {
     };
     let finder = fetch.as_ref().zip(engines.as_ref()).map(|(f, e)| Arc::new(models::routes::finder(&settings.root, f.net.clone(), &e.card)));
     let door = Arc::new(Door {
-        data, engines, inside, fetch, finder, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(),
+        data, engines, inside, fetch, finder, shelf: models::files::Shelf::default(), live, settings, page: page::Page::default(), manage: manage::Manage::default(),
         client: Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(20)).build(http),
         upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, behind)).to_string(), key, asked_owner: std::sync::Mutex::new(Instant::now()),
     });
     network::tell(&door);
     if let Some(d) = door.data.clone() { tokio::spawn(look_after(d)); }
+    manage::begin(&door);
     if let (Some((l, h)), Some(e)) = (heard, door.engines.clone()) { engines::inside::serve(l, door.clone(), e); tokio::spawn(news(door.clone(), h)); }
     let end = tokio_util::sync::CancellationToken::new();
     let fetching = door.fetch.clone().zip(ends).map(|(f, ends)| { tokio::spawn(arrived(door.clone(), ends)); tokio::spawn(f.run(end.clone())) });

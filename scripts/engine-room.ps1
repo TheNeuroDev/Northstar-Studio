@@ -32,9 +32,12 @@
 #   ... frame-try              everything stays as it is, and Manage offers the new look to each device ("Try the new look on this device")
 #   ... frame-new              everyone gets it, and Manage has the way back for each device
 #   ... frame-old              the way back for all
+# The new Manage (features, models, updates, moving to another PC, uninstall), once all of the above is new. It counts at the next opening too:
+#   ... manage-new             Manage is a page of the new look. Its own way back to today's Manage is at its end
+#   ... manage-old             today's Manage again
 # Every way back sets what builds on it back too (data-old, old: the engines; engines-old and those: the downloads; old: the new look). They first make a full copy of the old files, and read what is new in them before anything is written there.
 # Whatever goes wrong on the way, Northstar is started again.
-param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old', 'data-code', 'data-recover', 'engines-new', 'engines-old', 'downloads-new', 'downloads-old', 'frame-try', 'frame-new', 'frame-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Engines, [switch]$Downloads, [switch]$Force)
+param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old', 'data-code', 'data-recover', 'engines-new', 'engines-old', 'downloads-new', 'downloads-old', 'frame-try', 'frame-new', 'frame-old', 'manage-new', 'manage-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Engines, [switch]$Downloads, [switch]$Force)
 $ErrorActionPreference = 'Stop'
 $Task = 'Northstar Gateway'; $Live = 'http://127.0.0.1:1240'
 if (-not $Root) { $Root = try { (. (Join-Path $PSScriptRoot 'northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' } }
@@ -44,8 +47,8 @@ $Exe = "$Root\northstar.exe"; $Choice = "$Root\config\engine-room.json"; $Copy =
 function Ask($url, [int]$sec = 5) { try { return [string](Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec $sec).Content } catch { return $null } }
 function Running-Door($base = $Live) { $v = Ask "$base/api/v1/version"; if ($v) { try { return ($v | ConvertFrom-Json) } catch {} }; return $null }
 function Get-Choice($what) { try { return [string]([IO.File]::ReadAllText($Choice) | ConvertFrom-Json).$what } catch { return '' } }
-$Parts = 'door', 'data', 'engines', 'downloads', 'frame'
-function Set-Choice($word, $what = 'door') { $c = [ordered]@{}; foreach ($k in $Parts) { $c[$k] = Get-Choice $k; if (-not $c[$k]) { $c[$k] = 'old' } }; $c[$what] = $word; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
+$Parts = 'door', 'data', 'engines', 'downloads', 'frame', 'manage'   # each stands on those before it, so 'old' for one of them is 'old' for Manage
+function Set-Choice($word, $what = 'door') { $c = [ordered]@{}; foreach ($k in $Parts) { $c[$k] = Get-Choice $k; if (-not $c[$k]) { $c[$k] = 'old' } }; $c[$what] = $word; if ($word -eq 'old') { $c['manage'] = 'old' }; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
 # The store's own word on what is in it, or $null when the old gateway answers for your data.
 function Store { $d = Ask "$Live/api/v1/data" 20; if ($d) { try { return ($d | ConvertFrom-Json) } catch {} }; return $null }
 # What the front door's engines are doing, or $null when mode.ps1 runs them.
@@ -112,6 +115,7 @@ switch ($Do) {
         "the AI engines: $(if ($e = Room) { "the front door runs them ($(if ($e.loaded) { "$($e.loaded.engine) is loaded" } else { 'nothing is loaded' }), $(Count-Waiting) in the waiting list)" } else { 'mode.ps1 runs them, as before' })"
         "models: $(if ($null -ne ($f = Fetches)) { "the front door finds and fetches them ($($f.Count) unfinished $(if ($f.Count -eq 1) { 'download' } else { 'downloads' }))" } else { 'the old gateway finds and fetches them' })"
         "the page: $(switch ($(if ($on) { Get-Choice 'frame' } else { 'old' })) { 'new' { 'the new look' } 'try' { "today's look, and Manage offers the new one to each device" } default { "today's look" } })"
+        "Manage: $(if ($on -and (Ask "$Live/api/v1/manage")) { 'a page of the new look' } else { "today's" })"
         foreach ($n in @($s.notices)) { if ($n) { "  $n" } }
         if ($s -and $s.recovery -ne 'checked') { "  You have no recovery code that was checked. Make one with pen and paper: engine-room.ps1 data-code" }
         if ($on.store) { "  The store isn't used: $($on.store)" }
@@ -246,6 +250,15 @@ switch ($Do) {
         if (-not $s) { throw "Northstar does not answer: see $Root\logs\front-door.log and gateway.log" }
         "The old gateway finds and fetches models again, $s seconds after the restart began.$(Say-Fetches $f)"
     }
+    'manage-new' {
+        if (-not (Running-Door)) { throw 'the front door has to be in use first: engine-room.ps1 new' }
+        foreach ($k in @(@('data', 'your data has to be in the store'), @('engines', 'the front door has to run the engines'), @('downloads', 'the front door has to fetch the models'))) { if ((Get-Choice $k[0]) -ne 'new') { throw "$($k[1]) first: engine-room.ps1 $($k[0])-new" } }
+        if ((Get-Choice 'frame') -notin 'new', 'try') { throw 'the new look has to be on first: engine-room.ps1 frame-new' }
+        Set-Choice 'new' 'manage'
+        if (-not (Ask "$Live/api/v1/manage" 15)) { Set-Choice 'old' 'manage'; throw "Manage did not answer, so today's stays. Is northstar.exe older than the page? (engine-room.ps1 get, then new)" }
+        'The new Manage is on. Open Northstar again to see it. The way back: engine-room.ps1 manage-old, or at the end of the page itself.'
+    }
+    'manage-old' { Set-Choice 'old' 'manage'; "Today's Manage is back. Open Northstar again to see it." }
     { $_ -like 'frame-*' } {
         $w = $Do.Substring(6)
         if ($w -ne 'old') {

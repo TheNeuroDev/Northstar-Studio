@@ -165,6 +165,7 @@ async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Res
     }
     out.push_str(rest);
     if word != "old" { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-frame=\"{word}\""), 1); }
+    if word != "old" && crate::manage::on(door) { out = out.replacen("<html lang=\"en\"", "<html lang=\"en\" data-manage=\"new\"", 1); } // both pages: the one inside leaves Manage to the frame
     let ui = look(door).await;
     out = out.replacen(TAG, &match &ui { _ if frame => ASKS.to_string(), _ if inside => HANDED.to_string(), Some(ui) => format!("<script>window.NORTHSTAR_UI = {};</script>", ui.to_string().replace('<', "\\u003c")), None => WAITS.to_string() }, 1); // no "</script>" from a model's name
     let set = ui.as_ref().and_then(|u| u.pointer("/brand/accent")).and_then(Value::as_str).unwrap_or_default();

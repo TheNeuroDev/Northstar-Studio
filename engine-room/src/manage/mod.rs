@@ -1,0 +1,92 @@
+//! Manage: what is on this computer and what to do with it (GET and POST under /api/v1/manage). Every section of the page (web\manage*.js)
+//! has a file of its own here. Off until config\engine-room.json says "manage": "new"; it needs the store, the engines, the downloads and
+//! the new frame. While it is off, these addresses don't exist.
+//! Two rules: nobody waits while a folder is counted (that goes on beside, and the last numbers are kept), and what changes this
+//! computer is only for its owner, here or on a device of their own account.
+pub mod health;
+pub mod parts;
+pub mod storage;
+
+use crate::{Caller, Door, engines::routes::say, files, page};
+use axum::{body::Body, http::{Method, Request, Response}};
+use http_body_util::{BodyExt, Limited};
+use serde_json::{Map, Value, json};
+use std::sync::{Arc, Mutex};
+
+/// A plain sentence for the person, with the code of the answer.
+pub type No = (u16, String);
+pub type Said = Result<Value, No>;
+pub fn no(code: u16, t: impl Into<String>) -> No { (code, t.into()) }
+
+#[derive(Default)]
+pub struct Manage {
+    /// What goes on right now, by section. The open pages hear of it as "manage" (live.rs).
+    works: Mutex<Map<String, Value>>,
+    pub sizes: storage::Sizes,
+    pub parts: parts::Parts,
+    pub since: health::Since,
+}
+impl Manage {
+    /// What this section is doing. Null: nothing any more.
+    pub fn works(&self, live: &crate::live::Live, section: &str, now: Value) {
+        let Ok(mut w) = self.works.lock() else { return };
+        if now.is_null() { w.remove(section); } else { w.insert(section.into(), now); }
+        live.say("manage", &Value::Object(w.clone()));
+    }
+}
+
+pub fn on(door: &Door) -> bool {
+    door.data.is_some() && door.engines.is_some() && door.fetch.is_some() && page::frame_word(door) != "old" && door.settings.config("engine-room.json").get("manage").and_then(Value::as_str) == Some("new")
+}
+pub fn mine(door: &Door, path: &str) -> bool { (path == "/api/v1/manage" || path.starts_with("/api/v1/manage/")) && on(door) }
+/// At this computer, in the account that runs Northstar.
+pub fn here(who: &Caller) -> bool { matches!(who, Caller::Owner) || (cfg!(debug_assertions) && matches!(who, Caller::Unknown)) } // the tests on a system that can't tell
+/// Here, or on a device that is signed in to Tailscale with this computer's own account.
+pub fn own(door: &Door, who: &Caller) -> bool {
+    here(who) || matches!(who, Caller::Tailnet { login } if !login.is_empty() && *login == door.settings.rules().tailnet_owner)
+}
+/// Once, at the start of the program.
+pub fn begin(door: &Arc<Door>) { if on(door) { parts::finish(door.settings.root.clone()); } }
+/// The words of a system or of a script are nothing for a person: then the sentence is `or`, and the words are the details.
+pub fn plain(t: &str, or: &str) -> (String, String) {
+    let low = t.to_lowercase();
+    let raw = t.trim().is_empty() || t.chars().count() > 400 || t.trim().contains('\n') || ["exception", " at line", "hresult", " 0x", "(0x", "error:", "os error", "stack trace", "you cannot call", "null-valued", "cannot bind", "traceback", "database:"].iter().any(|w| low.contains(w));
+    if raw { (or.into(), t.trim().into()) } else { (t.trim().into(), String::new()) }
+}
+/// Who asks, what for, and what they sent along.
+#[allow(dead_code)] // the first sections need no query
+pub struct Ask<'a> { pub who: &'a Caller, pub post: bool, /// Below /api/v1/manage/, in small letters.
+    pub path: &'a str, pub query: &'a str, pub body: Map<String, Value> }
+#[allow(dead_code)]
+impl Ask<'_> {
+    pub fn text(&self, k: &str) -> &str { self.body.get(k).and_then(Value::as_str).unwrap_or_default() }
+    pub fn yes(&self, k: &str) -> bool { self.body.get(k) == Some(&Value::Bool(true)) }
+}
+
+pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Response<Body> {
+    let post = match *req.method() { Method::GET => false, Method::POST => true, _ => return files::problem(405, "method") };
+    let path = req.uri().path().to_ascii_lowercase();
+    let query = req.uri().query().unwrap_or_default().to_string();
+    let path = path.strip_prefix("/api/v1/manage").unwrap_or_default().trim_start_matches('/');
+    // What changes something. Which of it is for this computer alone, each section says itself.
+    if post && !own(door, who) { return files::problem(403, "Only the owner of this computer can change that, here or on a device with the same Tailscale account."); }
+    let body = if post {
+        let Ok(b) = Limited::new(req.into_body(), 1 << 20).collect().await else { return files::problem(413, "That request is too big.") };
+        let b = b.to_bytes();
+        if b.is_empty() { Map::new() } else { match serde_json::from_slice(&b) { Ok(Value::Object(m)) => m, _ => return files::problem(400, "That request can't be read.") } }
+    } else { Map::new() };
+    let ask = Ask { who, post, path, query: &query, body };
+    let (section, _) = path.split_once('/').unwrap_or((path, ""));
+    let r = match section {
+        "" if !post => Ok(first(door, who)),
+        "parts" => parts::answer(door, &ask).await,
+        "storage" => storage::answer(door, &ask).await,
+        "health" => health::answer(door, &ask).await,
+        _ => Err(no(404, "not found")),
+    };
+    match r { Ok(v) => say(200, &v), Err((code, t)) => files::problem(code, &t) }
+}
+/// What the page needs before anything else.
+fn first(door: &Door, who: &Caller) -> Value {
+    json!({ "version": crate::VERSION, "commit": crate::COMMIT, "name": crate::platform::name(), "here": here(who), "own": own(door, who) })
+}

@@ -328,8 +328,9 @@ pub fn hide(c: &mut tokio::process::Command) { c.creation_flags(0x0800_0000); } 
 pub fn wait_for_end(pid: u32) {
     if let Ok(h) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } { let h = Owned(h); unsafe { WaitForSingleObject(h.0, INFINITE); } }
 }
-/// A link or junction: it could lead out of a folder.
-pub fn is_link(m: &std::fs::Metadata) -> bool { std::os::windows::fs::MetadataExt::file_attributes(m) & 0x400 != 0 }
+/// A link or junction: it could lead out of a folder. A file that OneDrive keeps carries the same mark (0x400) and is none: what lies in
+/// such a folder would stay out of an export, without a word.
+pub fn is_link(m: &std::fs::Metadata) -> bool { m.file_type().is_symlink() }
 /// Which program is connected to which address, also on this computer.
 pub fn peers() -> Vec<(u32, IpAddr)> {
     let four = table(AF_INET.0 as u32).map(|t| rows::<MIB_TCPROW_OWNER_PID>(&t)).unwrap_or_default();
@@ -364,19 +365,18 @@ pub fn end_program(p: &Program) -> bool {
 }
 /// Python's place in one of its environments.
 pub const PYTHON: &str = "Scripts\\python.exe";
-/// What this computer calls itself.
-/// Which disk a folder is on (or will be), and how much of it is free for this user.
-pub fn space(folder: &std::path::Path) -> Option<(String, u64)> {
+/// Which disk a folder is on (or will be), how much of it is free for this user, and how big it is.
+pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
     let at = folder.ancestors().find(|p| p.exists())?;
     let wide: Vec<u16> = at.as_os_str().encode_wide().chain([0]).collect();
     let mut volume = [0u16; 512];
-    let mut free = 0u64;
+    let (mut free, mut all) = (0u64, 0u64);
     unsafe {
-        GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), None, None).ok()?;
+        GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), Some(&mut all), None).ok()?;
         GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut volume).ok()?;
     }
-    Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free))
+    Some((String::from_utf16_lossy(&volume).trim_end_matches('\0').to_lowercase(), free, all))
 }
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
 
@@ -431,6 +431,17 @@ mod tests {
         let l = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
         let _c = std::net::TcpStream::connect(l.local_addr().expect("its address")).expect("connected");
         assert!(peers().contains(&(std::process::id(), IpAddr::from([127, 0, 0, 1]))));
+    }
+    #[test]
+    fn a_junction_is_a_link_and_a_folder_is_none() {
+        let d = std::env::temp_dir().join(format!("ns-link-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("there")).unwrap();
+        assert!(std::process::Command::new("cmd.exe").args(["/d", "/c", "mklink", "/J"]).arg(d.join("way")).arg(d.join("there")).stdout(std::process::Stdio::null()).status().unwrap().success());
+        let is = |n: &str| is_link(&std::fs::symlink_metadata(d.join(n)).unwrap());
+        assert!(is("way") && !is("there"));
+        std::fs::remove_dir(d.join("way")).unwrap();
+        assert!(d.join("there").is_dir());
+        let _ = std::fs::remove_dir_all(d);
     }
     #[test]
     fn staying_awake_works_or_says_no() { drop(Awake::new("a test")); let _ = adapters(); }

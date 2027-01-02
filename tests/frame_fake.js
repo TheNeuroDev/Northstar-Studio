@@ -15,7 +15,8 @@ const TALK = [
   ['assistant', 'A lake is usually calmer than the coast.\n\n1. **Pick a small town** with a public beach.\n2. **Go midweek** if you can.\n3. **Book a room with a kitchen**, so you eat when you like.\n\nWant a packing list too?'],
   ['user', 'Yes, for two days.'], ['assistant', 'Two shirts, one warm layer, swimwear, a towel, sandals, sunscreen, a book and a charger.']].map(([role, text]) => ({ role, text }));
 const world = () => ({
-  frame: 'new', live: true, away: false, hang: false,
+  frame: 'new', manage: '', live: true,   // manage: 'new' = Manage is the frame's own (manage_fake.js answers for it)
+  away: false, hang: false,
   st: { engine: 'off', ready: false }, line: [], ended: [], stopped: false, down: [], free: 81 * GB, did: [], uses: [], debug: [], asks: 0, unload: [],
 });
 const TYPES = { js: 'text/javascript', css: 'text/css', html: 'text/html; charset=utf-8', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png' };
@@ -26,7 +27,8 @@ exports.start = async (port = 0) => {
   const status = () => { G.asks++; return { profile: null, image: 'off', llm: ['llm', 'code'].includes(G.st.engine), code: false, ws: true, chat_model: MODEL, code_model: MODEL, same_model: true, busy: G.line.length, switching: null, pending: 0, tasks: 0, saved: gallery.length,
     cost: { today_c: 19.8, idle_c: 3.4, w: 80 }, answering: 0, clip: null, parked: true, queue: true, wish: null, holds: [], running: G.line.map(j => ({ id: j.id, kind: j.kind, state: j.state, title: j.title, mode: j.mode, body: j.body })),
     installed: { music: true, edit: true, upscale: true, video: true, voice: true, fast: true, slow: true, code: true, clip: true, cad: true, image: true }, ...G.st }; };
-  const said = { status, jobs: () => ({ jobs: G.line, ended: G.ended, stopped: G.stopped }), downloads: () => ({ list: G.down, free: G.free }) };
+  const manage = require('./manage_fake').start(G, (...k) => say(...(k.length ? k : ['manage'])));
+  const said = { status, jobs: () => ({ jobs: G.line, ended: G.ended, stopped: G.stopped }), downloads: () => ({ list: G.down, free: G.free }), manage: () => manage.works };
   const write = (r, k) => r.write(`id: t-${++n}\nevent: ${k}\ndata: ${JSON.stringify(said[k]())}\n\n`);
   const say = (...k) => { for (const r of streams) for (const x of k.length ? k : Object.keys(said)) write(r, x); };
   // G.v: another version of every script. G.late: so long the next frame.js takes. G.swFirst: runs before sw.js, to play a device whose store is full or broken.
@@ -34,7 +36,7 @@ exports.start = async (port = 0) => {
   const page = (name, choice, how) => {   // page.rs
     let t = web(name);
     if (name === 'frame.html') { const i = web('index.html'); t = t.replace(/<!-- The head of index\.html[^]*?-->/, () => i.slice(i.indexOf('<head>') + 6, i.indexOf('<!-- end of what frame.html takes over -->'))); }
-    if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"`);
+    if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"${G.manage ? ` data-manage="${G.manage}"` : ''}`);
     t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
     const word = k => new RegExp(`const ${k}: &str = "(.+)";`).exec(RS)[1].replace(/\\"/g, '"');   // as page.rs writes it
     { const set = (G.ui && G.ui.brand || UI.brand).accent, c = /^#[0-9a-f]{6}$/i.test(set || '') ? set : how === 'ASKS' || how === 'HANDED' || how === 'FULL' ? word('COLOR') : ''; if (c) t = t.replace('<html lang="en"', `<html lang="en" data-accent style="--accent:${c}"`); }
@@ -53,6 +55,7 @@ exports.start = async (port = 0) => {
     if (p === '/frame.js' && G.late) { const ms = G.late; G.late = 0; return setTimeout(() => server.emit('request', q, r), ms); }
     if (file && fs.existsSync(file)) return /\.(js|css)$/.test(p) ? send(200, TYPES[p.split('.').pop()], web(p.slice(1)), u.searchParams.get('v') === hash(p.slice(1)) ? { 'cache-control': 'public, max-age=31536000, immutable' } : {}) : send(200, TYPES[p.split('.').pop()], fs.readFileSync(file));
     if (p === '/') {
+      if (G.insideLate && q.url === '/?inside=1') { const ms = G.insideLate; G.insideLate = 0; return setTimeout(() => server.emit('request', q, r), ms); }   // the page inside is asked for, and this is how long its answer takes
       if (G.gone) return q.socket.destroy(); if (G.slow) return setTimeout(() => { const s = G.slow; G.slow = 0; server.emit('request', q, r); G.slow = s; }, G.slow);
       const mine = /northstar-frame=(new|old)/.exec(q.headers.cookie || ''), on = G.frame !== 'old' && (mine ? mine[1] : G.frame) === 'new';
       if (G.noInside && u.searchParams.has('inside')) return send(200, TYPES.html, '<!doctype html><html lang="en" data-frame="new"><title>nothing</title></html>');
@@ -67,6 +70,8 @@ exports.start = async (port = 0) => {
     let body = ''; q.on('data', d => { body += d; }); q.on('end', () => {
       let b = {}; try { b = JSON.parse(body); } catch {}
       if (p === '/gw/ui.js') return G.noUi ? json({ error: 'starting' }, 503) : json({ ...UI, ...G.ui });
+      if (p.startsWith('/api/v1/manage') && G.manage) { if (post) G.did.push([p, b]); return void Promise.resolve(manage.answer(p.slice(15), b, post, u)).then(([code, o]) => json(o, code)); }
+      if (G.manage && manage.has(p)) { if (post) G.did.push([p, b]); return void manage.other(p, b, post, u).then(([code, o]) => json(o, code)); }
       if (p === '/gw/debug') { G.debug.push(...(b.lines || [])); return json({ ok: true }); }
       if (p === '/gw/status') return json(status());
       if (p === '/api/v1/jobs') return json(said.jobs());
