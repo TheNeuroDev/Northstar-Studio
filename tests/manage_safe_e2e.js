@@ -1,7 +1,7 @@
 // Settings > Backup in the new frame: the recovery code is saved and typed back, a backup, what is in it, "Auto Backup" with its destination,
 // opening one and restoring; that the code is nowhere in the page afterwards; from another device; a phone. The program behind it is made up
 // (manage_fake/safe.js), the real one is tested in engine-room\tests\manage_safe.rs and manage_backup.rs.
-//   node tests\manage_safe_e2e.js [part ...] [--shots]     parts: code copy what auto back far phone
+//   node tests\manage_safe_e2e.js [part ...] [--shots]     parts: code copy what auto back far phone setup
 const { WIDE, PHONE, part, run, wait } = require('./frame_e2e'), { CODES } = require('./manage_fake/safe');
 const S = '#mg-safe', manage = set => ({ at: '#settings', locale: 'en-US', set: G => { G.manage = 'new'; if (set) set(G); } });
 const start = async t => { await t.p.waitForSelector(`${S} h2`); await t.p.locator(`${S} h2`).scrollIntoViewIfNeeded(); };
@@ -15,6 +15,11 @@ const kept = (p, code) => p.evaluate(async code => {
 const fits = async (t, n) => { const w = await t.p.evaluate(() => [...document.querySelectorAll('#mg-safe *')].filter(e => e.checkVisibility() && !e.closest('.sr-only')).map(e => [e.className, e.getBoundingClientRect()]).filter(([, r]) => r.right > innerWidth + 1 || r.left < -1).map(x => x[0]).slice(0, 5)); t.ok(`${n}: nothing runs out of the screen`, !w.length, w); };
 
 const AGAIN = async (t, until) => { await t.p.reload(); await t.p.waitForSelector(`${S} h2`, { timeout: 25000 }); await until('there again', () => has(t, 'Backup contents')); };
+// The same part as setup shows it (setup-new.js): only what belongs there, and setup hears how it stands.
+const inSetup = (t, file) => t.p.evaluate(async file => {
+  const at = Object.assign(document.createElement('div'), { id: 'in-setup', className: 'mg-body' }); document.querySelector('.mg-page').prepend(at); window.heardBySetup = [];
+  const f = (await import(file)).default, { ask } = await import('manage-kit'); window.inSetup = f.make(at, { info: await ask('/api/v1/manage'), go() {}, jump() {}, today() {}, setup: { changed: g => window.heardBySetup.push(g.recovery && g.recovery.is) } }, { show() {} }); await window.inSetup.show();
+}, file), texts = t => t.p.locator('#in-setup').innerText().then(x => x.replace(/\s+/g, ' '));
 const PARTS = {
   async code() {
     await part('the code', WIDE, async t => {
@@ -107,6 +112,15 @@ const PARTS = {
       const { p, G, ok, until, shot } = t, s = () => G.m.safe; await start(t); await until('there', () => has(t, 'Selected: 38 GB')); await fits(t, 'at first'); await btn(t, 'Create recovery code').tap(); await until('the code', () => p.locator(`${S} .sf-code`).isVisible()); await fits(t, 'the code'); await shot('safe-phone-code'); await btn(t, 'Cancel').tap(); await until('the code is put away', async () => !(await p.locator(`${S} .sf-code`).isVisible()));
       s().have(); s().copied(); await until('ready', () => has(t, 'Backup complete.')); await fits(t, 'ready'); await btn(t, 'Done').tap(); await until('closed', () => !s().job); await p.locator(`${S} [role="switch"]`).tap(); await until('where to', () => btn(t, 'Select').isVisible()); await wait(400); await fits(t, 'the drives'); await shot('safe-phone-where'); await btn(t, 'Select').tap(); await until('its days', () => p.locator(`${S} .sf-fresh`).isVisible()); for (const b of await p.locator(`${S} button:visible`, { hasText: 'Select individually' }).all()) await b.tap(); await wait(400); await fits(t, 'with everything open'); await shot('safe-phone');
       const small = await p.evaluate(() => [...document.querySelectorAll('#mg-safe button, #mg-safe input, #mg-safe select')].filter(e => e.checkVisibility()).map(e => [e.textContent.slice(0, 20), Math.round(e.getBoundingClientRect().height)]).filter(x => x[1] < 32)); ok('everything is big enough to press', !small.length, small);
+    }, manage());
+  },
+  async setup() {
+    await part('in setup', WIDE, async t => {
+      const { p, G, ok, until } = t, [[code, name]] = CODES, b = n => p.locator('#in-setup button:visible', { hasText: new RegExp(`^${n}$`) }).first(); await start(t); const was = G.m.safe.asked; await inSetup(t, 'manage-safe');
+      await until('the recovery code', async () => (await texts(t)).includes('No recovery code')); const x = await texts(t); ok('and nothing else of this part', !/Last backup|Auto Backup|Backup contents|Restore points|another drive/.test(x) && !(await p.locator('#in-setup h3').count()), x); ok('setup hears that there is none', (await p.evaluate(() => window.heardBySetup.at(-1))) === 'none');
+      await wait(300); ok('no drive is woken for it', G.m.safe.asked === was, [was, G.m.safe.asked]);
+      await b('Create recovery code').click(); await until('it can be made there', async () => (await texts(t)).includes(`Name: ${name}.`)); await b('I saved the code').click(); await p.locator('#in-setup input:visible').fill(code); await b('Confirm').click(); await until('and confirmed, and setup hears it', async () => (await p.evaluate(() => window.heardBySetup.at(-1))) === 'checked');
+      await p.evaluate(() => window.inSetup.hide()); ok('the code is nowhere afterwards', !(await kept(p, code)).length);
     }, manage());
   },
 };

@@ -50,7 +50,7 @@ export const ended = (parts, done, none) => { const l = parts || [], n = l.reduc
 export default { id: 'move', title: 'Transfer to another PC', make(body, m, sec) {
   if (!m.info.own) { sec.show(false); return {}; }
   const here = m.info.here, out = el('div', 'mv-stage'), into = el('div', 'mv-stage'), so = stage(out), si = stage(into);
-  body.append(note('Exports chats, memory, settings, voices and gallery to one encrypted file. Importing adds to the other PC and overwrites nothing.'),
+  if (m.setup) body.append(into); else body.append(note('Exports chats, memory, settings, voices and gallery to one encrypted file. Importing adds to the other PC and overwrites nothing.'),
     el('h3', null, 'Export to another PC'), out, el('h3', null, 'Import from another PC'), into);
   let g = null, job = null, on = false, soon = 0, sending = null, trying = false, heard = 0;   // trying: a password; its field stays meanwhile. heard: news of a running job, which is newer than an answer that was on its way
   const press = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { wrong(e); } b.disabled = false; };
@@ -150,7 +150,7 @@ export default { id: 'move', title: 'Transfer to another PC', make(body, m, sec)
   }
   async function load() {
     clearTimeout(soon); if (!on) return;
-    const n = heard; try { g = await ask('move'); if (n === heard) job = g.job; draw(); } catch (e) { if (!g) { so('gone', () => ({ node: note('The PC is not responding. Reconnecting.') })); } }
+    const n = heard; try { g = await ask('move'); if (n === heard) job = g.job; draw(); } catch (e) { if (!g) { (m.setup ? si : so)('gone', () => ({ node: note('The PC is not responding. Reconnecting.') })); } }
     if (on && (!g || g.counting)) soon = setTimeout(load, 1000);
   }
   return {

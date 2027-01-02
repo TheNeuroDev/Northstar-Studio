@@ -34,7 +34,7 @@ export default { id: 'safe', title: 'Backup', make(body, m, sec) {
 
   const told = el('div', 'sf-told'), main = el('div', 'card'), kept = el('div', 'mg-body'), copies = el('div', 'card'), rows = list(copies, c => c.path, copyRow), what = el('div', 'card'), total = el('p', 'note');
   kept.append(el('h3', null, 'Restore points'), copies); total.setAttribute('role', 'status');
-  body.append(note('Backups on another drive. Personal data is encrypted, and is restored with the recovery code that was valid when the backup was made.'), told, main, make, back, el('h3', null, 'Recovery code'), codes, el('h3', null, 'Backup contents'), what, total);
+  if (m.setup) body.append(codes); else body.append(note('Backups on another drive. Personal data is encrypted, and is restored with the recovery code that was valid when the backup was made.'), told, main, make, back, el('h3', null, 'Recovery code'), codes, el('h3', null, 'Backup contents'), what, total);
 
   /* ---------------- the last one, and "Auto Backup" ---------------- */
   const last = row({ name: 'Last backup' }), now = button('small main', 'Back up now', () => press(now, () => here ? pick('now') : copyTo('')));
@@ -186,6 +186,7 @@ export default { id: 'safe', title: 'Backup', make(body, m, sec) {
   /* ---------------- all of it ---------------- */
   function draw() {
     if (!g) return;
+    if (m.setup) m.setup.changed(g);
     const c = job && job.do === 'copy' && !job.alone ? job : null, b = job && job.do === 'back' ? job : null, runs = !!job && job.state === 'running';
     const ways = Object.entries(g.ways || {}).filter(([k, v]) => v && { chip: 1, windows: 1 }[k]).map(([k]) => k === 'chip' ? 'its security chip' : 'your Windows account');
     const news = (g.notices || []).concat(ways.length ? [`On this PC your chats are unlocked automatically by ${ways.join(' and ')}.`] : []); if (told.key !== news.join()) { told.key = news.join(); told.replaceChildren(...news.map(note)); }
@@ -205,7 +206,7 @@ export default { id: 'safe', title: 'Backup', make(body, m, sec) {
     if (me !== asked) return;
     g = a; if (n === heard) job = g.job; if (job && job.do === 'copy' && !job.alone) picking = ''; none.over(); draw();
     if (g.contents.counting) again = setTimeout(load, 1000);
-    if (!p || (was === 'running' && !(job && job.state === 'running'))) places().catch(e => { if (!p) { p = { places: [], need: 0 }; draw(); } console.error(e.message); });
+    if (!m.setup && (!p || (was === 'running' && !(job && job.state === 'running')))) places().catch(e => { if (!p) { p = { places: [], need: 0 }; draw(); } console.error(e.message); });
   }
   return {
     show() { on = true; return load(); },

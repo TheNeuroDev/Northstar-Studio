@@ -1,13 +1,18 @@
 // Settings > Transfer to another PC in the new frame: export with its choices, its password (there is no file without one) and end; import with the look, a wrong password, a stop
 // and the way on; two pages at once; a phone. The program behind it is made up (manage_fake/move.js), the real one is tested in
 // engine-room\tests\manage_move.rs.
-//   node tests\manage_move_e2e.js [part ...] [--shots]     parts: out into other phone
+//   node tests\manage_move_e2e.js [part ...] [--shots]     parts: out into other phone setup
 const { WIDE, PHONE, part, run, wait } = require('./frame_e2e'), fs = require('fs'), path = require('path');
 const GB = 1e9, MB = 1e6, S = '#mg-move';
 const manage = set => ({ at: '#settings', set: G => { G.manage = 'new'; if (set) set(G); } });
 const start = async t => { await t.p.waitForSelector(`${S} h2`); await t.p.locator(`${S} h2`).scrollIntoViewIfNeeded(); };
 const btn = (t, name) => t.p.locator(`${S} button:visible`, { hasText: new RegExp(`^${name}$`) }).first(), has = (t, text) => t.p.locator(S).innerText().then(x => x.replace(/\s+/g, ' ').includes(text));
 
+// The same part as setup shows it (setup-new.js): only what belongs there, and setup hears how it stands.
+const inSetup = (t, file) => t.p.evaluate(async file => {
+  const at = Object.assign(document.createElement('div'), { id: 'in-setup', className: 'mg-body' }); document.querySelector('.mg-page').prepend(at); window.heardBySetup = [];
+  const f = (await import(file)).default, { ask } = await import('manage-kit'); window.inSetup = f.make(at, { info: await ask('/api/v1/manage'), go() {}, jump() {}, today() {}, setup: { changed: g => window.heardBySetup.push(g.recovery && g.recovery.is) } }, { show() {} }); await window.inSetup.show();
+}, file), texts = t => t.p.locator('#in-setup').innerText().then(x => x.replace(/\s+/g, ' '));
 const PARTS = {
   async out() {
     await part('export', WIDE, async t => {
@@ -62,6 +67,13 @@ const PARTS = {
       s().looked(); await until('the look', () => has(t, '30 new')); await fits('the look'); await shot('move-phone-looked');
       const small = await p.evaluate(() => [...document.querySelectorAll('#mg-move button, #mg-move a.btn, #mg-move input')].filter(e => e.checkVisibility() && !e.classList.contains('sr-only')).map(e => [e.textContent.slice(0, 20), Math.round(e.getBoundingClientRect().height)]).filter(x => x[1] < 32)); ok('everything is big enough to press', !small.length, small);
     }, manage(G => { G.m.here = false; }));
+  },
+  async setup() {
+    await part('in setup', WIDE, async t => {
+      const { p, G, ok, until } = t; await start(t); await p.route('**/api/v1/manage/move', r => r.abort()); await inSetup(t, 'manage-move'); await until('no answer: it says so', async () => (await texts(t)).includes('The PC is not responding.')); await p.unroute('**/api/v1/manage/move');
+      await until('the import', async () => (await texts(t)).includes('Select the .northstar file from the other PC.')); const x = await texts(t); ok('and no export', !/Export|file password/i.test(x) && !(await p.locator('#in-setup h3').count()), x);
+      await p.locator('#in-setup button:visible', { hasText: /^Open$/ }).first().click(); await until('a file is looked at there', async () => /Import Cancel/.test(await texts(t))); await p.locator('#in-setup button:visible', { hasText: /^Import$/ }).click(); await until('and taken in', () => G.m.move.job && G.m.move.job.state === 'running' && G.m.move.job.do === 'in');
+    }, manage());
   },
 };
 run(PARTS);

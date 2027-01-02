@@ -3,7 +3,7 @@ const MB = 1e6, GB = 1e9, DAY = 864e5, CODES = [['3K7Q-PLNT-ED00-8XWM-4TRG-C2HV-
 exports.CODES = CODES;
 exports.start = (G, tell) => {
   const at = Date.now() - 3 * DAY, ok = { ok: true }, clone = v => JSON.parse(JSON.stringify(v));
-  const s = G.m.safe = { recovery: { is: 'none', made: null, name: '' }, next: 0, shown: null, last: null, auto: { on: false, every: 'week', to: '', label: null, away: false, next: null, why: '' }, job: null, notices: [], got: [], short: false, slow: 0,
+  const s = G.m.safe = { recovery: { is: 'none', made: null, name: '' }, next: 0, shown: null, last: null, auto: { on: false, every: 'week', to: '', label: null, away: false, next: null, why: '' }, job: null, notices: [], got: [], short: false, slow: 0, asked: 0,
     kinds: [['store', 'Chats, memory and settings', 1204, 80 * MB], ['gallery', 'Gallery', 310, 3 * GB, null], ['code', 'Code projects', 2, 40 * MB, [['shop', 'shop', 30 * MB], ['notes', 'notes', 10 * MB]]], ['voices', 'Voices and skills', 0, 0, []], ['models', 'Models', 2, 30 * GB, [['llm/big.gguf', 'big.gguf', 22 * GB], ['image/paint.safetensors', 'paint.safetensors', 8 * GB]]], ['engines', 'Engines', 1, 5 * GB, [['llm', 'Chat', 5 * GB]]]].map(([key, name, n, bytes, items = null]) => ({ key, name, n, bytes, items: items && items.map(([id, name, bytes]) => ({ id, name, bytes })) })),
     pick: { store: true, gallery: true, code: true, voices: true, models: true, engines: true },
     places: [{ path: 'E:\\', name: 'Backup (E:)', free: 220 * GB, total: 256 * GB, same: false, most: null, copies: [], files: [] }, { path: 'F:\\', name: 'Stick (F:)', free: 40 * MB, total: 8 * GB, same: null, most: 4 * GB, copies: [], files: [] }],
@@ -20,7 +20,7 @@ exports.start = (G, tell) => {
   const plain = t => String(t || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
   return {
     safe: all,
-    'safe/places': () => G.m.here ? clone({ places: s.places, need: 80 * MB }) : [403, { error: 'no' }],
+    'safe/places': () => ++s.asked && G.m.here ? clone({ places: s.places, need: 80 * MB }) : [403, { error: 'no' }],
     'safe/code': home(b => { s.proof = b.proof || null; if (G.login && G.login.on && !(b.proof && b.proof.password === G.login.word)) return [403, { again: true, error: 'That password isn\'t right.' }]; s.shown = s.next; s.next = (s.next + 1) % CODES.length; if (s.recovery.is !== 'checked') s.recovery = { is: 'unchecked', made: null, name: '' }; const [code, name] = CODES[s.shown]; return { code, name, computer: 'TEST-PC' }; }),
     'safe/confirm': home(b => { if (s.late && !b.proof) return [403, { again: true, error: 'Show once more that it is you: your password or your passkey.' }]; s.late = false; const t = plain(b.code); if (t.length !== 28) return [400, { error: `That can't be the code: it has ${t.length}. It has 28 letters and digits, in seven groups of four.` }]; if (s.shown == null || t !== plain(CODES[s.shown][0])) return [403, { error: 'The code does not match. Compare it with the saved code.' }]; s.recovery = { is: 'checked', made: Date.now(), name: CODES[s.shown][1] }; s.shown = null; return ok; }),
     'safe/place': home(b => /^[A-Z]:\\|^\\\\/.test(b.path) ? { path: b.path, name: b.path, free: 90 * GB, total: 0, same: null, most: null, copies: [], files: [] } : [400, { error: 'Enter the full path, starting with the drive, for example E:\\, or with \\\\ for a network location.' }]),
