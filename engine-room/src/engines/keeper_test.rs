@@ -97,9 +97,9 @@ async fn the_same_ask_twice_is_made_once() {
 async fn a_job_that_goes_wrong_says_why_and_the_next_one_goes_on() {
     // What the engine does, and what the person reads.
     for (does, says) in [
-        (json!({ "die": "job", "job_ms": 5000 }), "stopped by itself"),
+        (json!({ "die": "job", "job_ms": 5000 }), "stopped unexpectedly"),
         (json!({ "fail": "ggml: failed to allocate buffer" }), "more memory than the graphics card has"),
-        (json!({ "fail": "something new" }), "The image engine said: something new"),
+        (json!({ "fail": "something new" }), "The image engine reported: something new"),
         (json!({ "refuse": "unknown model architecture: 'x'" }), "newer than the engine"),
         (json!({ "model": "no such recipe" }), "no such recipe"),
     ] {
@@ -121,7 +121,7 @@ async fn a_job_that_goes_wrong_says_why_and_the_next_one_goes_on() {
     m.e.add(id(2), "upscale", image(""), Map::new(), json!({ "source": { "file": "2026-12/gone.png" } })).await.unwrap();
     m.e.add(id(3), "upscale", image(""), Map::new(), json!({ "source": { "file": "../../secrets/key.txt" } })).await.unwrap();
     m.e.add(id(4), "img_gen", image("not in the list"), Map::new(), picture(4)).await.unwrap();
-    for (n, says) in [(1, "multiple of 64"), (2, "not there any more"), (3, "not in your Studio folder")] { assert!(m.ends(n).await.text("why").contains(says), "{n}: {}", m.job(n).text("why")); }
+    for (n, says) in [(1, "multiple of 64"), (2, "no longer exists"), (3, "not in your Studio folder")] { assert!(m.ends(n).await.text("why").contains(says), "{n}: {}", m.job(n).text("why")); }
     // No such model and nothing given at the start: the engine has nothing to work with.
     assert!(!m.ends(4).await.state.open());
 }

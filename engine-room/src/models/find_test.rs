@@ -115,7 +115,7 @@ async fn find_pictures_as_until_now() {
     assert!(fz["ok"] == false && !fz["why"].as_str().unwrap().is_empty() && v["cached"] == true && v["source"] == "huggingface" && v["vram_gb"] == 12.0 && v["open_first"] == false);
 
     let (_, v) = finder(&d, &m, card(4.0), OLD).rooms(|f| (f != "music").then_some(card(4.0))).answer("/gw/picker", "feature=music").await;
-    assert!(v["picks"] == json!([]) && v["error"].as_str().unwrap().contains("can't run"), "{v}");
+    assert!(v["picks"] == json!([]) && v["error"].as_str().unwrap().contains("Not supported"), "{v}");
     let small = finder(&d, &m, card(4.0), OLD);
     let l = picks(&small, "image").await;
     assert!(l.iter().all(|p| p["fit"] != "fits") && l.iter().any(|p| p["fit"] == "big"));
@@ -193,7 +193,7 @@ async fn find_upscalers_when_no_model_site_answers() {
     let ask = |down: &[&'static str], no: &[&'static str], what: &'static str| { let mut m = studio(); m.down = down.to_vec(); m.no = no.to_vec(); let d = dir(); async move { let f = finder(&d, &Arc::new(m), card(8.0), OLD); let v = f.answer("/gw/picker", what).await.1; let o = f.order("esrgan-4x|Phhofm/models|4xNomos2_hq_mosr.pth", &json!({})).await.is_ok(); (v, o) } };
     for (down, no) in [(vec!["huggingface.co", "modelscope.cn"], vec![]), (vec![], vec!["huggingface.co", "modelscope.cn"])] {
         let (v, o) = ask(&down, &no, "feature=upscale").await;
-        assert!(v["source"] == "github" && v["picks"].as_array().unwrap().len() == 3 && v["families"][0]["ok"] == true && v["error"].is_null() && v["note"].as_str().unwrap().contains("don't answer") && o, "{v:#}");
+        assert!(v["source"] == "github" && v["picks"].as_array().unwrap().len() == 3 && v["families"][0]["ok"] == true && v["error"].is_null() && v["note"].as_str().unwrap().contains("not responding") && o, "{v:#}");
         let (v, _) = ask(&down, &no, "feature=upscale&family=esrgan-4x&repo=me%2FMy-4x").await;
         assert!(v["source"] == "none" && v["picks"] == json!([]) && v["error"].is_string(), "not in place of a page that somebody pasted: {v:#}");
     }
@@ -288,7 +288,7 @@ async fn find_once_for_two_and_forget_after_a_day() {
     picks(&f, "video").await;
     assert!(f.order(id, &json!({})).await.is_ok(), "another feature's search leaves this one's picks");
     f.older(DAY + Duration::from_secs(1));
-    assert_eq!(f.order(id, &json!({})).await.unwrap_err(), (404, "That pick is out of date. Search again.".into()));
+    assert_eq!(f.order(id, &json!({})).await.unwrap_err(), (404, "This result has expired. Search again.".into()));
     assert_eq!(f.order("made up", &json!({})).await.unwrap_err().0, 404);
     picks(&f, "image").await;
     assert_eq!(m.times("/api/models/leejet/Z-Image-Turbo-GGUF/tree/"), 2);
@@ -497,7 +497,7 @@ async fn find_never_waits_for_a_program_that_hangs() {
     let begun = Instant::now();
     // It starts one of its own that holds the pipe open, and hangs.
     let e = run(&format!("(sleep 2; echo x > {}) & echo half; sleep 60", mark.display()), 400, 1000).await.unwrap_err();
-    assert!(e.contains("took longer") && begun.elapsed() < Duration::from_secs(2), "{e}");
+    assert!(e.contains("did not finish") && begun.elapsed() < Duration::from_secs(2), "{e}");
     tokio::time::sleep(Duration::from_millis(2200)).await;
     assert!(!mark.exists(), "what it started ended with it");
     assert!(run("yes", 5000, 100_000).await.unwrap_err().contains("far too much"));

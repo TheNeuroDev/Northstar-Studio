@@ -223,7 +223,7 @@ async function gpuClick() {
         if (!confirm(!lineOn() ? 'Something is still running on the GPU (a job, a chat answer or a clip). Stop it and unload anyway?' : lost() ? `Free the graphics card anyway? This stops ${lost()} for good.` : 'Free the graphics card anyway? What is being made goes back into the line and starts over when you go on. An answer that is being written stops.')) return;
         await api.unload(true);
       }
-      toast('Unloading the model. The GPU is free in a few seconds.', 'info', 3200);
+      toast('Unloading the model to free the GPU.', 'info', 3200);
     }
   } catch (e) { toast(e.message, 'error'); }
   finally { btn.disabled = false; pollStatusSoon(); }
@@ -261,7 +261,7 @@ function renderOverlay() {
     show = true;
     const aj = st.agent_job, what = { image: 'an image', voice: 'speech', music: 'music' }[aj.mode] || 'a Studio job';
     title.innerHTML = 'Northstar Code is using <em>the GPU right now.</em>';
-    text.textContent = (aj.stage === 'returning' ? `The ${aj.mode === 'image' ? 'image' : aj.mode === 'voice' ? 'speech' : 'song'} is done. Loading Code again so the agent can carry on (about 2 minutes).`
+    text.textContent = (aj.stage === 'returning' ? `The ${aj.mode === 'image' ? 'image' : aj.mode === 'voice' ? 'speech' : 'song'} is done. Loading Code again so the agent can continue.`
                        : aj.stage === 'switching' ? `Loading Studio to make ${what} for the agent.` : `It's making ${what} for the agent.`) +
       ` You'll get a ping when the agent has finished.` + (p ? ` ${p.label} starts after that.` : '');
     $('#wakeLabel').textContent = 'Stop it and use the GPU'; go.disabled = false;
@@ -298,8 +298,8 @@ function renderOverlay() {
     show = !!p || S.dismissed !== key;
     const lbl = p ? p.label : needLabel(sw);
     title.innerHTML = `Loading <em>${esc(lbl)}…</em>`;
-    text.textContent = p ? `Your ${MODES.find(m => m.key === p.mode)?.verb || 'request'} starts by itself as soon as it's ready. The first load of a model can take a minute.`
-                         : 'Your computer is switching models. This usually takes under a minute.';
+    text.textContent = p ? `Your ${MODES.find(m => m.key === p.mode)?.verb || 'request'} starts by itself as soon as it's ready.`
+                         : 'Your computer is switching models.';
     bar.style.display = '';
     const secs = sw && switching() ? sw.elapsed : p ? Math.round((Date.now() - p.t0) / 1000) : 0;
     time.textContent = secs ? secs + 's' : '';
