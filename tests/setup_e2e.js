@@ -17,9 +17,10 @@ function gateway(S) {
     if (m === 'POST' && p !== '/gw/debug') S.sent.push({ p, body });
     if (p === '/gw/status') return json({ engine: 'off', ready: false, llm: false, code: false, chat_model: 'Local model', code_model: 'Local model', busy: 0, tasks: 0, saved: 0, running: [], parked: true, install: S.install || null, installed: {} });
     if (p === '/gw/install') { const q = S.install.parts.find(x => x.key === body.key); if (body.do === 'skip') S.install.parts = S.install.parts.filter(x => x !== q); else if (q) Object.assign(q, { state: 'waiting', error: '' }); else S.install.parts.push({ key: body.key, label: 'Voice', state: 'waiting', text: '', done: 0, total: 0, error: '', again: 'page' }); return json({ ok: true, install: S.install }); }
+    if (p === '/gw/shortcuts') { if (S.noIcon) return json({ error: 'The icon could not be changed: test' }, 409); if (m === 'POST') Object.assign(S.icons, body, { asked: true }); return json(S.icons); }
     if (p === '/gw/setup/remove') { S.musicGone = body.key === 'music'; return json({ ok: true }); }
     if (p === '/gw/setup') {
-      if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, ...S.set,
+      if (m === 'GET') return S.broken ? json({ error: 'test failure' }, 500) : json({ first: S.first, gpu: 'Test GPU', vram_gb: 12, ram_gb: 32, free: 300 * GB, ctx: 32768, cpu_moe: -1, shortcuts: S.icons, sac: !!S.sac, ...S.set,
         checks: [{ key: 'llm', label: 'Chat', engine: 'llama.cpp', about: 'Runs your model. Chat and Code both need it.', ok: !!S.chatIn, get: 0.8e9, removable: false, model: 'chat', model_ok: false },
                  { key: 'code', label: 'Code', engine: 'OpenCode', about: 'Writes code.', ok: !S.wallOff, off: S.wallOff, get: 0.15e9, removable: false, uninstall_only: true, model: 'uses-code', model_ok: null },
                  { key: 'image', label: 'Image and video', engine: 'stable-diffusion.cpp', about: 'Makes, edits and upscales pictures, and makes short videos, in Studio.', ok: true, get: 1e9, removable: true, model: 'studio', model_ok: false },
@@ -93,13 +94,13 @@ function gateway(S) {
   let fails = 0, runs = 0;
   const ok = (c, name) => { runs++; if (!c) fails++; console.log(`${c ? 'ok  ' : 'FAIL'} ${name}`); };
   for (const [sz, opts] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['phone', devices['iPhone 13']]]) {
-    const S = { first: true, fitTries: 0, noVoiceEngine: sz === 'phone', sent: [], downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
+    const S = { first: true, fitTries: 0, noVoiceEngine: sz === 'phone', sent: [], icons: Object.assign(require('./mock.js').shortcuts(), { here: sz === 'desktop' }), downloads: [], files: [], set: { appName: 'Northstar', accent: '', density: '', startView: 'studio' },
       ts: { here: true, admin: false, state: 'none', name: 'DESKTOP-TEST', host: 'desktop-test.example-tailnet.ts.net', shared: false, funnel: false, address: '', devices: [], busy: '', authUrl: '', consentUrl: '', error: '' },
       notify: { on: false, server: 'https://ntfy.sh', topic: 'northstar-0123456789abcdefabcd', details: true, quiet: { on: false, from: '22:00', to: '07:00' }, types: {}, labels: {}, coming: [] } };
     const ctx = await browser.newContext(opts); await ctx.route('**/*', gateway(S));
-    const page = await ctx.newPage(), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
+    const page = await require('./arrive')(ctx.newPage()), errs = []; page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message));
     require('./settle')(page);
-    const load = async () => { await page.goto(ORIGIN + '/'); await page.waitForTimeout(900); };
+    const load = async () => { await page.goto(ORIGIN + '/'); await page.waitForTimeout(400); };
     const sent = (p, k) => S.sent.filter(x => x.p === p && (!k || k in x.body)).map(x => x.body);
     const next = () => page.click('.wc-foot .btn.primary');
     const shot = async n => {
@@ -123,7 +124,7 @@ function gateway(S) {
     ok(/Welcome to Northstar/.test(await page.textContent('#wcTitle')) && !(await page.locator('.wc-body input.text-input').count()), `${sz}: the name is Northstar, with no box to change it`);
     await page.click('.wc-color[aria-label="Ocean"]'); await page.waitForTimeout(200);
     ok(S.set.accent === '#3b9dff' && await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--rose').includes('#3b9dff')), `${sz}: a color applies at once and is saved`);
-    ok(await page.isVisible('#welcome > .starfield') && await page.isVisible('.wc-hello .wc-sky') && await page.$eval('.wc-hello', b => getComputedStyle(b).textAlign) === 'center', `${sz}: the welcome step: star field behind, a constellation, text centered`);
+    ok(await page.isVisible('.ambient #sky') && await page.$eval('.shell', n => getComputedStyle(n).visibility) === 'hidden' && await page.isVisible('.wc-hello .wc-sky') && await page.$eval('.wc-hello', b => getComputedStyle(b).textAlign) === 'center', `${sz}: the welcome step: the space behind and nothing of the page, a constellation, text centered`);
     ok(await page.$$eval('.wc-colors .wc-color', bs => bs.slice(0, 5).every(b => /gradient/.test(getComputedStyle(b).backgroundImage))) && (await page.locator('.wc-own').count()) === 1, `${sz}: every color is a gradient, and the last one (a rainbow) picks your own`);
     await page.locator('.wc-own input').evaluate(i => { i.value = '#12ab34'; i.dispatchEvent(new Event('change')); }); await page.waitForTimeout(200);
     ok(S.set.accent === '#12ab34' && await page.$eval('.wc-own', o => o.classList.contains('on')), `${sz}: your own color is saved and marked`);
@@ -134,7 +135,7 @@ function gateway(S) {
     ok(/Pick your features/.test(await page.textContent('#wcTitle')) && !sent('/gw/install').length, `${sz}: without Chat a jump ahead stops at the features first, and downloads nothing`);
     await page.click('.wc-foot button:has-text("Back")'); await next();
     ok(/Test GPU \(12 GB\) · 32 GB RAM · 300 GB free/.test(await page.textContent('.wc-hw')), `${sz}: the PC check shows the hardware`);
-    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && /Tick what you want\. Nothing is downloaded until you press Next/.test(await page.textContent('.wc-note')) && !(await page.isVisible('.wc-inst')), `${sz}: the step reads as features to pick; nothing being installed shows no strip`);
+    ok(/Pick your features/.test(await page.textContent('#wcTitle')) && /Tick what you want\. Nothing is downloaded until you press Next/.test(await page.textContent('.wc-note')) && await page.getAttribute('.act-btn', 'data-state') === 'rests', `${sz}: the step reads as features to pick; with nothing being installed Activity rests`);
     const modelLine = k => page.textContent(`[data-part="${k}"] .wc-model`);
     ok(/none yet\. You pick it in the next step/.test(await modelLine('llm')) && /none yet\. You pick them in Your Studio/.test(await modelLine('image')) && /Engine installed/.test(await page.textContent('[data-part="image"] .wc-tag')),
       `${sz}: an installed engine with no model says its model is not here yet, and where it comes from`);
@@ -154,6 +155,8 @@ function gateway(S) {
     await tick('llm');
     ok(/Nothing is ticked, so nothing is downloaded/.test(await page.textContent('#wcSum')) && await nextSays() === 'Next', `${sz}: Chat can be unticked too: then Next downloads nothing, and it says so`);
     await tick('llm'); await tick('voice');
+    ok(!(await page.locator('.wc-sac').count()), `${sz}: no word about Smart App Control where it is off`);
+    S.sac = true; await load(); ok(/Smart App Control is on in Windows/.test(await page.textContent('.wc-sac')) && !sent('/gw/install').length, `${sz}: where it is on, the features step says what it can block, before anything is downloaded`); await shot('2-pc-sac'); S.sac = false;
     // Closed before Next (the browser, the computer): nothing was downloaded, and setup opens there again.
     await load();
     ok(/Pick your features/.test(await page.textContent('#wcTitle')) && await ticks() === 'llm' && !sent('/gw/install').length, `${sz}: closed before Next: nothing was downloaded, and it starts there again`);
@@ -162,20 +165,34 @@ function gateway(S) {
     ok(/3 ticked: 4\.[89] GB/.test(await page.textContent('#wcSum')) && /^Next · 4\.[89] GB$/.test(await nextSays()) && !sent('/gw/install').length, `${sz}: ticks add up before anything is downloaded, also on the button (${await page.textContent('#wcNext')})`);
     if (process.env.SHOTS) { await page.locator('#wcSum').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-2-pc-ticked.png`) }); }
     await page.locator('[data-part="cad"] .wc-tick').click(); ok(await nextSays() === 'Next · 4.5 GB', `${sz}: a tick can be taken back`);
+    // How to open it next time: asked at the computer itself, both on, and made on Next. A phone isn't asked.
+    const icon = l => page.locator('.wc-icons .toggle', { hasText: l }), on = l => icon(l).locator('input').isChecked();
+    if (sz === 'phone') ok(!(await page.locator('.wc-icons').count()), `${sz}: a phone isn't asked about icons on that computer`);
+    else {
+      ok(/How do you want to open Northstar next time\?/.test(await page.textContent('.wc-body')) && await on('Desktop') && await on('Start menu') && !sent('/gw/shortcuts').length, `${sz}: setup asks about an icon on the Desktop and in the Start menu, and makes none before Next`);
+      await icon('Start menu').click(); await shot('2-pc-icons'); ok(!(await on('Start menu')) && !sent('/gw/shortcuts').length, `${sz}: each can be turned off`);
+    }
     S.install = { ready: 2, parts: [] }; await page.click('#wcNext'); await page.waitForFunction(() => /Chat and Code model/.test(document.querySelector('#wcTitle').textContent));
+    ok(JSON.stringify(sent('/gw/shortcuts')) === (sz === 'phone' ? '[]' : '[{"desktop":true,"start":false}]'), `${sz}: Next makes the icons that are on`);
     ok(sent('/gw/install').length === 2, `${sz}: Next starts them, and setup goes on meanwhile`); await page.click('.wc-foot button:has-text("Back")'); S.fitTries = 0;   // the model step's own test comes later
     await page.waitForFunction(() => /Waiting/.test(document.querySelector('[data-part="voice"] .wc-tag').textContent));
     ok(sent('/gw/install').map(b => b.do + ' ' + b.key).join() === 'add llm,add voice', `${sz}: only what was ticked is installed`);
     S.install.parts = S.install.parts.filter(p => p.key !== 'llm'); S.install.parts.unshift({ key: 'llm', label: 'Chat', state: 'running', text: 'llama.cpp b12939', done: 430e6, total: 1000e6, error: '', again: 'page' }, { key: 'code', label: 'Code', state: 'running', text: 'trying to break out, to see that it holds', done: 0, total: 0, error: '', again: 'page' });
     S.install.parts.push({ key: 'clip', label: 'Clip', state: 'failed', text: '', done: 0, total: 0, error: 'The download was cut off.', again: 'page' });
     await page.waitForFunction(() => document.querySelector('[data-part="llm"][data-inst="running"]'));
-    ok(/llama\.cpp b12939 · 0\.4 of 1\.0 GB/.test(await page.textContent('[data-part="llm"]')) && (await page.getAttribute('[data-part="llm"] .inst-bar', 'aria-valuenow')) === '43' && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the part being installed shows what is downloaded and how far, and Chat can't be left out`);
-    ok(await page.$eval('[data-part="code"] .inst-bar', b => b.classList.contains('any') && !b.hasAttribute('aria-valuenow')) && !/%/.test(await page.textContent('[data-part="code"]')), `${sz}: no size known: the bar moves and no number is made up`);
-    ok(/Installing Chat/.test(await page.textContent('.wc-inst')) && /2 of 6 ready/.test(await page.textContent('.wc-inst')) && await page.isVisible('.wc-inst .inst-star'), `${sz}: the strip with the star says it on every step`);
+    // How far it is, is in Activity, at the top right of every step. Nothing moves in the middle of setup.
+    const actRow = k => page.locator('.act-row', { hasText: k });
+    ok(/Installing/.test(await page.textContent('[data-part="llm"] .wc-tag')) && !(await page.locator('.wc-body .inst-bar, .wc-card > .inst').count()) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the list only says that it is being installed: no bar in the middle of setup, and Chat can't be left out`);
+    ok(await page.$eval('.act-btn', b => { const r = b.getBoundingClientRect(), c = b.closest('.wc-card').getBoundingClientRect(); return b.dataset.state === 'fills' && c.right - r.right < 30 && r.top - c.top < 30; }) && /Chat 43%/.test(await page.getAttribute('.act-btn', 'aria-label')), `${sz}: Activity is at the top right, and its ring says how far it is`);
+    ok(!(await page.isVisible('.act-list')), `${sz}: its list doesn't open by itself`); await page.click('.act-btn'); await page.waitForTimeout(350);
+    ok(/llama\.cpp b12939 · 0\.4 of 1\.0 GB/.test(await actRow('Chat').textContent()) && await actRow('Chat').locator('.inst-bar').getAttribute('aria-valuenow') === '43', `${sz}: opened, it shows what is downloaded and how far`);
+    ok(await actRow('Code').locator('.inst-bar').evaluate(b => b.classList.contains('any') && !b.hasAttribute('aria-valuenow')) && !/%/.test(await actRow('Code').textContent()), `${sz}: no size known: the bar moves and no number is made up`);
+    ok(/2 of 6 features ready/.test(await page.textContent('.act-list')) && /Waiting/.test(await actRow('Voice').textContent()) && /cut off/.test(await actRow('Clip').textContent()) && await actRow('Clip').locator('button').count() === 1, `${sz}: with what waits, what failed and a way to try again`);
+    await shot('2-pc-activity');
     ok(/The download was cut off/.test(await page.textContent('[data-part="clip"]')), `${sz}: a part that failed says why`);
     await shot('2-pc-installing');
-    S.install.parts[0].done = 870e6; await page.waitForFunction(() => document.querySelector('[data-part="llm"] .inst-bar').getAttribute('aria-valuenow') === '87');
-    ok(true, `${sz}: it moves on by itself`);
+    S.install.parts[0].done = 870e6; await page.waitForFunction(() => document.querySelector('.act-list .inst-bar').getAttribute('aria-valuenow') === '87');
+    ok(true, `${sz}: it moves on by itself`); await page.keyboard.press('Escape'); await page.waitForTimeout(350); ok(!(await page.isVisible('.act-list')), `${sz}: Escape closes the list`);
     await page.click('[data-part="clip"] button:has-text("Try again")'); await page.waitForFunction(() => /Waiting/.test(document.querySelector('[data-part="clip"] .wc-tag').textContent));
     ok(sent('/gw/install').some(b => b.key === 'clip' && b.do === 'add'), `${sz}: Try again asks for it again`);
     await page.click('[data-part="voice"] button:has-text("Leave out")'); await page.waitForFunction(() => /Not installed/.test(document.querySelector('[data-part="voice"] .wc-tag').textContent));
@@ -187,8 +204,8 @@ function gateway(S) {
     await page.evaluate(() => goView('studio', { passive: true }));
     await page.waitForTimeout(400); await page.click('#instBar .inst-x'); await page.waitForTimeout(700); ok(!(await page.isVisible('#instBar')) && !(await page.evaluate(() => document.querySelector('#top').classList.contains('has-inst'))), `${sz}: it can be hidden`);
     await page.evaluate(() => { document.querySelector('#welcome').hidden = false; document.querySelector('.shell').inert = true; });
-    S.install = null; S.chatIn = true; await page.waitForFunction(() => (!document.querySelector('.wc-inst') || document.querySelector('.wc-inst').hidden) && /Engine installed/.test(document.querySelector('[data-part="llm"] .wc-tag').textContent), null, { timeout: 15000 }).catch(() => {});
-    ok(/Engine installed/.test(await page.textContent('[data-part="llm"] .wc-tag')) && /Everything is installed/.test(await page.textContent('.toasts')), `${sz}: all in: the strip goes, and it says so once`);
+    S.install = null; S.chatIn = true; await page.waitForFunction(() => document.querySelector('.act-btn').dataset.state === 'rests' && /Engine installed/.test(document.querySelector('[data-part="llm"] .wc-tag').textContent), null, { timeout: 15000 }).catch(() => {});
+    ok(/Engine installed/.test(await page.textContent('[data-part="llm"] .wc-tag')) && /Everything is installed/.test(await page.textContent('.toasts')), `${sz}: all in: Activity rests, and it says so once`);
     ok(/Chat and Code both need it/.test(await page.textContent('[data-part="llm"]')) && !(await page.locator('[data-part="llm"] button').count()), `${sz}: the needed engine says so and can't be removed`);
     ok(/Engine installed · 6\.2 GB/.test(await page.textContent('[data-part="music"] .wc-tag')) && !(await page.locator('[data-part="music"] .wc-tick').count()), `${sz}: an installed optional part says so with its size, and offers Remove, not a tick`);
     await shot('2-pc');
@@ -403,6 +420,7 @@ function gateway(S) {
     await next(); await page.waitForTimeout(300);
     ok(/You're ready/.test(await page.textContent('#wcTitle')) && /Run setup again/.test(await page.textContent('.wc-body')) && !/Chat model/.test(await page.textContent('.wc-body')), `${sz}: the last step: You're ready, how to open it again, no model list`);
     ok(/Fresh-9B\.gguf is still downloading/.test(await page.textContent('.wc-body')), `${sz}: one line says a model is still downloading`);
+    await page.click('.act-btn'); await page.waitForTimeout(350); ok(/Fresh-9B/.test(await page.textContent('.act-list')) && /1 GB of 20 GB/.test(await page.textContent('.act-list')) && await page.getAttribute('.act-btn', 'data-state') === 'fills', `${sz}: a model being downloaded is in Activity too`); await page.click('#wcTitle'); await page.waitForTimeout(300); ok(!(await page.isVisible('.act-list')), `${sz}: a press beside the list closes it`);
     S.downloads = []; S.files = [{ path: 'Helper.gguf', bytes: 20 * GB, vision: false, used: ['Chat', 'Code'] }]; await page.waitForTimeout(2400);
     ok(!/downloading/.test(await page.textContent('.wc-body')), `${sz}: and it goes once the model is in`);
     await shot('5-ready'); await page.click('.wc-go'); await page.waitForTimeout(1200);
@@ -419,6 +437,19 @@ function gateway(S) {
     await page.click('.wc-steps button:has-text("Ready")'); await page.waitForTimeout(300); await page.click('.wc-go'); await page.waitForTimeout(600);
     ok(!(await page.isVisible('#welcome')) && await page.getAttribute('body', 'data-view') === 'code', `${sz}: run again, Get started leaves you where you were`);
     await page.click('#railManage'); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle');
+    if (sz === 'desktop') {   // never asked (set up before this question existed): it is asked on its own, before setup goes
+      await page.click('.wc-skip'); await page.waitForTimeout(300); ok(!(await page.isVisible('#welcome')), `${sz}: asked before, Skip setup asks nothing`);
+      await page.click('#railManage'); await page.waitForSelector('#mdIcons .toggle'); const sw = page.locator('#mdIcons .toggle');
+      ok(await sw.nth(0).locator('input').isChecked() && !(await sw.nth(1).locator('input').isChecked()), `${sz}: Manage says which icons are there`);
+      await sw.nth(1).click(); await page.waitForTimeout(200); ok(JSON.stringify(sent('/gw/shortcuts').pop()) === '{"start":true}' && S.icons.desktop, `${sz}: and changes one at once`);
+      S.noIcon = true; await sw.nth(0).click(); await page.waitForTimeout(300); ok(await sw.nth(0).locator('input').isChecked() && /could not be changed/.test(await page.textContent('.toasts')), `${sz}: one that can't be changed says why and stays on`); S.noIcon = false;
+      if (process.env.SHOTS) { await sw.nth(0).scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-manage-icons.png`) }); }
+      Object.assign(S.icons, { asked: false, desktop: false, start: false, taken: true }); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle'); const was = sent('/gw/shortcuts').length;
+      await page.click('.wc-skip'); await page.waitForSelector('#wcOpen');
+      ok(/How do you want to open/.test(await page.textContent('#wcTitle')) && /Northstar on this computer/.test(await page.textContent('#welcome')) && sent('/gw/shortcuts').length === was, `${sz}: skipped before the question, it is asked on its own, and says when the name is taken`);
+      await page.waitForTimeout(400); await shot('6-skip'); await page.click('#wcOpen'); await page.waitForTimeout(500); ok(!(await page.isVisible('#welcome')) && S.icons.desktop && S.icons.start, `${sz}: then Northstar opens, with both icons made`);
+      await page.click('#railManage'); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle');
+    } else { await page.click('.wc-skip'); await page.waitForTimeout(300); await page.click('#railManage'); await page.waitForTimeout(300); ok(!(await page.isVisible('#mdIcons')), `${sz}: and Manage shows no icon switches on a phone`); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle'); }
     await page.click('.wc-skip'); await page.waitForTimeout(300); ok(!(await page.isVisible('#welcome')) && !(await page.$eval('.shell', n => n.inert)), `${sz}: Skip setup closes it`);
     S.broken = true; await page.evaluate(() => Setup.open()); await page.waitForTimeout(300);
     ok(/could not start: test failure/.test(await page.textContent('#welcome')), `${sz}: a failed check says so`);

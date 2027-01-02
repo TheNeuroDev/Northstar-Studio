@@ -41,7 +41,7 @@ const gateway = async route => {
   for (const [width, height] of [[390, 844], [860, 900], [1400, 900]]) {
     const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: 'dark' });
     await ctx.route('**/*', gateway);
-    const page = await ctx.newPage(), errs = [];
+    const page = await require('./arrive')(ctx.newPage()), errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(1500);
     // Bring the first tile into view first, so the click itself doesn't scroll the page (and 'instant': the page scrolls smoothly).

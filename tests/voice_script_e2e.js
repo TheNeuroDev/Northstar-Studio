@@ -71,7 +71,7 @@ const MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stre
     await ctx.addInitScript(() => { window.confirm = () => true;
       if (!sessionStorage.getItem('t')) { sessionStorage.setItem('t', '1'); localStorage.setItem('northstar.settings2', JSON.stringify({ mode: 'voice' })); } });
     await ctx.route('**/*', gateway());
-    const page = await ctx.newPage(); const errs = [];
+    const page = await require('./arrive')(ctx.newPage()); const errs = [];
     page.on('pageerror', e => errs.push(String(e).slice(0, 160)));
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(800);
