@@ -76,7 +76,7 @@ const PARTS = {
     await part('network mode, Offline first since setup', WIDE, async ({ p, until, ok }) => {
       await until('it is known', async () => await p.locator('.net-mode button', { hasText: 'Offline first' }).getAttribute('aria-pressed') === 'true'); await p.locator('.net-mode button', { hasText: 'Connected' }).click(); await until('the notice', () => p.locator('#network').isVisible()); ok('nothing is turned on, and it says where each setting is', /No setting is turned on: web search is in Chat/.test(await p.locator('#network').innerText()) && !/\u2192 On/.test(await p.locator('#network').innerText()));
     }, { ...at, set: on(G => { G.net.mode = 'offline'; for (const k in G.net.on) G.net.on[k] = false; }) });
-    await part('network mode, another account', PHONE, async ({ p, until, ok }) => { await until('it sees the mode', () => p.locator('.net-mode').isVisible()); ok('and can\'t change it', await p.locator('.net-mode button:enabled').count() === 0); }, { ...at, set: on(G => { G.m.own = G.m.here = false; }) });
+    await part('network mode, another account', PHONE, async ({ p, until, ok }) => { await until('it sees the mode', () => p.locator('.net-mode').isVisible()); ok('and can\'t change it', await p.locator('.net-mode button:enabled').count() === 0); }, { ...at, set: on(G => { G.m.own = G.m.here = false; G.net.late = 400; }) });   // late: when the other parts have their answers
     await part('network mode, a computer without it', WIDE, async ({ p, until, ok }) => { await until('the page is there', () => p.locator('#mg-health').isVisible()); await wait(500); ok('has no such row', !(await p.locator('.net-mode').isVisible())); }, { ...at, set: on(G => { G.net.mode = null; }), broken: true });
   },
   async advanced() {

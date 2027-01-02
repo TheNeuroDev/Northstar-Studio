@@ -40,7 +40,7 @@ export default { id: 'pings', title: 'Phone notifications', make(body, m, sec) {
     if (Notification.permission === 'denied') return show(here, 'denied', () => [note(IOS ? 'Notifications are blocked on this phone. Allow them in its settings under Notifications, Northstar.' : 'Notifications are blocked in this browser. Allow them in the site settings.')]);
     show(here, 'can', () => { const b = button('btn main', `Turn on for this ${NAME}`, () => turnOn(b)); return [acts(b)]; });
   }
-  net.hear.add(() => { if (v) drawHere(); });
+  net.hear.add(() => { if (v && v.own) drawHere(); });   // another account is told nothing but that
   async function turnOn(b) {
     b.disabled = true;
     try {
