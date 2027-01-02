@@ -28,11 +28,14 @@ fn no_quotes(t: &str) -> String {
 fn names(t: &str) -> Option<&str> {
     t.split(|c: char| !c.is_ascii_alphanumeric()).rfind(|w| (8..50).contains(&w.len()) && w.starts_with(|c: char| c.is_ascii_uppercase()) && w.bytes().skip(1).any(|b| b.is_ascii_uppercase()) && (w.contains("Error") || w.ends_with("Exception")))
 }
+/// What stands in front of somebody else's words in every sentence that repeats them: in a sentence without it they would reach the log.
+const THEIRS: [&str; 2] = [" reported: ", " Last error: "];
 /// A reason for the log: Northstar's own sentence whole, and of what somebody else said only the kind.
 pub fn kind(why: &str) -> String {
-    let Some((own, theirs)) = why.split_once(" said: ") else { return why.into() };
+    let Some((at, mark)) = THEIRS.iter().filter_map(|m| why.find(m).map(|i| (i, *m))).min() else { return why.into() };
+    let (own, theirs) = (&why[..at], &why[at + mark.len()..]);
     let low = theirs.to_ascii_lowercase();
-    match KNOWN.iter().find(|k| low.contains(*k)).copied().or_else(|| names(theirs)) { Some(k) => format!("{own} said: {k}"), None => format!("{own} said why, and the page showed it") }
+    match KNOWN.iter().find(|k| low.contains(*k)).copied().or_else(|| names(theirs)) { Some(k) => format!("{own}{mark}{k}"), None => format!("{own}{mark}only shown on the page") }
 }
 /// What `engines::run::reason` looks for, and a few more that tell why an engine ended.
 const KNOWN: [&str; 31] = ["out of memory", "outofdevicememory", "outofhostmemory", "unable to allocate", "failed to allocate", "cannot allocate", "not enough space", "failed to fit params", "insufficient memory",
@@ -56,10 +59,10 @@ mod tests {
     use super::*;
     const P: &str = "my secret PLANTED sentence";
     #[test] fn a_reason_says_its_kind_only() {
-        assert_eq!(kind("The picture is not there any more."), "The picture is not there any more.");
-        assert_eq!(kind(&format!("The music engine said: {P}, Out Of Memory")), "The music engine said: out of memory");
-        assert_eq!(kind(&format!("The music engine stopped by itself (code 1). It said: ValueError: {P}")), "The music engine stopped by itself (code 1). It said: ValueError");
-        assert!(!kind(&format!("The image engine said: {P}")).contains("PLANTED"));
+        assert_eq!(kind("The image to upscale no longer exists."), "The image to upscale no longer exists.");
+        assert_eq!(kind(&format!("The music engine reported: {P}, Out Of Memory")), "The music engine reported: out of memory");
+        assert_eq!(kind(&format!("The music engine stopped unexpectedly (code 1). Last error: ValueError: {P}")), "The music engine stopped unexpectedly (code 1). Last error: ValueError");
+        assert!(!kind(&format!("The image engine reported: {P}")).contains("PLANTED"));
         assert_eq!(no_quotes(&format!("the sign-in: invalid type: string \"{P} {P}\", expected u64 for \"n\"")), "the sign-in: invalid type: string \"...\", expected u64 for \"n\"");
     }
     #[test] fn of_an_engine_s_lines_only_the_kind_stays() {

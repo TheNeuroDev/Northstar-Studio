@@ -53,19 +53,19 @@ const look = ([sel, touch]) => {
     await page.evaluate(() => Setup.open({ again: true, step: 'studio', feature: 'image' })); await page.waitForSelector(box + ' .pk-row'); await page.click(box + ' .fit-open label:first-child'); await page.click(box + ' .pk-more summary'); await page.waitForTimeout(200);
     bad = await page.evaluate(look, [box, touch]); ok(!bad.length, `${w}: Studio's picks are whole (${bad.join('; ') || 'nothing cut off'})`); await shot('picks-image', box);
     await page.click('.pk-feature[data-feature="edit"] > summary'); await page.waitForSelector('.pk-feature[data-feature="edit"] .pk-row'); await page.click('.pk-feature[data-feature="edit"] .fit-open label:nth-child(2)'); await page.waitForTimeout(150);
-    ok(/No uncensored picture editing model was found/.test(await page.textContent('.pk-feature[data-feature="edit"]')), `${w}: an empty half says so`); await shot('picks-empty', '.pk-feature[data-feature="edit"]');
+    ok(/No uncensored picture editing model found/.test(await page.textContent('.pk-feature[data-feature="edit"]')), `${w}: an empty half says so`); await shot('picks-empty', '.pk-feature[data-feature="edit"]');
     await page.evaluate(() => { document.querySelector('#welcome').hidden = true; document.querySelector('.shell').inert = false; });
     // Manage: the whole list, and the downloads in every state.
     S.downloads = DOWNLOADS(); await page.evaluate(() => Models.open({ add: 'llm' })); await page.waitForSelector('#mdDownloads .md-dl'); await page.waitForSelector('#mdFit .fit-row'); await page.waitForTimeout(400);
     bad = await page.evaluate(look, ['.md-add', touch]); ok(!bad.length, `${w}: Add a model and the downloads are whole (${bad.join('; ') || 'nothing cut off'})`); await shot('downloads', '#mdDownloads'); await shot('picks-manage', '#mdFit');
     const stop = page.locator('#mdDownloads .md-dl', { hasText: 'Example Chat 9B' }).locator('[data-act=stop]'); await stop.scrollIntoViewIfNeeded(); await stop.click();
-    ok(await stop.textContent() === 'Press again to stop' && !(await page.evaluate(look, ['#mdDownloads', touch])).length, `${w}: Press again to stop fits`); await shot('downloads-stop', '#mdDownloads');
+    ok(await stop.textContent() === 'Press again to cancel' && !(await page.evaluate(look, ['#mdDownloads', touch])).length, `${w}: Press again to stop fits`); await shot('downloads-stop', '#mdDownloads');
     // Another device looks at the same time.
     const other = await ctx.newPage(); await other.goto(`http://127.0.0.1:${at}/`); await other.waitForTimeout(700); await other.evaluate(() => Models.open()); await other.waitForSelector('#mdDownloads .md-dl');
-    await stop.click().catch(() => {}); if (/Stop|again/.test(await stop.textContent().catch(() => ''))) await stop.click().catch(() => {}); await page.waitForTimeout(300);
-    ok(/Stopped/.test(await other.locator('#mdDownloads .md-dl', { hasText: 'Example Chat 9B' }).textContent()), `${w}: what one device stops, the other one sees`); await other.close(); await page.bringToFront(); await page.waitForTimeout(200);
+    await stop.click().catch(() => {}); if (/Cancel|again/.test(await stop.textContent().catch(() => ''))) await stop.click().catch(() => {}); await page.waitForTimeout(300);
+    ok(/Cancelled/.test(await other.locator('#mdDownloads .md-dl', { hasText: 'Example Chat 9B' }).textContent()), `${w}: what one device stops, the other one sees`); await other.close(); await page.bringToFront(); await page.waitForTimeout(200);
     ok(srv.streams() === 1, `${w}: one stream for this page (${srv.streams()})`);
-    await srv.stop(); await page.waitForTimeout(3600); ok(/connection to your computer dropped/.test(await page.textContent('#mdDownloads')), `${w}: the server is gone: one line says so`); await shot('downloads-gone', '#mdDownloads');
+    await srv.stop(); await page.waitForTimeout(3600); ok(/Connection to the PC lost/.test(await page.textContent('#mdDownloads')), `${w}: the server is gone: one line says so`); await shot('downloads-gone', '#mdDownloads');
     S.downloads = S.downloads.slice(0, 2); srv = await serve(S, at); await page.waitForFunction(() => document.querySelectorAll('#mdDownloads .md-dl').length === 2 && !/dropped\. Trying/.test(document.querySelector('#mdDownloads').lastElementChild.textContent), null, { timeout: 12000 }).then(() => ok(true, `${w}: it is back: found again, with the list as it is now`), () => ok(false, `${w}: it is back: found again, with the list as it is now`));
     ok(!errs.length, `${w}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`); await ctx.close(); await srv.stop();
   }
