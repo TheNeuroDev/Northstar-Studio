@@ -3,7 +3,7 @@
 // behind it is made up (manage_fake/safe.js), the real one is tested in engine-room\tests\manage_safe.rs.
 //   node tests\manage_safe_e2e.js [part ...] [--shots]     parts: code copy fresh back far phone
 const { WIDE, PHONE, part, run, wait } = require('./frame_e2e'), { CODES } = require('./manage_fake/safe');
-const S = '#mg-safe', manage = set => ({ at: '#manage', locale: 'en-US', set: G => { G.manage = 'new'; if (set) set(G); } });
+const S = '#mg-safe', manage = set => ({ at: '#settings', locale: 'en-US', set: G => { G.manage = 'new'; if (set) set(G); } });
 const start = async t => { await t.p.waitForSelector(`${S} h2`); await t.p.locator(`${S} h2`).scrollIntoViewIfNeeded(); };
 const btn = (t, name) => t.p.locator(`${S} button:visible`, { hasText: new RegExp(`^${name}$`) }).first(), has = (t, text) => t.p.locator(S).innerText().then(x => x.replace(/\s+/g, ' ').includes(text)), said = (t, text) => t.p.locator('.say', { hasText: text }).count();
 // Everywhere a page can keep something: what shows, what is hidden, fields, its stores, its kept files, its address.

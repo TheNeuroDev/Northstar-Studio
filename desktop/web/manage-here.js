@@ -21,7 +21,7 @@ function here(body, m) {
   card.append(v.row, h.row, hold,
     press('Look and comfort', 'Text size, motion, hints and how sections open', 'Open', () => window.NorthstarFrame.settings()),
     press('Set up again', 'The first steps once more. Nothing you have is changed by looking', 'Open', () => m.today(api => api.setup({}))),
-    press('Today\'s Manage', 'The page of before, if something is missing here', 'Open', () => m.go('manage', { today: true })));
+    press('The page of before', 'Settings as they were, if something is missing here', 'Open', () => m.go('manage', { today: true })));
   // This computer's own icons (gw\setup.ps1, /gw/shortcuts). Only the computer itself has a say in them, so elsewhere the switches aren't there.
   const icons = el('div'), turns = {}, taken = note('A "Northstar" icon that opens something else stays as it is. This one is called "Northstar on this computer".'); icons.id = 'mg-icons'; icons.hidden = taken.hidden = true;
   for (const [k, name, text] of [['desktop', 'Icon on the desktop', 'Opens Northstar on this computer'], ['start', 'Icon in the Start menu', 'So you can also find it by typing its name']]) icons.append(turns[k] = toggle(name, text, false, async on => shown(await post('/gw/shortcuts', { [k]: on }))));

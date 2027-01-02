@@ -20,7 +20,7 @@ const type = async (p, t) => { p.els.password.value = t; await p.els.form.onsubm
 
 (async () => {
   // Where you wanted to go, and nowhere else.
-  for (const [to, want] of [['/#manage', '/#manage'], ['/?view=chat#c_1', '/?view=chat#c_1'], ['', '/'], ['//evil.test/x', '/'], ['https://evil.test/', '/'], ['/\\evil.test', '/'], ['javascript:alert(1)', '/'], ['/login?to=/x', '/'], ['data:text/html,x', '/'], ['\t//evil.test', '/'], ['http://127.0.0.1:1241/', '/']]) {
+  for (const [to, want] of [['/#settings', '/#settings'], ['/#manage', '/#manage'], ['/?view=chat#c_1', '/?view=chat#c_1'], ['', '/'], ['//evil.test/x', '/'], ['https://evil.test/', '/'], ['/\\evil.test', '/'], ['javascript:alert(1)', '/'], ['/login?to=/x', '/'], ['data:text/html,x', '/'], ['\t//evil.test', '/'], ['http://127.0.0.1:1241/', '/']]) {
     const p = open('http://127.0.0.1:1240/login?to=' + encodeURIComponent(to), { ...state(), in: [200, { ok: true }] }); await tick(); await type(p, 'seven blue herons'); ok(`to=${JSON.stringify(to)} leads to ${want}`, p.went.length === 1 && p.went[0] === want, p.went);
   }
   let p = open('http://127.0.0.1:1240/?a=1#x', { ...state(), in: [200, { ok: true }] }); await tick(); ok('nothing shows before it is known what there is, then all of it', p.els.main.cls.has('ready') && !p.els.form.hidden && p.els.key.hidden);

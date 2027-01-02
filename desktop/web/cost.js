@@ -155,7 +155,7 @@ const Cost = (() => {
       const on = e.target.checked;
       try { sum = await post('/gw/energy/rate', { on }); } catch (x) { e.target.checked = !on; toast(x.message, 'error', 4000); return; }
       refreshStatus();
-      if (!on) { $('#costSheet').close(); toast('Cost tracking is off. Turn it back on in Manage > Run setup again.', 'ok', 5000); }
+      if (!on) { $('#costSheet').close(); toast('Cost tracking is off. Turn it back on in Settings > Run setup again.', 'ok', 5000); }
     });
     $('#rateSave').addEventListener('click', async () => {
       const s = parseFloat($('#ratePrice').value), btn = $('#rateSave');

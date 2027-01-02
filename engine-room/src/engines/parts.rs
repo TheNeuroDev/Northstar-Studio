@@ -18,7 +18,7 @@ fn label(key: &str) -> &'static str { match key { "llm" => "Chat", "image" => "I
 pub fn of(need: &Need) -> &'static [&'static str] {
     match need { Need::Chat | Need::Code | Need::Freefall => &["llm"], Need::Talk => &["llm", "voice"], Need::Image(_) => &["image"], Need::Voice => &["voice"], Need::Music => &["music"] }
 }
-pub fn not_added(key: &str) -> String { format!("{} isn't added yet. Add it in Manage > Add or remove features.", label(key)) }
+pub fn not_added(key: &str) -> String { format!("{} isn't added yet. Add it in Settings > Add or remove features.", label(key)) }
 pub fn soon(key: &str) -> String { format!("{} is still being installed. Try again when it is in.", label(key)) }
 
 fn look(root: &Path, key: &'static str) -> Option<NotIn> {

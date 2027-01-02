@@ -51,7 +51,7 @@ function leave(draws = true) { if (!mine) return; made[mine].now?.hide?.(); made
 // Manage has something for you (a tested update): a quiet dot on it, never a message. It is known without going online (manage-updates.js).
 function dot(n) {
   const b = nav.find(b => b.dataset.go === 'manage'); let d = b && $('.news', b); if (!b || !d === !n) return;
-  if (n) { b.append(d = el('i', 'news')); b.setAttribute('aria-label', 'Manage, updates are there'); requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('on'))); } else { d.classList.remove('on'); d.classList.remove('news'); b.removeAttribute('aria-label'); setTimeout(() => d.remove(), 300); }
+  if (n) { b.append(d = el('i', 'news')); b.setAttribute('aria-label', 'Settings, updates are there'); requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('on'))); } else { d.classList.remove('on'); d.classList.remove('news'); b.removeAttribute('aria-label'); setTimeout(() => d.remove(), 300); }
 }
 for (const b of nav) b.onclick = () => go(b.dataset.go);
 arrows($('#sections'), () => nav);

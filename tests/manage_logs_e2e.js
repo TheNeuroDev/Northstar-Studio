@@ -1,7 +1,7 @@
 // Manage > Logs (desktop\web\manage-logs.js), wide and on a phone, against the made-up computer of tests\manage_fake\logs.js.
 //   node tests\manage_logs_e2e.js [logs others] [--shots]. Its program: engine-room\src\manage\logs.rs, engine-room\tests\manage.rs.
 const { part, go, wait, run, PHONE, WIDE } = require('./frame_e2e');
-const L = '#mg-logs', at = (set, more = {}) => ({ at: '#manage', locale: 'en-US', look: { hints: false }, set: G => { G.manage = 'new'; if (set) set(G); }, ...more });
+const L = '#mg-logs', at = (set, more = {}) => ({ at: '#settings', locale: 'en-US', look: { hints: false }, set: G => { G.manage = 'new'; if (set) set(G); }, ...more });
 const btn = (p, name) => p.locator(`${L} button:visible`, { hasText: new RegExp(`^${name}$`) }).first(), again = async p => { await go(p, 'chat'); await go(p, 'manage'); };
 const tidy = p => p.evaluate(() => { const own = document.querySelector('#own-manage'), w = own.clientWidth; return [own.scrollWidth > w && 'wider than the screen', ...[...own.querySelectorAll('#mg-logs *')].filter(e => e.checkVisibility() && e.getBoundingClientRect().right > w + 1).map(e => (e.className || e.tagName) + ' sticks out'), ...[...own.querySelectorAll('#mg-logs button')].filter(e => e.checkVisibility() && e.getBoundingClientRect().height < 32).map(e => e.innerText + ' is small')].filter(Boolean); });
 const PARTS = {

@@ -25,7 +25,7 @@ const ALL = [
 export default async function make(box, { go, today }) {
   const css = $('#manageCss'), all = ALL.map(get => get().then(f => [f.default].flat(), e => { console.error(e); return null; }));   // asked for at once, not one after the other
   css.media = 'all'; if (!css.sheet) await Promise.race([new Promise(ok => { css.onload = ok; }), wait(2000)]);
-  const inner = el('div', 'mg'), index = el('nav', 'mg-index'), page = el('div', 'mg-page'); index.setAttribute('aria-label', 'Parts of Manage'); inner.append(index, page);
+  const inner = el('div', 'mg'), index = el('nav', 'mg-index'), page = el('div', 'mg-page'); index.setAttribute('aria-label', 'Parts of Settings'); inner.append(index, page);
   const m = { go, today, info: await ask('/api/v1/manage'), parts: [], jump };
   const shown = () => m.parts.filter(p => p.on && p.title), top = n => n.getBoundingClientRect().top;   // before the sections: one that hides itself while it is made asks for them already
   for (const get of all) for (const s of await get || [{ id: 'gap' + m.parts.length, title: '', make: b => b.append(el('p', 'note', 'A part of this page didn\'t open. Reload the page to try again.')) }]) {

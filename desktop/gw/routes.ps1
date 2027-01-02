@@ -244,7 +244,7 @@ function Handle($ctx) {
     }
     # Talk mode (page: talk.js; gw\talk.ps1): the CPU speech server hears and can speak; your voices need the GPU one.
     if ($m -eq 'POST' -and $path -eq '/gw/talk/start') {
-        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk needs Voice: add it in Manage > Add or remove features.' }; return }
+        if (-not (Installed)['speech']) { Send-Json $ctx 409 @{ error = 'Talk needs Voice: add it in Settings > Add or remove features.' }; return }
         Start-Speech; Send-Json $ctx 200 @{ speech = (Speech-State) }; return
     }
     if ($m -eq 'GET' -and $path -eq '/gw/talk/voices') {

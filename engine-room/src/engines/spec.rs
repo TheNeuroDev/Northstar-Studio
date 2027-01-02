@@ -38,7 +38,7 @@ pub type Told<T> = Result<T, String>;
 
 pub fn settings(root: &Path, name: &str) -> Told<Option<Map<String, Value>>> {
     let Some(b) = read_file(&root.join("config").join(name)).map_err(|e| format!("config\\{name} can't be read right now ({e}). Try again."))? else { return Ok(None) };
-    match json::read(&b) { Some((Value::Object(o), _)) => Ok(Some(o)), _ => Err(format!("config\\{name} can't be read: it is not written the way a settings file is. Pick the model again in Manage.")) }
+    match json::read(&b) { Some((Value::Object(o), _)) => Ok(Some(o)), _ => Err(format!("config\\{name} can't be read: it is not written the way a settings file is. Pick the model again in Settings.")) }
 }
 /// "a b" "c d" as Windows splits a command line: quotes keep words together.
 pub fn split(line: &str) -> Vec<String> {
@@ -84,7 +84,7 @@ pub fn model(root: &Path, card: &Card, role: &str) -> Told<Model> {
     let o = match own { Some(o) if role != "freefall" || has(&o) => o, _ if role == "freefall" => settings(root, "chat-model.json")?.unwrap_or_default(), o => o.unwrap_or_default() };
     let text = |k: &str| json::text(o.get(k)).trim().to_string();
     let whole = |k: &str, usual: i64| json::number(o.get(k)).map_or(usual, |n| n as i64); // a slip in the file must not take Chat down
-    if !has(&o) { return Err("No model is picked yet. Choose one in Manage.".into()); }
+    if !has(&o) { return Err("No model is picked yet. Choose one in Settings.".into()); }
     let gguf = root.join(text("gguf"));
     let or = |k: &str, usual: String| { let t = text(k); if t.is_empty() { usual } else { t } };
     let server = server(root, card, text("server"));
@@ -139,7 +139,7 @@ impl Models {
     pub fn at_start(&self, name: &str) -> bool { self.profile(name).is_none() }
     /// What the engine is asked to load, once every file is there.
     pub fn load(&self, root: &Path, name: &str) -> Told<Value> {
-        let p = self.profile(name).ok_or_else(|| format!("There is no picture model called \"{name}\" any more. Pick one in Manage."))?;
+        let p = self.profile(name).ok_or_else(|| format!("There is no picture model called \"{name}\" any more. Pick one in Settings."))?;
         for f in p.get("models").and_then(Value::as_object).into_iter().flat_map(|m| m.values()).filter_map(Value::as_str) {
             let path = root.join("image-models").join(f);
             if !path.exists() && path.with_file_name(format!("{}.part", path.file_name().unwrap_or_default().to_string_lossy())).exists() { return Err(format!("{} is still downloading.", self.label(name))); }
@@ -160,7 +160,7 @@ pub fn upscaler(root: &Path, m: &Models) -> Told<Option<String>> {
 pub fn upscaler_now(root: &Path, asked: &str) -> Told<String> {
     let dir = root.join("image-models").join("upscale_models");
     if ["pth", "safetensors"].iter().any(|e| dir.join(format!("{asked}.{e}")).is_file()) { return Ok(asked.into()); }
-    Models::read(root).and_then(|m| upscaler(root, &m))?.ok_or_else(|| "No upscaler yet. Pick one in Manage.".into())
+    Models::read(root).and_then(|m| upscaler(root, &m))?.ok_or_else(|| "No upscaler yet. Pick one in Settings.".into())
 }
 fn image(root: &Path, card: &Card, m: &Models, profile: &str) -> Told<Spec> {
     let dir = root.join("image-models");
@@ -173,7 +173,7 @@ fn image(root: &Path, card: &Card, m: &Models, profile: &str) -> Told<Spec> {
     // too, and make their pictures washed out (review problem 118): a model from the list is loaded later, with its recipe's.
     if m.at_start(profile) && !pre.is_empty() { for (flag, f) in &pre { missing("A file of the image model is missing", &dir.join(f))?; a.extend([(*flag).into(), shown(&dir.join(f))]); } a.extend(["--cfg-scale".into(), "1.0".into()]); }
     else if !profile.is_empty() { m.load(root, profile)?; } // files first, engine second
-    else if m.part("profiles").is_none_or(Map::is_empty) && upscaler(root, m)?.is_none() { return Err("No image model yet. Pick one in Manage.".into()); }
+    else if m.part("profiles").is_none_or(Map::is_empty) && upscaler(root, m)?.is_none() { return Err("No image model yet. Pick one in Settings.".into()); }
     a.extend(["--listen-ip", "127.0.0.1", "--listen-port", PORT, "--offload-to-cpu", "--flash-attn", "off,diffusion=on", "--completed-ttl-seconds", "1800"].map(String::from));
     Ok(Spec { name: "image", title: "The image engine", exe, args: a, env: Vec::new(), folder: root.to_path_buf(), log: root.join("logs").join("sd-server.log"), ready: "/v1/models", loose: false, within: Duration::from_secs(600), same: format!("image|{}", m.at_start(profile) && !pre.is_empty()), model: m.label(profile), talks: None, tuned: None })
 }

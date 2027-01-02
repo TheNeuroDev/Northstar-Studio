@@ -181,7 +181,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   P.hide(true); await tick(5); ok(!P.open().length, 'hidden: nothing is open'); P.hide(false); await tick(20); ok(P.open().length === 1, 'shown again: open again');
   const seen = []; const off = P.w.Live.on('downloads', v => seen.push(v.list.length)), more = P.w.Live.on('status', () => {}); await tick(20);
   ok(P.open().length === 1 && seen.length >= 1, 'another part of the page listens over the same stream, and hears what is known already'); off(); more();
-  P.$('#modelsSheet').close(); await tick(5); ok(!P.open().length, 'Manage closed and nobody else listens: nothing is open');
+  P.$('#modelsSheet').close(); await tick(5); ok(!P.open().length, 'Settings closed and nobody else listens: nothing is open');
 
   /* ---- Offline first: nothing is suggested, no links, only files ---- */
   S = make(); S.offline = true; S.downloads = [D('d_held', 'Held', 'paused', { bytes: 4 * GB, have: 2 * GB, code: 'offline', can: ['stop'] }), D('d_own', 'Own', 'paused', { bytes: 4 * GB, have: 2 * GB, code: '', can: ['stop'] })];

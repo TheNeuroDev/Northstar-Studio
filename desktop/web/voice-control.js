@@ -55,7 +55,7 @@ const VoiceControl = (() => {
     if (switching()) return ['warn', 'Loading a model', 'This takes up to a few minutes.'];
     if (up(st)) {
       if (seen.vision === true) return ['ok', 'Model loaded and can see images', `${data && data.model || (st.engine === 'code' ? codeModelName() : chatModelName())} is ready.`];
-      if (seen.vision === false) return ['bad', 'This model can\'t see images', 'Freefall works from screenshots. In Manage > Models & files, pick a model marked (vision), or add its vision file.'];
+      if (seen.vision === false) return ['bad', 'This model can\'t see images', 'Freefall works from screenshots. In Settings > Models & files, pick a model marked (vision), or add its vision file.'];
       return ['wait', 'Checking if the model can see images', ''];
     }
     if (st.busy) return ['warn', `Host computer is busy: ${ENGINE_LABEL[st.engine] || 'Studio'}`, 'Wait for it to finish, then load the model.'];

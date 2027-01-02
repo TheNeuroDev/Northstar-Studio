@@ -160,10 +160,10 @@ fn port_was_taken(log: &str) -> bool { let l = log.to_ascii_lowercase(); ["addre
 pub fn reason(title: &str, log: &str, end: &str) -> String {
     let l = log.to_ascii_lowercase();
     let says = |t: &[&str]| t.iter().any(|t| l.contains(t));
-    if says(&["out of memory", "outofdevicememory", "outofhostmemory", "unable to allocate", "failed to allocate", "cannot allocate", "not enough space", "failed to fit params", "insufficient memory"]) { return format!("{title} is too big for the memory of this computer's graphics card. Pick a smaller one in Manage, or a shorter context."); }
+    if says(&["out of memory", "outofdevicememory", "outofhostmemory", "unable to allocate", "failed to allocate", "cannot allocate", "not enough space", "failed to fit params", "insufficient memory"]) { return format!("{title} is too big for the memory of this computer's graphics card. Pick a smaller one in Settings, or a shorter context."); }
     if says(&["unknown model architecture", "unsupported model architecture", "unknown pre-tokenizer"]) { return format!("{title}: this model is newer than the engine that runs it. Update Northstar's engines (Install.cmd), or pick another model."); }
-    if says(&["localentrynotfound", "offlinemodeisenabled", "cannot find the requested files in the disk cache", "outgoing traffic has been disabled"]) { return format!("{title}: a part of its model is not on this computer. Download it again in Manage."); }
-    if says(&["invalid magic", "not within the file bounds", "tensor data is not within", "file is truncated", "corrupted or incomplete"]) { return format!("{title}: the model's file is not whole. Download it again in Manage."); }
+    if says(&["localentrynotfound", "offlinemodeisenabled", "cannot find the requested files in the disk cache", "outgoing traffic has been disabled"]) { return format!("{title}: a part of its model is not on this computer. Download it again in Settings."); }
+    if says(&["invalid magic", "not within the file bounds", "tensor data is not within", "file is truncated", "corrupted or incomplete"]) { return format!("{title}: the model's file is not whole. Download it again in Settings."); }
     if says(&["cuda driver version is insufficient", "no kernel image is available", "libcuda", "nvcuda.dll"]) { return format!("{title}: the graphics card's driver is too old for it. Update the driver."); }
     if port_was_taken(log) { return format!("{title} found no free port. Another program took it."); }
     // Its own last words: usually the reason.

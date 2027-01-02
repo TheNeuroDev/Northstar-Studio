@@ -224,7 +224,7 @@ function partPixels(png) {
     await page.waitForTimeout(2200);
     await page.evaluate(() => document.querySelector('#cadAddModel').click()); await page.waitForTimeout(500);
     s = await page.evaluate(() => document.querySelector('#modelsSheet').open);
-    check(s, `${sz}: Add a model opens Manage, where models are added by link or upload`);
+    check(s, `${sz}: Add a model opens Settings, where models are added by link or upload`);
     await page.evaluate(() => document.querySelector('#modelsSheet').close());
     check(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();

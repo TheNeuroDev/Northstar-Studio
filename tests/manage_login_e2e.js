@@ -5,14 +5,14 @@ const { part, wait, run, PHONE, WIDE } = require('./frame_e2e');
 const SIZES = [['wide', WIDE], ['phone', PHONE]], WORD = 'seven blue herons';
 const DEVICE = (id, more = {}) => ({ id, name: 'iPhone, Safari', where: 'Over Tailscale', how: 'password', made: Date.now() - 9e8, used: Date.now() - 864e5, this: false, ...more });
 const at = (name, dev, fn, host) => part(name, dev, async t => {
-  if (host) await t.p.goto(t.f.url.replace('127.0.0.1', host) + '/#manage');   // a passkey needs a name
+  if (host) await t.p.goto(t.f.url.replace('127.0.0.1', host) + '/#settings');   // a passkey needs a name
   const S = t.p.locator('#mg-login'), box = t.p.locator('#signin'); await t.p.waitForSelector('#mg-login .choice-row button'); await S.scrollIntoViewIfNeeded();
   // A made-up security key: it says yes to every question.
   const cdp = await t.ctx.newCDPSession(t.p); await cdp.send('WebAuthn.enable'); await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true } });
   const pick = k => S.locator(`.choice-row [data-k="${k}"]`), pressed = k => pick(k).getAttribute('aria-pressed').then(v => v === 'true');
   const fits = async n => { await t.in(); await t.stands('#signin'); t.ok(`${n}: nothing sticks out, and what you press is big enough`, ...await t.p.evaluate(() => { const l = [document.querySelector('#mg-login'), document.querySelector('#signin[open]')].filter(Boolean), small = l.flatMap(s => [...s.querySelectorAll('button, input:not(.sr-only)')]).filter(b => b.checkVisibility()).map(b => { const r = b.getBoundingClientRect(); return [b.textContent.slice(0, 30) || b.type, Math.round(r.width), Math.round(r.height + (b.classList.contains('small') ? 12 : 0))]; }).filter(b => b[1] < 43 || b[2] < 43); return [!small.length && l.every(s => s.scrollWidth <= s.clientWidth + 1), small]; })); };
   await fn({ ...t, S, box, pick, pressed, fits, L: t.G.login, posted: w => t.G.did.filter(d => d[0].endsWith('/login/' + w)).map(d => d[1]) });
-}, { at: '#manage', locale: 'en-US', set: G => { G.manage = 'new'; } });
+}, { at: '#settings', locale: 'en-US', set: G => { G.manage = 'new'; } });
 const PARTS = {
   async on() {
     for (const [sz, dev] of SIZES) await at('turning it on, ' + sz, dev, async ({ p, S, box, L, ok, until, pick, pressed, fits, posted, shot }) => {
@@ -42,7 +42,7 @@ const PARTS = {
     for (const [sz, dev] of SIZES) await at('devices, ' + sz, dev, async ({ p, S, L, ok, until, fits, posted }) => {
       Object.assign(L, { on: true, word: WORD, devices: [DEVICE('aaaa000011112222', { name: 'Windows, Edge', this: true }), DEVICE('bbbb000011112222'), DEVICE('cccc000011112222', { name: 'iPad, Safari' })] }); await p.reload(); await until('all three', () => S.locator('text=iPad, Safari').isVisible()); await fits('devices');
       await S.locator('[aria-label="Sign out iPad, Safari"]').click(); await until('one is signed out, the others stay', async () => !(await S.locator('text=iPad, Safari').count()) && await S.locator('text=iPhone, Safari').isVisible()); ok('that one', posted('device')[0].id === 'cccc000011112222'); ok('how the phone gets its own passkey', /sign in once with your password/.test(await S.innerText()));
-      await p.route('**/login?to=*', r => r.fulfill({ contentType: 'text/html', body: '<title>in</title>' })); await S.getByRole('button', { name: 'Lock now' }).click(); await until('Lock now leads to the sign-in page, and back here', () => p.url().endsWith('/login?to=%2F%23manage') && L.locked === 'this');
+      await p.route('**/login?to=*', r => r.fulfill({ contentType: 'text/html', body: '<title>in</title>' })); await S.getByRole('button', { name: 'Lock now' }).click(); await until('Lock now leads to the sign-in page, and back here', () => p.url().endsWith('/login?to=%2F%23settings') && L.locked === 'this');
     });
   },
   async code() {
@@ -84,6 +84,6 @@ const PARTS = {
       L.on = false; await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('off: it is kept again', kept, 10000); Object.assign(L, { on: true, out: true }); await p.goto('about:blank'); await p.goto(f.url + '/#chat').catch(() => {}); await until('opened later it is the sign-in page all the same', door, 15000); ok('and what was kept is gone', !(await kept()));
     });
   },
-  async far() { await part('somebody else\'s account', WIDE, async ({ p, ok }) => { await p.waitForSelector('#mg-login', { state: 'attached' }); await wait(500); ok('it is not theirs to see', !(await p.locator('#mg-login').isVisible())); }, { at: '#manage', set: G => { G.manage = 'new'; G.m.own = false; } }); },
+  async far() { await part('somebody else\'s account', WIDE, async ({ p, ok }) => { await p.waitForSelector('#mg-login', { state: 'attached' }); await wait(500); ok('it is not theirs to see', !(await p.locator('#mg-login').isVisible())); }, { at: '#settings', set: G => { G.manage = 'new'; G.m.own = false; } }); },
 };
 if (require.main === module) run(PARTS);

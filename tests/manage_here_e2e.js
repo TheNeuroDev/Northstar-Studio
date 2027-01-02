@@ -1,7 +1,7 @@
 // The new Manage: Storage, This Northstar and Advanced (desktop\web\manage-storage.js, manage-here.js) with a made-up Northstar.
 //   node tests\manage_here_e2e.js [storage here advanced] [--shots]
 const { part, go, wait, run, PHONE, WIDE } = require('./frame_e2e');
-const SETS = [['wide', WIDE], ['phone', PHONE]], at = { at: '#manage', look: { hints: false } }, on = f => G => { G.manage = 'new'; if (f) f(G); };
+const SETS = [['wide', WIDE], ['phone', PHONE]], at = { at: '#settings', look: { hints: false } }, on = f => G => { G.manage = 'new'; if (f) f(G); };
 // Nothing may stick out at the side, and what a thumb presses is big enough (with the room around a small button).
 const tidy = p => p.evaluate(() => { const own = document.querySelector('#own-manage'), w = own.clientWidth; return [own.scrollWidth > w && 'wider than the screen', ...[...own.querySelectorAll('#mg-storage *, #mg-here *, #mg-advanced *')].filter(e => e.checkVisibility() && !e.closest('.sr-only') && e.getBoundingClientRect().right > w + 1).map(e => (e.className || e.tagName) + ' sticks out'), ...[...own.querySelectorAll('#mg-storage button, #mg-here button')].filter(b => b.checkVisibility()).map(b => [b.textContent, b.getBoundingClientRect().height - 2 * (parseFloat(getComputedStyle(b, '::after').top) || 0)]).filter(([, h]) => h < 43.5).map(([t, h]) => `${t} ${h}`)].filter(Boolean); });
 
@@ -51,7 +51,7 @@ const PARTS = {
       await go(p, 'chat'); await go(p, 'manage'); await until('two things need a look', async () => /2 things need a look/.test(await health())); ok('without raw words', !/os error/.test(await text(H))); await more.click(); await until('they come first', async () => /^D: has only 12 GB/.test((await text(H + '.mg-lines')).trim()) && /os error 5/.test(await text(H + '.mg-lines'))); await more.click();
       G.m.healthDown = true; await go(p, 'chat'); await go(p, 'manage'); await until('no answer: a sentence and a way on', async () => /didn't say how it is/.test(await health())); G.m.healthDown = false; await p.click(H + '>> text=Try again'); await until('which works', async () => /2 things/.test(await health()));
       await p.click(H + '[aria-label="Open: Look and comfort"]'); await until('Look and comfort opens', () => p.locator('dialog[open]').count()); await p.keyboard.press('Escape');
-      await p.click(H + '[aria-label="Open: Today\'s Manage"]'); await until('today\'s Manage is one press away', () => p.frame({ name: 'northstar-inside' }).evaluate(() => document.querySelector('#modelsSheet').open));
+      await p.click(H + '[aria-label="Open: The page of before"]'); await until('the page of before is one press away', () => p.frame({ name: 'northstar-inside' }).evaluate(() => document.querySelector('#modelsSheet').open));
     }, { ...at, set: on() });
     await part('set up again', WIDE, async ({ p, until }) => { await p.click('#mg-here [aria-label="Open: Set up again"]'); await until('the first steps open', () => p.frameLocator('#old').locator('#welcome').isVisible()); }, { ...at, set: on() });
   },

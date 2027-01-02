@@ -274,7 +274,7 @@ impl Work {
         for r in list(&self.j, "gone") { if may(&r) { let _ = std::fs::remove_file(self.root.join(r)); } }
         let t = platform::local(data::now());
         // gw\setup.ps1 Get-Version and Manage read this one.
-        let note = format!("version {} ({})\r\ndeployed {:04}-{:02}-{:02} {:02}:{:02}:{:02} from Manage (update)\r\nbackup {}", word(&self.j, "to"), word(&self.j, "expect"), t.year, t.month, t.day, t.hour, t.minute, t.second, kept(&self.root).display());
+        let note = format!("version {} ({})\r\ndeployed {:04}-{:02}-{:02} {:02}:{:02}:{:02} from Settings (update)\r\nbackup {}", word(&self.j, "to"), word(&self.j, "expect"), t.year, t.month, t.day, t.hour, t.minute, t.second, kept(&self.root).display());
         write_whole(&self.root.join("DEPLOYED.txt"), note.as_bytes()).map_err(|e| e.0)
     }
     /// Northstar as it was, and what it wrote into the store meanwhile only if the old one can read it.
@@ -366,10 +366,10 @@ fn well(root: &Path, port: u16, expect: &str) -> Told<()> {
 pub fn command() -> ExitCode {
     let a: Vec<String> = std::env::args().skip(2).collect();
     let of = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
-    let Some(root) = of("--root").map(PathBuf::from) else { println!("usage: northstar update --root <Northstar's Engine folder> [--port 1240]. Northstar starts this itself: Manage > Updates"); return ExitCode::from(2) };
+    let Some(root) = of("--root").map(PathBuf::from) else { println!("usage: northstar update --root <Northstar's Engine folder> [--port 1240]. Northstar starts this itself: Settings > Updates"); return ExitCode::from(2) };
     log::start(&root);
     let Some(_one) = lock(&root) else { println!("an update is under way already"); return ExitCode::from(3) };
-    if !going(&root) { println!("there is nothing to do: start updates in Manage"); return ExitCode::SUCCESS; }
+    if !going(&root) { println!("there is nothing to do: start updates in Settings"); return ExitCode::SUCCESS; }
     let places = Settings::new(root.clone()).places().ok().filter(|_| read(&root.join("config").join("engine-room.json")).get("data").and_then(Value::as_str) == Some("new"));
     let mut w = Work { port: of("--port").and_then(|p| p.parse().ok()).unwrap_or(1240), j: read(&job(&root)), root, places };
     w.go();

@@ -50,7 +50,7 @@ function Ask($url, [int]$sec = 5) { try { return [string](Invoke-WebRequest -Use
 function Running-Door($base = $Live) { $v = Ask "$base/api/v1/version"; if ($v) { try { return ($v | ConvertFrom-Json) } catch {} }; return $null }
 # The sign-in (Manage > Sign-in): the old gateway knows none, so there is no way back to it while that is on. The same look as in gw\door.ps1.
 function Test-LoginOn { return [bool]((Test-Path -LiteralPath "$Root\secrets\login-in-use") -or (Test-Path -LiteralPath "$Root\secrets\login.json")) }
-function Assert-NoLogin([string]$what) { if (Test-LoginOn) { throw "Northstar's sign-in is on, and $what. Nothing was changed. Turn the sign-in off first: Manage > Sign-in. If you can't sign in any more, stop Northstar and run: northstar.exe login off --root `"$Root`"" } }
+function Assert-NoLogin([string]$what) { if (Test-LoginOn) { throw "Northstar's sign-in is on, and $what. Nothing was changed. Turn the sign-in off first: Settings > Sign-in. If you can't sign in any more, stop Northstar and run: northstar.exe login off --root `"$Root`"" } }
 function Get-Choice($what) { try { return [string]([IO.File]::ReadAllText($Choice) | ConvertFrom-Json).$what } catch { return '' } }
 $Parts = 'door', 'data', 'engines', 'downloads', 'frame', 'manage'   # each stands on those before it, so 'old' for one of them is 'old' for Manage
 function Set-Choice($word, $what = 'door') { $c = [ordered]@{}; foreach ($k in $Parts) { $c[$k] = Get-Choice $k; if (-not $c[$k]) { $c[$k] = 'old' } }; $c[$what] = $word; if ($word -eq 'old') { $c['manage'] = 'old' }; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
@@ -119,8 +119,8 @@ switch ($Do) {
         "your data: $(if ($s = Store) { "the front door's store ($($s.chats) chats, $($s.memory) notes, $($s.gallery) gallery items$(if ($s.behind) { ", $($s.behind) old files still to be written" }))" } else { 'the old files' })"
         "the AI engines: $(if ($e = Room) { "the front door runs them ($(if ($e.loaded) { "$($e.loaded.engine) is loaded" } else { 'nothing is loaded' }), $(Count-Waiting) in the waiting list)" } else { 'mode.ps1 runs them, as before' })"
         "models: $(if ($null -ne ($f = Fetches)) { "the front door finds and fetches them ($($f.Count) unfinished $(if ($f.Count -eq 1) { 'download' } else { 'downloads' }))" } else { 'the old gateway finds and fetches them' })"
-        "the page: $(switch ($(if ($on) { Get-Choice 'frame' } else { 'old' })) { 'new' { 'the new look' } 'try' { "today's look, and Manage offers the new one to each device" } default { "today's look" } })"
-        "Manage: $(if ($on -and (Ask "$Live/api/v1/manage")) { 'a page of the new look' } else { "today's" })"
+        "the page: $(switch ($(if ($on) { Get-Choice 'frame' } else { 'old' })) { 'new' { 'the new look' } 'try' { "today's look, and Settings offers the new one to each device" } default { "today's look" } })"
+        "Settings: $(if ($on -and (Ask "$Live/api/v1/manage")) { 'a page of the new look' } else { "today's" })"
         foreach ($n in @($s.notices)) { if ($n) { "  $n" } }
         if ($s -and $s.recovery -ne 'checked') { "  You have no recovery code that was checked. Make one with pen and paper: engine-room.ps1 data-code" }
         if ($on.store) { "  The store isn't used: $($on.store)" }
@@ -263,10 +263,10 @@ switch ($Do) {
         foreach ($k in @(@('data', 'your data has to be in the store'), @('engines', 'the front door has to run the engines'), @('downloads', 'the front door has to fetch the models'))) { if ((Get-Choice $k[0]) -ne 'new') { throw "$($k[1]) first: engine-room.ps1 $($k[0])-new" } }
         if ((Get-Choice 'frame') -notin 'new', 'try') { throw 'the new look has to be on first: engine-room.ps1 frame-new' }
         Set-Choice 'new' 'manage'
-        if (-not (Ask "$Live/api/v1/manage" 15)) { Set-Choice 'old' 'manage'; throw "Manage did not answer, so today's stays. Is northstar.exe older than the page? (engine-room.ps1 get, then new)" }
-        'The new Manage is on. Open Northstar again to see it. The way back: engine-room.ps1 manage-old, or at the end of the page itself.'
+        if (-not (Ask "$Live/api/v1/manage" 15)) { Set-Choice 'old' 'manage'; throw "Settings did not answer, so today's stays. Is northstar.exe older than the page? (engine-room.ps1 get, then new)" }
+        'The new Settings page is on. Open Northstar again to see it. The way back: engine-room.ps1 manage-old, or at the end of the page itself.'
     }
-    'manage-old' { Set-Choice 'old' 'manage'; "Today's Manage is back. Open Northstar again to see it." }
+    'manage-old' { Set-Choice 'old' 'manage'; "Today's Settings page is back. Open Northstar again to see it." }
     { $_ -like 'frame-*' } {
         $w = $Do.Substring(6)
         if ($w -ne 'old') {
@@ -280,8 +280,8 @@ switch ($Do) {
             if ($page -notmatch "data-frame=`"$w`"" -or ($w -eq 'new' -and $page -notmatch 'id="sections"')) { Set-Choice 'old' 'frame'; throw "the page did not come as it should, so today's look stays. Is northstar.exe older than the page? (engine-room.ps1 get, then new)" }
         }
         switch ($w) {
-            'new' { 'The new look is on. Open Northstar again to see it. The way back: engine-room.ps1 frame-old, or for one device: Manage > Look and comfort.' }
-            'try' { 'Today''s look stays. On the device that should try the new one: open Northstar again, Manage > Try the new look on this device.' }
+            'new' { 'The new look is on. Open Northstar again to see it. The way back: engine-room.ps1 frame-old, or for one device: Settings > Look and comfort.' }
+            'try' { 'Today''s look stays. On the device that should try the new one: open Northstar again, Settings > Try the new look on this device.' }
             default { 'Today''s look is back for every device. Open Northstar again to see it.' }
         }
     }

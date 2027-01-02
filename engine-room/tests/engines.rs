@@ -477,7 +477,7 @@ async fn an_engine_that_is_still_being_installed_is_waited_for() {
         // Files of an older Northstar that nobody has asked for since count as not added: what they start may be blocked by Windows.
         part(k, "old");
         let (c, a) = m.post("/gw/use", json!({ "engine": engine })).await;
-        assert!(c == 503 && a["error"].as_str().unwrap().ends_with("isn't added yet. Add it in Manage > Add or remove features."), "{engine} {k}: {c} {a}");
+        assert!(c == 503 && a["error"].as_str().unwrap().ends_with("isn't added yet. Add it in Settings > Add or remove features."), "{engine} {k}: {c} {a}");
         part(k, "off");
     }
     assert_eq!((m.get("/gw/status").await.1["wish"].clone(), m.did("start")), (Value::Null, 0), "nothing was loaded and nothing is waited for here: the page asks again");
@@ -490,5 +490,5 @@ async fn an_engine_that_is_still_being_installed_is_waited_for() {
     part("voice", "ok");
     // Chat was left out in setup.
     std::fs::remove_dir_all(m.r.0.join("llama.cpp")).unwrap();
-    for engine in ["llm", "code", "talk"] { assert_eq!(m.post("/gw/use", json!({ "engine": engine })).await, (503, json!({ "error": "Chat isn't added yet. Add it in Manage > Add or remove features." })), "{engine}"); }
+    for engine in ["llm", "code", "talk"] { assert_eq!(m.post("/gw/use", json!({ "engine": engine })).await, (503, json!({ "error": "Chat isn't added yet. Add it in Settings > Add or remove features." })), "{engine}"); }
 }

@@ -27,7 +27,7 @@ try {
     # The new look: per device first, then for all, then back. No restart.
     function Page { [string](Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:1240/' -TimeoutSec 20).Content }
     Say ((Page) -notmatch 'data-frame') 'the page is as before'
-    $o = Room frame-try; $p = Page; Say ($o -match 'Manage > Try the new look' -and $p -match 'data-frame="try"' -and $p -notmatch 'id="sections"') 'frame-try: today''s look, and Manage offers the new one' $o
+    $o = Room frame-try; $p = Page; Say ($o -match 'Settings > Try the new look' -and $p -match 'data-frame="try"' -and $p -notmatch 'id="sections"') 'frame-try: today''s look, and Settings offers the new one' $o
     $o = Room frame-new; $p = Page; Say ($o -match 'new look is on' -and $p -match 'id="sections"' -and $p -match 'NORTHSTAR_UI = ') 'frame-new: the new look for everyone' $o
     $o = Room status; Say ($o -match 'the page: the new look' -and $o -match 'in use: the front door') 'status says so' $o
     $o = Room frame-old; Say ($o -match 'back for every device' -and (Page) -notmatch 'data-frame') 'frame-old: as before' $o

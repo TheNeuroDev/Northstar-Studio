@@ -284,12 +284,12 @@ const PARTS = {
           const rail = old && old.contentDocument && old.contentDocument.querySelector('.chat-rail:not(.open)'); if (!up && innerWidth < 700 && rail && rail.getBoundingClientRect().right > 20) T.late = 'the list of chats flew through the picture'; }
         requestAnimationFrame(go); }; requestAnimationFrame(go);
     };
-    for (const [name, dev, more] of [['wide', WIDE], ['phone', PHONE], ['into Manage', WIDE, { at: '#manage', set: G => { G.manage = 'new'; } }]]) await part('the way in, ' + name, dev, async ({ p, ok, old, until }) => {
+    for (const [name, dev, more] of [['wide', WIDE], ['phone', PHONE], ['into Settings', WIDE, { at: '#settings', set: G => { G.manage = 'new'; } }]]) await part('the way in, ' + name, dev, async ({ p, ok, old, until }) => {
       await p.addInitScript(look); await p.reload(); await p.waitForFunction(() => performance.getEntriesByName('northstar-open').length, null, { timeout: 30000 }); await wait(1500);
       const t = await p.evaluate(() => window.__in), top = Math.max(...t.f.map(x => x.r)), at = t.f.findIndex(x => !x.up);
       ok('until both pages are there only the space shows', at > 3 && t.f.slice(0, at).every(x => x.up), at);
       ok('the star comes near and flashes once, at most 125%', top > 30 && top < 35.1 && t.f.some(x => x.ray > .5), top);
-      ok('nothing is suddenly there, in neither page', t.pop && !t.pop.length, t.pop && t.pop.slice(0, 12)); if (more) await until('and that is true of Manage too', () => p.evaluate(() => window.__in.mg)); ok('and the page inside has no star of its own', t.own);
+      ok('nothing is suddenly there, in neither page', t.pop && !t.pop.length, t.pop && t.pop.slice(0, 12)); if (more) await until('and that is true of Settings too', () => p.evaluate(() => window.__in.mg)); ok('and the page inside has no star of its own', t.own);
       ok('what is out of sight stays there', !t.late, t.late); await until('at the end all of it stands still in its place', async () => await p.evaluate(() => !document.querySelector('#bar').style.transformOrigin && getComputedStyle(document.querySelector('#frame')).opacity === '1') && await old().evaluate(() => [...document.querySelectorAll('.chat-main, .chat-compose')].every(e => getComputedStyle(e).transform === 'none' && !e.style.transformOrigin)));
       const ms = await p.evaluate(() => Math.round(performance.getEntriesByName('northstar-open')[0].startTime - performance.getEntriesByName('northstar-ready')[0].startTime)); ok(`it can be used ${ms} ms after everything was in`, ms > 1000 && ms < 7000, ms);
     }, { slow: true, ...more });

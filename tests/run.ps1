@@ -126,8 +126,8 @@ if ($Layer -eq 'fast') {
         Step 'markdown renderer fuzz (md_fuzz.js)' { & node (Join-Path $PSScriptRoot 'md_fuzz.js') }
         Step 'Model picks: setup''s three picks, speed words, never a helper file (fit_picks_test.js)' { & node (Join-Path $PSScriptRoot 'fit_picks_test.js') }
         Step 'Model suggestions: an honest label, the size, censored or not, downloads with Pause and Go on (model_picks_test.js)' { & node (Join-Path $PSScriptRoot 'model_picks_test.js') }
-        Step 'Manage''s list of models: which files are one model, what it is for, what goes with it (manage_group_test.js)' { & node (Join-Path $PSScriptRoot 'manage_group_test.js') }
-        Step 'Manage calls things by their names, on the page and in the program (manage_words_test.js)' { & node (Join-Path $PSScriptRoot 'manage_words_test.js') }
+        Step 'The Settings page''s list of models: which files are one model, what it is for, what goes with it (manage_group_test.js)' { & node (Join-Path $PSScriptRoot 'manage_group_test.js') }
+        Step 'Settings calls things by their names, on the page and in the program (manage_words_test.js)' { & node (Join-Path $PSScriptRoot 'manage_words_test.js') }
         Step 'The recovery code lands in nothing that this device keeps (manage_safe_test.js)' { & node (Join-Path $PSScriptRoot 'manage_safe_test.js') }
         Step 'Model ranking: newer and faster beats bigger, reasons, Studio by speed and detail (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
         Step 'The sign-in page, and what every page does while the sign-in is on (login_page_test.js)' { & node (Join-Path $PSScriptRoot 'login_page_test.js') }
@@ -146,16 +146,16 @@ if ($Layer -eq 'fast') {
             'the engine room''s waiting list: sends at once, nothing is dropped or made twice, Run now, desktop + phone|queue_e2e.js',
             'small repairs: high contrast, sheets stay open, dead buttons, pings, arrow keys, no connection, GPU notice, desktop + phone|page_repairs_e2e.js',
             'the new frame: switch, sections, Back, news and fifty cut lines, Activity, messages, keyboard, sizes, 70% for the chat|frame_e2e.js',
-            'the new Manage: what takes the room on your disks, is Northstar all right, which engines are here|manage_here_e2e.js',
-            'Manage in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
-            'Manage > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',
-            'Manage: power and cost in any currency, the remote connection step by step to the phone, desktop + phone|manage_power_e2e.js',
-            'Manage, Safety copy and recovery code: the code written down and typed back, a copy, kept fresh by itself, bringing back, the code nowhere afterwards, desktop + phone|manage_safe_e2e.js',
-            'Manage > Sign-in: on and off, passkeys, devices, locking by itself, files, desktop + phone|manage_login_e2e.js',
-            'Manage: Logs: what went wrong in plain words, its folder, a text for a bug report without a name of yours, desktop + phone|manage_logs_e2e.js',
-            'Manage: Notifications on your phone: signing up, a test, what you hear about, the three-day trial and its result, desktop + phone|manage_pings_e2e.js',
-            'Manage, Move to another PC: export with its choices and password, import with the look, a stop and the way on, desktop + phone|manage_move_e2e.js',
-            'Manage: Uninstall Northstar says what goes and what stays, needs a second press, follows its window, desktop + phone|manage_uninstall_e2e.js',
+            'the new Settings: what takes the room on your disks, is Northstar all right, which engines are here|manage_here_e2e.js',
+            'Settings in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
+            'Settings > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',
+            'Settings: power and cost in any currency, the remote connection step by step to the phone, desktop + phone|manage_power_e2e.js',
+            'Settings, Safety copy and recovery code: the code written down and typed back, a copy, kept fresh by itself, bringing back, the code nowhere afterwards, desktop + phone|manage_safe_e2e.js',
+            'Settings > Sign-in: on and off, passkeys, devices, locking by itself, files, desktop + phone|manage_login_e2e.js',
+            'Settings: Logs: what went wrong in plain words, its folder, a text for a bug report without a name of yours, desktop + phone|manage_logs_e2e.js',
+            'Settings: Notifications on your phone: signing up, a test, what you hear about, the three-day trial and its result, desktop + phone|manage_pings_e2e.js',
+            'Settings, Move to another PC: export with its choices and password, import with the look, a stop and the way on, desktop + phone|manage_move_e2e.js',
+            'Settings: Uninstall Northstar says what goes and what stays, needs a second press, follows its window, desktop + phone|manage_uninstall_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',
             'Studio opens on its start page, desktop + phone|studio_landing_e2e.js',
             'Studio with no model, one or several, per mode, Edit switch|model_states_e2e.js',
@@ -188,7 +188,7 @@ if ($Layer -eq 'fast') {
         if ($meshPy) { $pages += 'Studio 3D Models with a mesh model: picker, picture, size, GPU busy, result, Make again, Make 3D, desktop + phone|cad_mesh_e2e.js' }
         # These two measure time, so nothing else runs beside them.
         if ($hasPw) {
-            Pages $pages; Pages @('the new Manage as one page: opens within 300 ms, rests, Back, news never moves what you press, keyboard only, less motion, every size|manage_page_e2e.js')
+            Pages $pages; Pages @('the new Settings as one page: opens within 300 ms, rests, Back, news never moves what you press, keyboard only, less motion, every size|manage_page_e2e.js')
             Step 'The measuring kit measures what it says (measure_test.js)' { & node (Join-Path $PSScriptRoot 'measure_test.js') }
         } else { Skip "$($pages.Count + 2) page tests" 'playwright-core not found, see the top of this file' }
     } else { Skip 'every Node and page test' 'no Node, Bun or OpenCode program' }

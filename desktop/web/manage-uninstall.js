@@ -27,7 +27,7 @@ function make(body, m) {
   where.append(el('h3', null, 'Where your files are'), home, more);
 
   const before = note(''), go = twice('Uninstall Northstar', D.trash, start, { again: 'Press again to uninstall', cls: 'btn', busy: 'Opening its window' }), row = el('div', 'mg-acts'); row.append(go); if (here) row.prepend(show);
-  if (here) act.append(before, row); else act.append(note('You can only do this at the computer Northstar is on. Open Northstar there, go to Manage, and the button is in this place.'));
+  if (here) act.append(before, row); else act.append(note('You can only do this at the computer Northstar is on. Open Northstar there, go to Settings, and the button is in this place.'));
   body.append(gone.h, gone.ul, stay.h, stay.ul, ...(here ? [card] : []), where, act, says);
 
   async function start() {

@@ -54,14 +54,14 @@ async function quiet(browser, hash, setup) {
 }
 // Pressing: the browser's own time from a press to the next picture it shows (Event Timing). It rounds to 8 ms and
 // doesn't report anything under 16, so those count as 16.
-const PRESSES = [['#views [data-view=chat]', 'Chat'], ['#views [data-view=code]', 'Code'], ['#railArch', 'Gallery'], ['#views [data-view=studio]', 'Studio'], ['#modes button:nth-of-type(2)', 'second Studio tab'], ['#modes button:nth-of-type(4)', 'fourth Studio tab'], ['#modes button:nth-of-type(1)', 'first Studio tab'], ['#railManage', 'Manage']];
+const PRESSES = [['#views [data-view=chat]', 'Chat'], ['#views [data-view=code]', 'Code'], ['#railArch', 'Gallery'], ['#views [data-view=studio]', 'Studio'], ['#modes button:nth-of-type(2)', 'second Studio tab'], ['#modes button:nth-of-type(4)', 'fourth Studio tab'], ['#modes button:nth-of-type(1)', 'first Studio tab'], ['#railManage', 'Settings']];
 async function presses(page, until) {
   const out = []; let round = 0;
   do for (const [sel, name] of PRESSES) {
     const b = page.locator(sel).first(); if (!await b.isVisible().catch(() => false)) continue;
     await page.evaluate(() => { window.__ev = []; }); await b.click({ timeout: 5000 }); await sleep(QUICK ? 200 : 350);
     out.push({ name, ms: await page.evaluate(() => Math.max(16, ...window.__ev)) });
-    if (name === 'Manage') { await page.keyboard.press('Escape'); await sleep(250); }
+    if (name === 'Settings') { await page.keyboard.press('Escape'); await sleep(250); }
   } while (await until(++round));
   return out;
 }
