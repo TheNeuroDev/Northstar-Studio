@@ -54,7 +54,7 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
   const look = () => { const b = document.body, s = document.getElementById('splash'); if (b && s) { const c = getComputedStyle(s), rest = [...document.querySelectorAll('#splash ~ *')].filter(e => !/^(SCRIPT|LINK)$/.test(e.tagName)), hid = rest.every(e => { const k = getComputedStyle(e); return k.visibility === 'hidden' && k.opacity === '0'; }), on = c.display !== 'none' && c.visibility === 'visible' && c.position === 'fixed';
       const want = [...document.querySelectorAll('link[rel=stylesheet]')], html = getComputedStyle(document.documentElement), sky = typeof Entrance === 'undefined' ? null : Entrance.sky;
       if (!(on && hid) && !window.__pop) window.__pop = popped();
-      window.__f.push({ t: Math.round(performance.now() - t0), up: on && hid, bg: html.backgroundColor, color: html.getPropertyValue('--rose').trim(), mark: getComputedStyle(s.querySelector('svg')).filter, r: sky ? sky.star.r : 0, ray: sky ? sky.star.ray : 0, phase: sky ? sky.phase : '', came, line: words('splashText'), more: words('splashMore'),
+      window.__f.push({ t: Math.round(performance.now() - t0), up: on && hid, bg: html.backgroundColor, color: html.getPropertyValue('--rose').trim(), mark: getComputedStyle(s.querySelector('svg')).filter, r: sky ? sky.star.r : 0, ray: sky ? sky.star.ray : 0, phase: sky ? sky.phase : '', side: sky ? sky.side.join() : '0,0', came, line: words('splashText'), more: words('splashMore'),
         css: want.length >= 15 && want.every(l => { try { return l.sheet && l.sheet.cssRules.length; } catch { return false; } }),
         data: { studio: +(document.querySelector('#navCount') || {}).textContent > 0, chat: /My own chat/.test(b.textContent), code: /my-project/.test((document.querySelector('#projGrid') || {}).textContent || '') } }); }
     requestAnimationFrame(look); }; requestAnimationFrame(look); };
@@ -95,6 +95,7 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
         check(f[0].up && f[0].mark.includes(RGB) && !empty.length && gone, `${sz} ${view}: only the space shows, nothing of the page, until your own things are in, at ${gone} ms (status ${told} ms, list ${(f.find(x => x.data[view]) || {}).t} ms; ${empty.length} empty frames)`);
         check(top > 34 && top < 35.1 && held > 400 && held < 900, `${sz} ${view}: the star comes near and flashes once at 125% (28 px arms to ${top.toFixed(1)}, held for ${held} ms), page usable ${gone - ready} ms after everything was in`);
         check(pop && !pop.length, `${sz} ${view}: nothing on the page is suddenly there (${pop ? pop.slice(0, 8).join(', ') || 'every part starts out of sight' : 'not looked'})`);
+        const sides = [...new Set(f.map(x => x.side))]; check(sides.length === 1 && sides[0] === '0,0', `${sz} ${view}: at a start the stars only come towards you, never to a side (${sides.slice(0, 4).join(' ; ')})`);
         check(!errs.length, `${sz} ${view}: no script errors${errs.length ? ' (' + errs[0] + ')' : ''}`);
       }
       {   // The line under the stars: what is waited for, and how much is in.
@@ -119,6 +120,14 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
         mode = 'stuck'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_, { waitUntil: 'commit' }); await page.waitForFunction(() => typeof Entrance !== 'undefined' && Entrance.sky);
         const at = await page.evaluate(() => { const r = document.querySelector('.splash svg').getBoundingClientRect(), [x, y] = Entrance.sky.center; return { dx: r.x + r.width / 2 - x, dy: r.y + r.height * 11 / 24 - y }; }); await ctx.close();
         check(Math.abs(at.dx) < 1 && Math.abs(at.dy) < 1, `${sz}: the first picture's star is where the space draws it (${at.dx.toFixed(2)}, ${at.dy.toFixed(2)} px off)`);
+      }
+      {   // A change of section: up and down beside a column, sideways under a row, and only once you press.
+        mode = 'slow'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_ + '#chat'); await page.waitForFunction(() => document.querySelector('#splash.done') && Entrance.resting, null, { timeout: 20000 });
+        const side = () => page.evaluate(() => Entrance.sky.side.map(v => +v.toFixed(3))), before = await side(), go = async v => { await page.click(`#views [data-view="${v}"]`); await page.waitForFunction(() => Entrance.resting, null, { timeout: 9000 }); return side(); };
+        const code = await go('code'), studio = await go('studio'), chat = await go('chat'), way = sz === 'phone' ? 0 : 1;
+        const light = async v => { await page.evaluate(v => Entrance.bright(v), v); await page.waitForFunction(() => Entrance.resting, null, { timeout: 9000 }); return page.evaluate(() => { const c = document.getElementById('sky'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i]; return Math.round(n / 1000); }); }, dim = await light(.5), full = await light(1), back = await light(.62); await ctx.close();
+        check(dim < back && back < full, `${sz}: the sky behind the page can be made brighter or darker (${dim}, ${back}, ${full})`);
+        check(`${before}` === '0,0' && code[way] === .2 && studio[way] === -.2 && chat[way] === 0 && ![code, studio, chat].some(s => s[1 - way]), `${sz}: a change of section moves the stars ${way ? 'up and down' : 'sideways'} (start ${before}, Code ${code}, Studio ${studio}, Chat ${chat})`);
       }
       if (sz === 'phone') {
         const ctx = await browser.newContext({ ...dev, screen: { width: 393, height: 852 }, viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 }), page = await ctx.newPage(); mode = 'slow'; await page.goto(URL_);
