@@ -952,9 +952,14 @@ async fn web_search_follows_the_network_mode() {
     assert!(!says("c_netlate", 21, json!({})).await);
     assert_eq!(m.does("settings", json!({ "web": true })).await["web"], true);
     assert!(says("c_netlate", 22, json!({})).await);
+    // A chat where it was turned off stays off, and what somebody turned off in Offline first is off afterwards too.
+    assert!(!is("c_netoff").await);
+    m.does("set", json!({ "chat": "p_netpriv", "web": true })).await;
+    assert!(is("p_netpriv").await);
+    m.does("set", json!({ "chat": "c_netwait", "web": false })).await;
     // Back: as it was. And the next time it is off again.
     mode("connected").await;
-    assert!(is("c_neton0").await && !is("c_netoff").await && is("c_netnew").await && is("p_netpriv").await && m.get("/api/v1/chat/settings").await["web"] == true);
+    assert!(is("c_neton0").await && !is("c_netoff").await && is("c_netnew").await && is("p_netpriv").await && !is("c_netwait").await && m.get("/api/v1/chat/settings").await["web"] == true);
     mode("offline").await;
     assert!(!is("c_neton0").await && !is("c_netlate").await && m.get("/api/v1/chat/settings").await["web"] == false);
 }

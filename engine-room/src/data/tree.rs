@@ -125,10 +125,18 @@ fn first_words(t: &str) -> String {
     if s.is_empty() { "New chat".into() } else { s.into() }
 }
 
-/// Is web search on in this chat? None: as in every chat. Offline first has a choice of its own, which counts only as long as that time in it
-/// lasts: so it begins with everything off, and back in Connected all is as it was.
-pub fn web_in(more: &Map<String, Value>, offline: i64) -> Option<bool> { if offline == 0 { more.get("web").map(|v| json::yes(Some(v))) } else { more.get("web_offline").and_then(Value::as_i64).map(|n| n == offline) } }
-fn keep_web(more: &mut Map<String, Value>, offline: i64, is: bool) { if offline == 0 { more.insert("web".into(), is.into()); } else { more.insert("web_offline".into(), if is { offline } else { 0 }.into()); } }
+/// Is web search on in this chat? None: as in every chat. In Offline first (`offline`: which time in it this is) nothing counts that was turned on
+/// before: so it begins with everything off, and back in Connected all is as it was.
+pub fn web_in(more: &Map<String, Value>, offline: i64) -> Option<bool> {
+    let web = more.get("web").map(|v| json::yes(Some(v)));
+    if offline == 0 { return web; }
+    match more.get("web_offline").and_then(Value::as_i64) { Some(n) if n == offline => Some(true), Some(n) if n == -offline => Some(false), _ => web.filter(|w| !w) }
+}
+/// `chosen`: somebody pressed the switch. Then it counts from now on, in Connected too. A message only says how it was sent.
+fn keep_web(more: &mut Map<String, Value>, offline: i64, is: bool, chosen: bool) {
+    if offline != 0 { more.insert("web_offline".into(), if is { offline } else { -offline }.into()); }
+    if offline == 0 || chosen { more.insert("web".into(), is.into()); }
+}
 /// The same for every chat. In Connected it is on until somebody turns it off.
 pub fn web_usual(c: &Connection, offline: i64) -> Res<bool> {
     Ok(if offline == 0 { super::settings::get(c, "chat", "web")?.is_none_or(|v| json::yes(Some(&v))) } else { super::settings::get(c, "chat", "web_offline")?.and_then(|v| v.as_i64()) == Some(offline) })
@@ -372,7 +380,7 @@ impl Data {
             if let Some(l) = h.more.entry("was").or_insert_with(|| json!([])).as_array_mut() { l.retain(|t| *t != was && *t != name); l.push(was); if l.len() > 20 { l.remove(0); } }
             if own { h.more.shift_remove("rough"); h.more.insert("named".into(), true.into()); }
         }
-        if let Some(v) = a.get("web") { keep_web(&mut h.more, self.offline.load(Relaxed), json::yes(Some(v))); }
+        if let Some(v) = a.get("web") { keep_web(&mut h.more, self.offline.load(Relaxed), json::yes(Some(v)), !a.contains_key("sent")); }
         for k in ["pinned", "think"] { if let Some(v) = a.get(k) { h.more.insert(k.into(), json::yes(Some(v)).into()); } }
         if let Some(v) = a.get("persona") { h.more.insert("persona".into(), json::text(Some(v)).trim().chars().take(8000).collect::<String>().into()); }
         if let Some(v) = a.get("creativity") { h.more.insert("creativity".into(), match json::number(Some(v)) { Some(n) => n.clamp(0.0, 2.0).into(), None if v.is_null() => Value::Null, None => return no(400, "bad", "Temperature must be a number.") }); }

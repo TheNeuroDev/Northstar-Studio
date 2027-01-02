@@ -224,7 +224,7 @@ impl Chats {
         let mut notes = false;
         for (k, v) in a {
             let offline = self.data.offline.load(Relaxed);
-            if k == "web" && offline != 0 { settings::set(&t, "chat", "web_offline", &if json::yes(Some(v)) { offline } else { 0 }.into())?; continue; }
+            if k == "web" && offline != 0 { settings::set(&t, "chat", "web_offline", &if json::yes(Some(v)) { offline } else { 0 }.into())?; } // somebody chose it: it counts in Connected too
             let v = match k.as_str() {
                 "web" | "web_show" | "think" | "aloud" => Value::Bool(json::yes(Some(v))),
                 "open" if v == "last" || v == "new" => v.clone(),

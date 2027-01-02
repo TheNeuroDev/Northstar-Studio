@@ -74,7 +74,8 @@ pub async fn serve(door: &Arc<Door>, c: Arc<Chats>, req: Request<Body>) -> Respo
         "send" | "edit" => {
             if path == "edit" && n.is_none() { return no(400, "bad", "No message was specified."); }
             let s = Say { chat: id.clone(), ask, text: json::text(a.get("text")).to_string(), images: list(a.get("images")), files: list(a.get("files")), keep: (list(a.get("keep")), places(a.get("keep"))), beside: if path == "edit" { n } else { None }, after: a.get("after").and_then(Value::as_i64), how: { let mut h = how.clone(); if h.contains_key("web") { h.insert("net".into(), net.into()); } h } };
-            let set = how;
+            let mut set = how;
+            if !set.is_empty() { set.insert("sent".into(), true.into()); }
             let i = id.clone();
             let d = match c.begun_in(&id) { Ok(Some(d)) => d, Ok(None) => return ended(), Err(e) => return trouble(&e) };
             let r = on(d, move |d| { let r = d.say(s)?; if r.is_ok() && !set.is_empty() { let _ = d.set_talk(&i, &set, true)?; } Ok(r) }).await;
