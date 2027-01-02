@@ -1,5 +1,5 @@
-//! Windows: who opened a connection, the job object that keeps child programs with this one, hidden console windows.
-use super::{Ends, Trace};
+//! Windows: who opened a connection, the job objects that keep child programs with this one, hidden console windows, graphics cards.
+use super::{Adapter, Ends, Trace};
 use std::{ffi::c_void, net::IpAddr, path::PathBuf};
 use windows::{
     Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation},
@@ -9,15 +9,20 @@ use windows::{
         Networking::WinSock::{AF_INET, AF_INET6},
         Security::{Authentication::Identity::{LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, SECURITY_LOGON_TYPE as Kind}, Authorization::ConvertSidToStringSidW, PSID, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
         System::{
-            JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject},
+            JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject},
+            Power::{PowerClearRequest, PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest},
+            Registry::{HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW},
             Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS},
-            Threading::{GetCurrentProcess, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+            SystemServices::POWER_REQUEST_CONTEXT_VERSION,
+            Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED, GetCurrentProcess, POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject},
         },
     },
     core::{PCWSTR, PWSTR, w},
 };
 
 struct Owned(HANDLE);
+unsafe impl Send for Owned {}
+unsafe impl Sync for Owned {}
 impl Drop for Owned {
     fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } }
 }
@@ -180,25 +185,129 @@ pub fn tailscale() -> Option<PathBuf> { std::env::var_os("ProgramFiles").map(|p|
 /// Programs put in here end when this one does, however it ends. What they start does not: a model that is loaded stays
 /// loaded when the gateway restarts, as before.
 pub struct Together(Owned);
-unsafe impl Send for Together {}
-unsafe impl Sync for Together {}
-impl Together {
-    pub fn new() -> Option<Self> {
-        unsafe {
-            let job = Owned(CreateJobObjectW(None, PCWSTR::null()).ok()?);
-            let mut i = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            i.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
-            SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const i).cast(), size_of_val(&i) as u32).ok()?;
-            Some(Together(job))
-        }
+fn job_object(more: JOB_OBJECT_LIMIT) -> windows::core::Result<Owned> {
+    unsafe {
+        let job = Owned(CreateJobObjectW(None, PCWSTR::null())?);
+        let mut i = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        i.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | more;
+        SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const i).cast(), size_of_val(&i) as u32)?;
+        Ok(job)
     }
+}
+impl Together {
+    pub fn new() -> Option<Self> { job_object(JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK).ok().map(Together) }
     pub fn add(&self, c: &tokio::process::Child) -> bool { c.raw_handle().is_some_and(|h| unsafe { AssignProcessToJobObject(self.0.0, HANDLE(h)) }.is_ok()) }
 }
+// Lets a process that was started standing still run. (ntdll has it since Windows XP; the usual way needs the thread's handle, which
+// Rust's own process type throws away.)
+windows_link::link!("ntdll.dll" "system" fn NtResumeProcess(process: *mut c_void) -> i32);
+
+/// One engine with everything it starts. All of it ends with this value, and with this program, however that ends: the engine is put
+/// in here before its first instruction runs, and nothing it starts can leave.
+pub struct Group(Owned);
+impl Group {
+    pub fn new() -> std::io::Result<Group> { Ok(Group(job_object(JOB_OBJECT_LIMIT(0))?)) }
+    pub fn start(&self, c: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+        c.creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0).kill_on_drop(true);
+        let mut child = c.spawn()?;
+        let r = child.raw_handle().ok_or_else(|| std::io::Error::other("it ended at once")).and_then(|h| unsafe {
+            AssignProcessToJobObject(self.0.0, HANDLE(h))?;
+            if NtResumeProcess(h) < 0 { return Err(std::io::Error::other("it could not be let go")); }
+            Ok(())
+        });
+        if let Err(e) = r { let _ = child.start_kill(); return Err(e); }
+        Ok(child)
+    }
+    pub fn end(&self) { unsafe { let _ = TerminateJobObject(self.0.0, 1); } }
+    /// The processes that still run. None: Windows doesn't say.
+    pub fn pids(&self) -> Option<Vec<u32>> {
+        let mut buf = [0usize; 513]; // two numbers, then the list
+        unsafe {
+            QueryInformationJobObject(Some(self.0.0), JobObjectBasicProcessIdList, buf.as_mut_ptr().cast(), size_of_val(&buf) as u32, None).ok()?;
+            let n = (*buf.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>()).NumberOfProcessIdsInList as usize;
+            Some(buf.iter().skip(1).take(n).map(|p| *p as u32).collect())
+        }
+    }
+}
+
+struct Key(HKEY);
+impl Drop for Key { fn drop(&mut self) { unsafe { let _ = RegCloseKey(self.0); } } }
+fn key(base: HKEY, path: &str) -> Option<Key> {
+    let p: Vec<u16> = path.encode_utf16().chain([0]).collect();
+    let mut k = HKEY::default();
+    unsafe { RegOpenKeyExW(base, PCWSTR(p.as_ptr()), None, KEY_READ, &mut k) }.ok().ok()?;
+    Some(Key(k))
+}
+fn value(k: &Key, name: &str) -> Option<Vec<u8>> {
+    let n: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    let (mut buf, mut len, mut kind) = ([0u8; 1024], 1024u32, REG_VALUE_TYPE::default());
+    unsafe { RegQueryValueExW(k.0, PCWSTR(n.as_ptr()), None, Some(&mut kind), Some(buf.as_mut_ptr()), Some(&mut len)) }.ok().ok()?;
+    buf.get(..len as usize).map(<[u8]>::to_vec)
+}
+fn words(b: &[u8]) -> String { String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()).trim_end_matches('\0').to_string() }
+/// The graphics cards that Windows has a driver for, from the driver's own entry in the registry: its memory size is right for every
+/// card (other places stop at 4 GB). Needs no administrator.
+pub fn adapters() -> Vec<Adapter> { adapters_in(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}") }
+fn adapters_in(base: HKEY, path: &str) -> Vec<Adapter> {
+    (0..64).filter_map(|i| {
+        let k = key(base, &format!("{path}\\{i:04}"))?;
+        let id = words(&value(&k, "MatchingDeviceId")?).to_ascii_lowercase();
+        let vendor = id.split_once("ven_")?.1.get(..4)?.to_string(); // no PCI card (a virtual display) has none
+        let size = value(&k, "HardwareInformation.qwMemorySize").and_then(|b| b.first_chunk::<8>().map(|b| u64::from_le_bytes(*b))).unwrap_or(0);
+        Some(Adapter { vendor, name: value(&k, "DriverDesc").map(|b| words(&b)).unwrap_or_default(), memory: size })
+    }).collect()
+}
+
+/// The computer doesn't go to sleep by itself while this lives. The screen may.
+pub struct Awake(Owned);
+impl Awake {
+    pub fn new(why: &str) -> Option<Awake> {
+        let mut text: Vec<u16> = why.encode_utf16().chain([0]).collect();
+        unsafe {
+            let c = REASON_CONTEXT { Version: POWER_REQUEST_CONTEXT_VERSION, Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING, Reason: REASON_CONTEXT_0 { SimpleReasonString: PWSTR(text.as_mut_ptr()) } };
+            let h = Owned(PowerCreateRequest(&c).ok()?);
+            PowerSetRequest(h.0, PowerRequestSystemRequired).ok()?;
+            Some(Awake(h))
+        }
+    }
+}
+impl Drop for Awake { fn drop(&mut self) { unsafe { let _ = PowerClearRequest(self.0.0, PowerRequestSystemRequired); } } }
+
 pub fn hide(c: &mut tokio::process::Command) { c.creation_flags(0x0800_0000); } // CREATE_NO_WINDOW
 pub fn wait_for_end(pid: u32) {
     if let Ok(h) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } { let h = Owned(h); unsafe { WaitForSingleObject(h.0, INFINITE); } }
 }
 /// A link or junction: it could lead out of a folder.
 pub fn is_link(m: &std::fs::Metadata) -> bool { std::os::windows::fs::MetadataExt::file_attributes(m) & 0x400 != 0 }
+/// Python's place in one of its environments.
+pub const PYTHON: &str = "Scripts\\python.exe";
 /// What this computer calls itself.
 pub fn name() -> String { std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "this computer".into()) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_ALL_ACCESS, REG_BINARY, REG_OPTION_VOLATILE, REG_SZ, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW};
+    fn wide(t: &str) -> Vec<u16> { t.encode_utf16().chain([0]).collect() }
+    #[test]
+    fn cards_as_windows_lists_them() {
+        let base = format!("Software\\northstar-test-{}", std::process::id());
+        let put = |n: &str, id: &str, name: &str, size: Option<u64>| unsafe {
+            let mut k = HKEY::default();
+            assert!(RegCreateKeyExW(HKEY_CURRENT_USER, PCWSTR(wide(&format!("{base}\\{n}")).as_ptr()), None, PCWSTR::null(), REG_OPTION_VOLATILE, KEY_ALL_ACCESS, None, &mut k, None).is_ok());
+            let k = Key(k);
+            let text = |v: &str, t: &str| { let b: Vec<u8> = wide(t).iter().flat_map(|c| c.to_le_bytes()).collect(); assert!(RegSetValueExW(k.0, PCWSTR(wide(v).as_ptr()), None, REG_SZ, Some(&b)).is_ok()); };
+            text("MatchingDeviceId", id);
+            text("DriverDesc", name);
+            if let Some(s) = size { assert!(RegSetValueExW(k.0, PCWSTR(wide("HardwareInformation.qwMemorySize").as_ptr()), None, REG_BINARY, Some(&s.to_le_bytes())).is_ok()); }
+        };
+        put("0000", "PCI\\VEN_10DE&DEV_0001", "Card One", Some(12 << 30));
+        put("0001", "pci\\ven_1002&dev_0002", "Built in", None);
+        put("0002", "ROOT\\BasicDisplay", "No card", None);
+        let l: Vec<_> = adapters_in(HKEY_CURRENT_USER, &base).into_iter().map(|a| (a.vendor, a.name, a.memory >> 30)).collect();
+        unsafe { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(wide(&base).as_ptr())); }
+        assert_eq!(l, [("10de".into(), "Card One".into(), 12), ("1002".into(), "Built in".into(), 0)]);
+    }
+    #[test]
+    fn staying_awake_works_or_says_no() { drop(Awake::new("a test")); let _ = adapters(); }
+}
