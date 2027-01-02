@@ -110,7 +110,7 @@ impl Login {
         Ok(v)
     }
     /// Once more: is it you? Without a sign-in there is nothing to ask for.
-    async fn prove(self: &Arc<Self>, at: &At<'_>, b: &Value) -> Result<Proof, No> {
+    pub(super) async fn prove(self: &Arc<Self>, at: &At<'_>, b: &Value) -> Result<Proof, No> {
         if !self.on() { return Ok(Proof { root: None }); }
         let p = b.get("proof").unwrap_or(&Value::Null);
         if let Some(k) = p.get("passkey") { self.passkey_is(at, k, What::Again).await?; return Ok(Proof { root: None }); }

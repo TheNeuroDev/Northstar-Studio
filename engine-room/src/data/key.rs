@@ -272,15 +272,17 @@ fn read_code(t: &str) -> Res<[u8; 16]> {
 }
 /// A new recovery code. It counts at once, and so does the one before it, until this one was typed back (`confirm`): nobody is ever
 /// left with a code on paper that opens nothing, and none in hand.
-pub fn new_code(p: &Places) -> Res<String> {
-    let k = get(p)?;
+pub fn new_code(p: &Places) -> Res<String> { let k = get(p)?; new_code_for(p, &k) }
+/// The same while the store is open. This computer needn't be able to open it by itself: the password may lock the files.
+pub fn new_code_for(p: &Places, k: &Key) -> Res<String> {
     let _one = alone(p)?;
     let mut code = [0u8; 16];
     getrandom::fill(&mut code).map_err(|e| Fault(e.to_string()))?;
-    let mut v = files(p)?.into_iter().next().ok_or_else(|| Fault("the key file is gone".into()))?;
+    let mut v = mine(p, k)?;
     let new = json!({ "kind": RECOVERY, "made": now(), "name": name_of(&code)?, "sealed": B64.encode(seal::seal(&from_code(&code)?, RECOVERY, &k.raw).map_err(Fault)?) });
     if let Some(l) = v.get_mut("locks").and_then(Value::as_array_mut) { l.retain(|l| kind(l) != RECOVERY || l.get("checked").is_some()); l.push(new); }
     write(p, &v)?;
+    k.follow(&v);
     // Both files, as they are on the disk, open with it.
     let good = |f: &PathBuf| Ok::<_, Fault>(read_file(f)?.and_then(|b| serde_json::from_slice(&b).ok()).map(|v: Value| by_code(&v, &code)).transpose()?.flatten().is_some_and(|(n, _)| n.raw == k.raw));
     for f in both(p) { if !good(&f)? { return Err(Fault(format!("The new code doesn't open {}. The one before still counts.", f.display()))); } }
@@ -300,6 +302,8 @@ pub fn confirm(p: &Places, code: &str) -> Res<bool> {
     write(p, &v)?;
     Ok(true)
 }
+/// The same while the store is open: what is kept of a locked key file (`upkeep`) knows the new code too.
+pub fn confirm_for(p: &Places, k: &Key, code: &str) -> Res<bool> { let is = confirm(p, code)?; if is { let _one = alone(p)?; k.follow(&mine(p, k)?); } Ok(is) }
 /// On another computer, or after Windows was reset: the code opens the key, and this computer gets a lock of its own for it.
 pub fn recover(p: &Places, code: &str) -> Res<bool> {
     let c = read_code(code)?;
@@ -340,10 +344,17 @@ pub fn by_paper(p: &Places, code: &str) -> Res<Option<Key>> {
     for v in files(p)? { if let Some((k, _)) = by_code(&v, &c)? { return Ok(Some(k)); } }
     Ok(None)
 }
-impl Key { /// The mark at the beginning of the database: whose it is.
+impl Key {
+    /// The key file was changed while a password locks it: this is the one to write again when both files are gone.
+    fn follow(&self, v: &Value) { if let Ok(mut c) = self.closed.lock() && c.is_some() { *c = Some(v.clone()); } }
+    /// The mark at the beginning of the database: whose it is.
     pub fn mark(&self) -> String { hex(&self.id) } }
 /// Is this the paper that belongs to this store? Only looks.
-pub fn knows_code(p: &Places, code: &str) -> Res<bool> { let c = read_code(code)?; for v in files(p)? { if by_code(&v, &c)?.is_some() { return Ok(true); } } Ok(false) }
+pub fn knows_code(p: &Places, code: &str) -> Res<bool> {
+    let c = read_code(code)?;
+    for v in files(p)? { if let Some((_, i)) = by_code(&v, &c)? { return Ok(locks(&v).get(i).is_some_and(|l| l.get("checked").is_some())); } }
+    Ok(false)
+}
 
 /// The password is no lock any more.
 fn open_up(v: &mut Value) {

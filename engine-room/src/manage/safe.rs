@@ -576,7 +576,7 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
     match (ask.post, what.as_str()) {
         (false, "places") => beside(move || places(&d, &root).map_err(|e| odd(&e))).await,
         (true, "place") => { let t = ask.text("path").to_string(); beside(move || { let p = typed(&t)?; elsewhere(&d, &p)?; Ok(place(&d, &p, &p.display().to_string(), 0)) }).await }
-        (true, "code") => beside(move || { log::line("a new recovery code was made"); key::new_code(&d.places).and_then(|c| Ok(json!({ "name": key::called(&c)?, "code": c, "computer": platform::name() }))).map_err(|e| odd(&e)) }).await,
+        (true, "code") => beside(move || { log::line("a new recovery code was made"); key::new_code_for(&d.places, &d.key).and_then(|c| Ok(json!({ "name": key::called(&c)?, "code": c, "computer": platform::name() }))).map_err(|e| odd(&e)) }).await,
         (true, "confirm") => {
             let t = ask.text("code").to_string();
             beside(move || {
@@ -584,7 +584,12 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
                 let name = key::called(&t).map_err(bad)?;
                 // The older paper still counts. Typed here it would take the new code away again, and somebody would keep a paper that opens nothing.
                 if let (Some(old), Some(new)) = (key::paper(&d.places, true).map_err(bad)?, key::paper(&d.places, false).map_err(bad)?) && name == old.name && name != new.name { return Err(no(403, format!("This is the previous code, {name}. Enter the new one, {}.", new.name))); }
-                if key::confirm(&d.places, &t).map_err(bad)? { Ok(json!({ "ok": true })) } else { Err(no(403, "The code does not match. Compare it with the saved code.")) }
+                let before = key::paper(&d.places, true).map_err(bad)?.filter(|o| o.name != name);
+                if key::confirm_for(&d.places, &d.key, &t).map_err(bad)? {
+                    // Every page shows it: whoever finds a new code that they didn't make has to know it before the day they need theirs.
+                    if let Some(old) = before { d.notice(format!("A new recovery code, {name}, was created on {}. The previous code, {}, no longer works on this PC. If this wasn't you, change your password and create another code.", day(now()), old.name)); }
+                    Ok(json!({ "ok": true }))
+                } else { Err(no(403, "The code does not match. Compare it with the saved code.")) }
             }).await
         }
         (true, "copy") => {
