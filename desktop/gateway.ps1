@@ -180,8 +180,14 @@ $Quick = New-Object System.Net.Http.HttpClient       # readiness checks
 $Quick.Timeout = [TimeSpan]::FromSeconds(2)
 
 $LogLines = 0
+# A log holds no text of yours: no chats, prompts, lyrics or file contents. Windows repeats them in its errors: a text that isn't
+# JSON comes back whole behind the place where reading stopped ("... (12): {the whole chat}"), a wrong value in quotes.
+function Log-Text($msg) {
+    $t = ([string]$msg) -replace '(?s)\((\d+)\): .*$', '($1)' -replace '(?s)JSON primitive: .*$', 'JSON primitive' -replace '(?s)"[^"]{60,}"', '"..."' -replace '(?s)convert value ".*?" to', 'convert a value to' -replace '[\x00-\x1f\x7f]+', ' '
+    return $t.Substring(0, [Math]::Min(400, $t.Length))
+}
 function Log($msg) {
-    try { [IO.File]::AppendAllText("$LogDir\gateway.log", "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg`r`n", $Utf8) } catch {}
+    try { [IO.File]::AppendAllText("$LogDir\gateway.log", "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $(Log-Text $msg)`r`n", $Utf8) } catch {}
     if ((++$script:LogLines % 500) -eq 0 -and (Get-Command Rotate-Log -ErrorAction SilentlyContinue)) { Rotate-Log "$LogDir\gateway.log" }   # gw\health.ps1
 }
 if ($ModelsCfg.error) { Log "models: $($ModelsCfg.error)" }
@@ -403,6 +409,6 @@ while ($listener.IsListening) {
     if ((Get-Date) -ge $nextPoll) {
         if ($Pending.Count) { $Lap.Restart(); try { Poll-Pending } catch { Log "poll error: $_" }; Lap-Check 'Poll-Pending' }
         $nextPoll = (Get-Date).AddSeconds(1)
-        if ((Get-Date) -ge $nextPrune) { $nextPrune = (Get-Date).AddDays(1); try { Prune-Trash } catch { Log "trash prune error: $_" }; Rotate-Log "$LogDir\gateway.log" }
+        if ((Get-Date) -ge $nextPrune) { $nextPrune = (Get-Date).AddDays(1); try { Prune-Trash } catch { Log "trash prune error: $_" }; Rotate-Log "$LogDir\gateway.log"; Prune-Logs }
     }
 }

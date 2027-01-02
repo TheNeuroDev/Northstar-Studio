@@ -131,7 +131,7 @@ fn answer(me: &Me, post: bool, path: &str, ask: &Value) -> (u16, Value) {
             let part = (j.begun.unwrap().elapsed().as_millis() as f64 / j.ms.max(1) as f64).min(1.0);
             if j.state == "generating" && part >= 1.0 { j.state = if fail.is_some() { "failed" } else { "completed" }; }
             let steps = j.ask["sample_params"]["sample_steps"].as_u64().unwrap_or(4);
-            let mut v = json!({ "id": p, "kind": j.kind, "status": j.state, "created": 1, "started": 1000, "completed": 1000 + j.ms, "progress": { "step": (part * steps as f64) as u64, "steps": steps }, "error": fail });
+            let mut v = json!({ "id": p, "kind": j.kind, "status": j.state, "created": 1, "started": 1000, "completed": 1000 + j.ms, "progress": { "stage": "sampling", "completed": (part * steps as f64) as u64, "total": steps }, "error": fail });
             if j.state == "generating" { v["preview"] = json!({ "b64_json": b64(&png(1)) }); }
             if j.state == "completed" {
                 let seed = j.ask["seed"].as_u64().unwrap_or(7);

@@ -12,6 +12,8 @@ use tokio::sync::watch;
 /// noticed only by the silence (frame-live.js, QUIET).
 const HERE: Duration = Duration::from_millis(if cfg!(test) { 150 } else { 3_000 });
 
+/// Subjects that only the owner hears.
+const OWNERS: [&str; 1] = ["downloads"];
 type Said = BTreeMap<&'static str, (u64, Arc<str>)>;
 pub struct Live { /// This start of the program: another one counts from the beginning again.
     start: String, said: Mutex<(u64, Said)>, news: watch::Sender<u64>, came: tokio::sync::Notify }
@@ -36,11 +38,11 @@ impl Live {
     pub fn watched(&self) -> bool { self.news.receiver_count() > 0 }
     /// Waits until somebody looks.
     pub async fn wanted(&self) { loop { let c = self.came.notified(); tokio::pin!(c); c.as_mut().enable(); if self.watched() { return; } c.await; } }
-    /// Everything that is newer than `seen`, the oldest first. `tops`: not for the owner, so what goes on in Settings comes without the
-    /// folders of this computer (manage\clean.rs).
+    /// Everything that is newer than `seen`, the oldest first. `tops`: not for the owner, so the downloads are left out, and what
+    /// goes on in Settings comes without the folders of this computer (manage\clean.rs).
     fn since(&self, seen: u64, tops: Option<&[String]>) -> (u64, String) {
         let Ok(s) = self.said.lock() else { return (seen, String::new()) };
-        let mut l: Vec<_> = s.1.iter().filter(|(_, (n, _))| *n > seen).collect();
+        let mut l: Vec<_> = s.1.iter().filter(|(subject, (n, _))| *n > seen && (tops.is_none() || !OWNERS.contains(*subject))).collect();
         l.sort_by_key(|(_, (n, _))| *n);
         (s.0, l.into_iter().map(|(subject, (n, text))| {
             let less = tops.filter(|_| *subject == "manage").map(|tops| { let mut v = serde_json::from_str(text).unwrap_or_default(); crate::manage::clean::bare(&mut v, tops); crate::data::json::write(&v) });

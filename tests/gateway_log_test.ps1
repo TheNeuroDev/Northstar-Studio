@@ -8,16 +8,19 @@ $fails = 0; function Check($ok, $what, $got = '') { if ($ok) { "  ok   $what" } 
 '== a failed task'
 $tasks = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\desktop\gw\tasks.ps1'))
 $tree = [System.Management.Automation.Language.Parser]::ParseInput($tasks, [ref]$null, [ref]$null)
-foreach ($f in 'Fail-Kind', 'Fail-Task') { . ([scriptblock]::Create(($tree.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $f }.GetNewClosure(), $true)).Extent.Text)) }
+foreach ($f in 'Error-Kind', 'Fail-Task') { . ([scriptblock]::Create(($tree.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $f }.GetNewClosure(), $true)).Extent.Text)) }
 $said = New-Object System.Collections.ArrayList
 function Log($m) { [void]$said.Add([string]$m) }
 function Energy-Close { }
 function Notify { }
-foreach ($c in @(@("CadQuery: NameError: name 'gift_for_anna' is not defined", 'task t_1 failed: NameError'), @('music generation failed: torch.OutOfMemoryError: a song about Anna', 'task t_1 failed: OutOfMemoryError'),
-        @('HTTP 500 {"error":"a song about Anna"}', 'task t_1 failed: HTTP 500'), @('The video "Birthday at Annas.mp4" can''t be read', 'task t_1 failed'), @('Cancelled.', 'task t_1 failed: Cancelled'), @('Out of memory while it made a song about Anna', 'task t_1 failed: Out of memory'), @('', 'task t_1 failed'))) {
-    $said.Clear(); $t = @{ id = 't_1'; kind = 'music'; agent = $null }; Fail-Task $t $c[0]
-    Check ($said.Count -eq 1 -and $said[0] -ceq $c[1] -and $t.error -ceq $c[0] -and $t.status -eq 'failed') "only its kind: $($c[1])" "$said"
+# What somebody else said goes in by its kind (Error-Kind); Northstar's own sentences name nothing of yours, so they stay whole (tests\logs_private_test.ps1).
+foreach ($c in @(@("CadQuery: NameError: name 'gift_for_anna' is not defined", 'NameError'), @('music generation failed: torch.OutOfMemoryError: a song about Anna', 'OutOfMemoryError'),
+        @('HTTP 500 {"error":"a song about Anna"}', 'HTTP 500'), @('The video "Birthday at Annas.mp4" can''t be read', 'the page showed the reason'), @('Out of memory while it made a song about Anna', 'Out of memory'), @('', 'the page showed the reason'))) {
+    $said.Clear(); $t = @{ id = 't_1'; kind = 'music'; agent = $null }; Fail-Task $t $c[0] (Error-Kind $c[0])
+    Check ($said.Count -eq 1 -and $said[0] -ceq "task t_1 (music) failed: $($c[1])" -and $t.error -ceq $c[0] -and $t.status -eq 'failed') "only its kind: $($c[1])" "$said"
 }
+$open = @(Get-ChildItem (Join-Path $PSScriptRoot '..\desktop\gw') -Filter *.ps1 | Select-String -Pattern 'Fail-Task \$t\w* .*(\.error\b|\$_|Exception)' | Where-Object { $_.Line -notmatch 'Error-Kind' })
+Check (-not $open.Count) 'no place hands on a message it only got' "$($open | ForEach-Object { $_.Line.Trim() })"
 
 '== requests'
 $g = $null

@@ -101,6 +101,8 @@ function Clip-HasWhisper {
     }
     return $false
 }
+# What a finished job leaves behind says in words what is spoken in each clip.
+function Clip-DropStatus($t) { Remove-Item -LiteralPath $t.status_file -Force -ErrorAction SilentlyContinue }
 function Clip-Running { foreach ($t in @($Tasks.Values)) { if ($t.kind -eq 'clip' -and $t.status -eq 'running') { return $t } }; return $null }
 
 # $file: the uploaded video; $upload: its upload folder.
@@ -205,12 +207,13 @@ function Tick-Clip($t) {
         $t.entries = $entries
         $t.progress = "$($entries.Count) clips ready"
         Clip-DropUpload $t
+        Clip-DropStatus $t
         Done-Task $t $entries[0]
         return
     }
     if ($s -and $s['status'] -in 'failed', 'cancelled') {
         [void]$t.proc.WaitForExit(2000)   # it exits right after this last write
-        Clip-DropUpload $t; Clip-DropLeftovers $t; Fail-Task $t ([string]$s['error']); return
+        Clip-DropUpload $t; Clip-DropLeftovers $t; Clip-DropStatus $t; Fail-Task $t ([string]$s['error']) (Error-Kind $s['error']); return
     }
     # clip_run.py stops itself within a second or two of a cancel; this is the backstop if it hangs.
     if ($t.cancelAt -and ((Get-Date) - $t.cancelAt).TotalSeconds -gt 8 -and -not $t.proc.HasExited) {
@@ -225,7 +228,7 @@ function Tick-Clip($t) {
         if ($t.cancelAt) { Fail-Task $t 'Cancelled.'; return }
         $tail = (Get-Content -LiteralPath $t.log -Tail 4 -ErrorAction SilentlyContinue) -join ' '
         $msg = if ($s -and $s['error']) { [string]$s['error'] } else { "The clip engine stopped unexpectedly. $tail" }
-        Fail-Task $t $msg
+        Clip-DropStatus $t; Fail-Task $t $msg "clip: $(Error-Kind $msg)"
     }
 }
 

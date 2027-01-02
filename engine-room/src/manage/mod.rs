@@ -68,11 +68,9 @@ pub fn on(door: &Door) -> bool {
 }
 pub fn mine(door: &Door, path: &str) -> bool { (path == "/api/v1/manage" || path.starts_with("/api/v1/manage/")) && on(door) }
 /// At this computer, in the account that runs Northstar.
-pub fn here(who: &Caller) -> bool { matches!(who, Caller::Owner) || (cfg!(debug_assertions) && matches!(who, Caller::Unknown)) } // the tests on a system that can't tell
+pub fn here(who: &Caller) -> bool { who.here() }
 /// Here, or on a device that is signed in to Tailscale with this computer's own account.
-pub fn own(door: &Door, who: &Caller) -> bool {
-    here(who) || matches!(who, Caller::Tailnet { login } if !login.is_empty() && *login == door.settings.rules().tailnet_owner)
-}
+pub fn own(door: &Door, who: &Caller) -> bool { who.owns(&door.settings.rules()) }
 /// Once, at the start of the program.
 pub fn begin(door: &Arc<Door>) { if on(door) { parts::finish(door.settings.root.clone()); push::begin(door); } }
 /// The words of a system or of a script are nothing for a person: then the sentence is `or`, and the words are the details.

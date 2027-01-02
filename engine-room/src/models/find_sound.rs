@@ -39,8 +39,8 @@ fn plan<'a>(l: &Look, dit: &Folder, shared: &[&Folder], planners: &[&'a Folder],
     let text = planner.map_or(0, |p| p.bytes / 2 * 3).max(small);
     let mut fits = (l.judge.picture)(l.room, Stages { text, main: dit.bytes, vae: 0, all: dit.bytes + small + planner.map_or(0, |p| p.bytes) }, TURNS);
     // The part that makes the sound has to be there as a whole: ACE-Step can't bring it in pieces.
-    if dit.bytes + TURNS > l.room.card { fits = Fits { runs: Runs::No, why: "Its biggest part alone is too big for your graphics card.".into(), ..fits }; }
-    else if fits.runs != Runs::No { fits = Fits { runs: Runs::Slowly, why: "Its parts take turns on your graphics card, so a song takes longer.".into(), ..fits }; }
+    if dit.bytes + TURNS > l.room.card { fits = Fits { runs: Runs::No, why: "Its largest component exceeds the available VRAM.".into(), ..fits }; }
+    else if fits.runs != Runs::No { fits = Fits { runs: Runs::Slowly, why: "Components are loaded into VRAM one at a time. Generation is slower.".into(), ..fits }; }
     Plan { fits, planner, turns: true }
 }
 async fn first(site: &Site, names: &[String]) -> Option<Arc<Repo>> { for n in names { if let Ok(r) = site.repo(n).await { return Some(r); } } None }
@@ -48,13 +48,13 @@ async fn first(site: &Site, names: &[String]) -> Option<Arc<Repo>> { for n in na
 pub async fn music(site: &Site, rules: &Value, l: &Look) -> (Vec<Value>, Vec<Pick>) {
     let m = rules.get("music").cloned().unwrap_or_default();
     let t = |k: &str| json::text(m.get(k));
-    let fam = |why: &str| vec![family("ace-step", t("engine"), "Music runs ACE-Step 1.5. These are its own models.", t("doc"), why)];
-    let (Some(is_dit), Some(is_planner), Some(skip), Some(which)) = (regex(t("dit")), regex(t("lm")), regex(t("skip")), regex(t("files"))) else { return (fam("Its rules can't be read (gw\\picker-audio.json)."), Vec::new()) };
+    let fam = |why: &str| vec![family("ace-step", t("engine"), "Music uses ACE-Step 1.5 and its official models.", t("doc"), why)];
+    let (Some(is_dit), Some(is_planner), Some(skip), Some(which)) = (regex(t("dit")), regex(t("lm")), regex(t("skip")), regex(t("files"))) else { return (fam("The model rules could not be read (gw\\picker-audio.json)."), Vec::new()) };
     let orgs = list(m.get("orgs"));
     let at = |n: &str| orgs.iter().map(|o| format!("{o}/{n}")).collect::<Vec<_>>();
     let main = at(t("main"));
     let (main, lists) = tokio::join!(first(site, &main), all(orgs.iter().map(|o| site.of_maker(o))));
-    let Some(main) = main else { return (fam(&why(site, "Couldn't find ACE-Step's main model.")), Vec::new()) };
+    let Some(main) = main else { return (fam(&why(site, "The main ACE-Step model was not found.")), Vec::new()) };
     let tops: BTreeSet<&str> = main.files.iter().filter_map(|f| f.path.split_once('/')).map(|(d, _)| d).collect();
     let mut have: Vec<Folder> = tops.into_iter().filter_map(|d| folder(d, &main, &format!("{d}/"), &which)).collect();
     // Repos of their own: from the maker's list, or the known names if no list came.
@@ -68,7 +68,7 @@ pub async fn music(site: &Site, rules: &Value, l: &Look) -> (Vec<Value>, Vec<Pic
     have.extend(all(more.iter().map(|(n, at)| { let which = &which; async move { folder(n, &first(site, at).await?, "", which) } })).await.into_iter().flatten());
     let need = list(m.get("shared"));
     let shared: Vec<&Folder> = need.iter().filter_map(|n| have.iter().find(|f| f.name == *n)).collect();
-    if shared.len() < need.len() { return (fam(&why(site, "Couldn't find its VAE or text encoder.")), Vec::new()); }
+    if shared.len() < need.len() { return (fam(&why(site, "The VAE or text encoder was not found.")), Vec::new()); }
     let mut planners: Vec<&Folder> = have.iter().filter(|f| is_planner.is_match(&f.name)).collect();
     planners.sort_by_key(|f| std::cmp::Reverse(f.bytes));
     let usual = planners.iter().copied().find(|f| f.main);
@@ -105,10 +105,10 @@ pub async fn voice(site: &Site, rules: &Value, l: &Look) -> (Vec<Value>, Vec<Pic
         let t = |k: &str| json::text(x.get(k));
         let (id, label) = (t("id"), t("label"));
         let no = |why: &str| (family(id, label, t("about"), doc, why), None);
-        let Some(which) = regex(t("files")) else { return no("Its rules can't be read (gw\\picker-audio.json).") };
+        let Some(which) = regex(t("files")) else { return no("The model rules could not be read (gw\\picker-audio.json).") };
         let r = match site.repo(t("repo")).await { Ok(r) => r, Err(f) => return no(&format!("Its model page could not be read. {}", f.say)) };
         let files: Vec<Piece> = r.files.iter().filter(|f| which.is_match(&f.path)).map(|f| piece("", &r, f, "voice", format!("{id}/{}", f.path))).collect();
-        if !files.iter().any(|f| { let p = f.path.to_ascii_lowercase(); p.ends_with(".safetensors") || p.ends_with(".pt") }) { return no("No model files found there."); }
+        if !files.iter().any(|f| { let p = f.path.to_ascii_lowercase(); p.ends_with(".safetensors") || p.ends_with(".pt") }) { return no("No model files found."); }
         let fits = (l.judge.together)(l.room, files.iter().map(|f| f.bytes).sum(), work);
         let languages: Vec<String> = list(x.get("languages")).into_iter().map(str::to_string).collect();
         let mut o = Map::new();

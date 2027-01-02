@@ -134,7 +134,7 @@ pub async fn start(e: &Engines, s: &Spec, voice: bool, stop: &CancellationToken)
     let Some(t) = tuned(e, s, voice).await else { return run::start(s, &e.http, stop).await };
     let why = match run::start(&t, &e.http, stop).await { Ok(r) => return Ok(r), Err(why) => why };
     if stop.is_cancelled() || why.contains(run::STAYS) { return Err(why); }
-    log::line(&format!("it did not load with these settings ({why}): once more with the usual ones"));
+    log::line(&format!("it did not load with these settings ({}): once more with the usual ones", log::kind(&why)));
     let r = run::start(s, &e.http, stop).await;
     // When the usual ones fail too, these were not to blame.
     if r.is_ok() && let Some(k) = &t.tuned { remember(e, k, &why); }

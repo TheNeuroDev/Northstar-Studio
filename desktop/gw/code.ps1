@@ -140,7 +140,7 @@ function Tick-Import($t) {
         return
     }
     if ($s.error) {
-        Fail-Task $t $s.error
+        Fail-Task $t $s.error "the import: $(Error-Kind $s.error)"
         # Leave nothing half-made behind: remove the new folder if it is still empty.
         if (-not @(Get-ChildItem -LiteralPath $t.dir -Force -ErrorAction SilentlyContinue).Count) { Remove-Item -LiteralPath $t.dir -Force -ErrorAction SilentlyContinue }
         return

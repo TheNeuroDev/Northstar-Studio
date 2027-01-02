@@ -151,3 +151,17 @@ fn an_address_that_can_be_read_in_two_ways() { // A5: Windows reads /gw/%63hats 
         "/gw/code/raw/My%20App/src/..hidden/app.js", "/gw/code/raw/My%20App/img//logo.png", "/gw/code/raw/caf\u{e9}/a.js", "/gw/code/raw/x/[id]/page.tsx", "/gw/code/raw/x/%5Bid%5D/page.tsx", "/gw/code/raw/x/@scope/a,b;c=1.js",
     ] { assert_eq!(code(go(&get(p), &user(OWN), &rules())), 200, "{p}"); }
 }
+#[test]
+fn what_only_the_owner_may_do() {
+    for p in ["/gw/models", "/gw/models/delete", "/GW/Models/x", "/gw/%6dodels/x", "/gw//models/x", "/gw/./models/x", "/gw/a/../models/x", "/gw%2fmodels%2fx", "/gw/a/%2E%2e/models/x", "\\gw\\models\\x", "/gw/picker/install", "/gw/install", "/gw/setup/remove", "/GW/Setup/Remove", "/api/v1/downloads/d_1/stop", "/api/v1/models/open", "/api/v1/network", "/gw/%zz"] {
+        assert!(owners_only("POST", p) && owners_only("DELETE", p), "{p}");
+        assert!(!owners_only("GET", p), "{p}: reading is another thing");
+    }
+    for p in ["/gw/modelsx", "/gw/setup", "/gw/chats", "/gw/models/../chats", "/sdcpp/v1/img_gen", "/api/v1/jobs", "/"] { assert!(!owners_only("POST", p), "{p}"); }
+    assert!(owners_only("GET", "/api/v1/connections"));
+    let r = Rules { tailnet_owner: "me@example.test".into(), tailnet_allowed: vec!["friend@example.test".into()], ..rules() };
+    let t = |l: &str| Caller::Tailnet { login: l.into() };
+    assert!(Caller::Owner.owns(&r) && t("me@example.test").owns(&r) && !t("me@example.test").here());
+    for c in [t("friend@example.test"), t(""), Caller::Agent, Caller::Other, Caller::Helper { id: "x".into() }] { assert!(!c.owns(&r) && !c.here(), "{c:?}"); }
+    assert!(!t("").owns(&Rules { tailnet_owner: String::new(), ..r }), "nobody is signed in to Tailscale here");
+}
