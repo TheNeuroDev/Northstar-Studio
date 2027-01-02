@@ -940,8 +940,9 @@ async fn web_search_follows_the_network_mode() {
         assert!(!is(c).await, "{c} shows it");
         assert!(!says(c, 10 + i as i64, json!({ "web": true, "net": 0 })).await, "{c}: a page that hasn't heard of it");
     }
-    // One that waited for its model all that time.
+    // It was chosen before setup was through: then nothing comes on by itself later. And one that waited for its model all that time.
     mode("connected").await;
+    assert!(m.get("/api/v1/chat/settings").await["web"] == false && is("c_neton0").await);
     let have = std::fs::read_to_string(m.r.0.join("config/chat-model.json")).unwrap();
     std::fs::remove_file(m.r.0.join("config/chat-model.json")).unwrap();
     m.does("send", json!({ "chat": "c_netwait", "ask": "a_net000015", "text": "hello", "web": true, "net": 0 })).await;
@@ -963,12 +964,15 @@ async fn web_search_follows_the_network_mode() {
     // Back: as it was. And the next time it is off again.
     mode("connected").await;
     assert!(is("c_neton0").await && !is("c_netoff").await && is("c_netnew").await && is("p_netpriv").await && !is("c_netwait").await && m.get("/api/v1/chat/settings").await["web"] == true);
+    m.r.set("northstar.json", &json!({ "setupDone": true }));
     mode("offline").await;
     assert!(!is("c_neton0").await && !is("c_netlate").await && m.get("/api/v1/chat/settings").await["web"] == false);
     // A start in between changes nothing of it.
     m.does("set", json!({ "chat": "c_netnew", "web": true })).await;
     m.crash_and_start();
     assert!(m.now("c_netnew").await["web"] == true && m.now("c_neton0").await["web"] == false && m.get("/api/v1/chat/settings").await["web"] == false);
+    assert_eq!(m.ask("POST", "/api/v1/network", json!({ "mode": "connected" })).await.0, 200);
+    assert!(m.now("c_neton0").await["web"] == true && m.get("/api/v1/chat/settings").await["web"] == true);
 }
 /// "Show me the words first" begins as today's search has it, and the page hears whether the search is there at all.
 #[tokio::test(flavor = "multi_thread")]
