@@ -97,6 +97,7 @@ if ($Layer -eq 'fast') {
         Step '3D Models mesh runner: adapter, convert, Z-up, size, failures, cancel (mesh_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'mesh_test.py') }
         Step '3D Models CAD progress line: each step with its try and seconds, writing limit, thinking off (cad_progress_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'cad_progress_test.py') }
         Step '3D Models mesh models in the gateway: config, refusals, GPU freed first, saved, cancel (mesh_gateway_test.ps1)' { & $ps 'mesh_gateway_test.ps1' }
+        Step 'Clip reads sound with ffmpeg and never opens PyAV (clip_sound_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'clip_sound_test.py') }
         Step 'Voice server loads the picked Chatterbox model, language, fallbacks (voice_server_pick_test.py)' { & $meshPy (Join-Path $PSScriptRoot 'voice_server_pick_test.py') }
     }
     else { Skip 'mesh_test.py, cad_progress_test.py, mesh_gateway_test.ps1, voice_server_pick_test.py, cad_mesh_e2e.js' 'no Python (install the 3D Models engine or Python 3.8+)' }

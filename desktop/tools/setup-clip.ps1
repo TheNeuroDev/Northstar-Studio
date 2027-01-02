@@ -41,15 +41,19 @@ if (-not (Test-Path "$Dir\.venv\Scripts\python.exe")) { Invoke-SetupOk $Uv "venv
 $Py = "$Dir\.venv\Scripts\python.exe"
 # autoclip's own command, without its .exe: uv makes that file here, so no computer but this one has it, and Windows' Smart App
 # Control blocks it ("we can't confirm who published autoclip.exe"). python.exe is signed.
-$Auto = '-I -c "from autoclip.cli import app; app()"'
+# Through clip_sound.py: PyAV, which faster-whisper would load, is left out (below).
+$Sound = "-I `"$Root\tools\clip_sound.py`""; $Auto = "$Sound autoclip"
 
 Write-Host '3/5 autoclip + CUDA libraries for Whisper (a few GB the first time)'
-Invoke-SetupOk $Uv "pip install --python `"$Py`" `"$Dir\src[gpu]`"" $Dir 'what autoclip runs on' $Log
-$null = Invoke-Setup $Uv "pip uninstall --python `"$Py`" yt-dlp" $Dir 'autoclip' $Log   # autoclip's video downloader: Clip takes uploads only, and nothing else uses it
+# Left out: PyAV (28 files without a signature, and Smart App Control blocked one of them, so nothing of Whisper loaded; clip_sound.py reads the
+# sound with ffmpeg instead) and yt-dlp, autoclip's video downloader (Clip takes uploads only). An older installation still has them.
+[IO.File]::WriteAllText("$Dir\leave-out.txt", "av; python_version < '3'`nyt-dlp; python_version < '3'`n")
+Invoke-SetupOk $Uv "pip install --python `"$Py`" $(Get-OldEnough) --override `"$Dir\leave-out.txt`" `"$Dir\src[gpu]`"" $Dir 'what autoclip runs on' $Log
+$null = Invoke-Setup $Uv "pip uninstall --python `"$Py`" av yt-dlp" $Dir 'autoclip' $Log
 
 Write-Host '4/5 face-tracking models and the Whisper model'
 Invoke-SetupOk $Py "$Auto fetch-models" $Dir 'the face-tracking models' $Log
-Invoke-SetupOk $Py "-I -c `"from faster_whisper import download_model; print(download_model('$Whisper'))`"" $Dir 'Whisper, the model that hears the words' $Log "$Dir\hf"
+Invoke-SetupOk $Py "$Sound whisper $Whisper" $Dir 'Whisper, the model that hears the words' $Log "$Dir\hf"
 
 Write-Host '5/5 settings: local llama-server (northstar-chat) picks the clips'
 # The OpenAI-compatible provider pointed at llama-server: nothing leaves this PC and no key is needed.
