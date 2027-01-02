@@ -101,6 +101,8 @@ function Clip-HasWhisper {
     }
     return $false
 }
+# What a finished job leaves behind says in words what is spoken in each clip.
+function Clip-DropStatus($t) { Remove-Item -LiteralPath $t.status_file -Force -ErrorAction SilentlyContinue }
 function Clip-Running { foreach ($t in @($Tasks.Values)) { if ($t.kind -eq 'clip' -and $t.status -eq 'running') { return $t } }; return $null }
 
 # $file: the uploaded video; $upload: its upload folder.
@@ -125,7 +127,7 @@ function Start-Clip($count, $style, $ratio, $file, $upload, [int]$lenMin = 0, [i
     $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
     $psi.EnvironmentVariables['PATH'] = "$ClipFf;$ClipDir\.venv\Scripts;" + $psi.EnvironmentVariables['PATH']
     $t.proc = [Diagnostics.Process]::Start($psi)
-    Log "clip $($t.id) started: upload $(Split-Path -Leaf $file) ($count clips, $style, $ratio$(if ($lenMax) { ", $lenMin-$lenMax s" }))"
+    Log "clip $($t.id) started ($count clips, $style, $ratio$(if ($lenMax) { ", $lenMin-$lenMax s" }))"
     return $t
 }
 
@@ -205,12 +207,13 @@ function Tick-Clip($t) {
         $t.entries = $entries
         $t.progress = "$($entries.Count) clips ready"
         Clip-DropUpload $t
+        Clip-DropStatus $t
         Done-Task $t $entries[0]
         return
     }
     if ($s -and $s['status'] -in 'failed', 'cancelled') {
         [void]$t.proc.WaitForExit(2000)   # it exits right after this last write
-        Clip-DropUpload $t; Clip-DropLeftovers $t; Fail-Task $t ([string]$s['error']); return
+        Clip-DropUpload $t; Clip-DropLeftovers $t; Clip-DropStatus $t; Fail-Task $t ([string]$s['error']) (Error-Kind $s['error']); return
     }
     # clip_run.py stops itself within a second or two of a cancel; this is the backstop if it hangs.
     if ($t.cancelAt -and ((Get-Date) - $t.cancelAt).TotalSeconds -gt 8 -and -not $t.proc.HasExited) {
@@ -225,7 +228,7 @@ function Tick-Clip($t) {
         if ($t.cancelAt) { Fail-Task $t 'Cancelled.'; return }
         $tail = (Get-Content -LiteralPath $t.log -Tail 4 -ErrorAction SilentlyContinue) -join ' '
         $msg = if ($s -and $s['error']) { [string]$s['error'] } else { "The clip engine stopped unexpectedly. $tail" }
-        Fail-Task $t $msg
+        Clip-DropStatus $t; Fail-Task $t $msg "clip: $(Error-Kind $msg)"
     }
 }
 
@@ -250,7 +253,7 @@ function Handle-Clip($ctx, $m, $path) {
         $id = 'up' + [Guid]::NewGuid().ToString('N').Substring(0, 16)
         $dir = Join-Path $ClipUploads $id
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
-        Log "clip: upload $id started ($stem$ext, $([Math]::Round($len / 1MB)) MB)"
+        Log "clip: upload $id started ($ext, $([Math]::Round($len / 1MB)) MB)"
         Start-Work $ClipUploadScript @($ctx, (Join-Path $dir "$stem$ext"), [long]$ClipUploadMax, $id); return $true
     }
     if ($m -eq 'POST' -and $path -eq '/gw/clip/discard') {
