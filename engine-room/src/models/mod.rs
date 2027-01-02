@@ -1,11 +1,12 @@
-//! The models on this computer: where they lie, and what has to happen so that one is used. What fetches them is src\fetch.
+//! The models: where they lie, which one suits this computer, and what has to happen so that one is used. What fetches them is src\fetch.
 pub mod config;
 pub mod files;
-#[allow(dead_code)] // the model finders ask it, from the next steps on
+pub mod find;
 pub mod fit;
-#[allow(dead_code)]
 pub mod gguf;
 pub mod launch;
+pub mod routes;
+pub mod setup;
 
 use crate::{data::{downloads::{Download, Part}, json}, engines::card::Card};
 use serde_json::Value;
@@ -41,6 +42,7 @@ pub fn place(root: &Path, kind: &str, rel: &str) -> Option<PathBuf> {
 }
 /// "<file>.done": this file arrived whole. The image engine and the page count only such files.
 pub fn done(p: &Path) -> PathBuf { beside(p, "done") }
+pub fn is_here(p: &Path) -> bool { p.is_file() && done(p).is_file() }
 pub fn beside(p: &Path, end: &str) -> PathBuf { let mut n = p.file_name().unwrap_or_default().to_os_string(); n.push("."); n.push(end); p.with_file_name(n) }
 /// Does what an order said to do once all of it is here. Doing it twice changes nothing more.
 pub fn carry_out(root: &Path, card: &Card, d: &Download) -> Result<(), String> {
@@ -52,6 +54,8 @@ pub fn carry_out(root: &Path, card: &Card, d: &Download) -> Result<(), String> {
             let main = Some(t("main")).filter(|m| !m.is_empty()).ok_or("The model itself was never asked for, only files that go with it. Download it again.")?;
             config::use_model(root, card, &roles.iter().map(String::as_str).collect::<Vec<_>>(), &main, d.then.get("ctx").and_then(Value::as_u64))?;
         }
+        "picture" | "upscale" | "sound" => setup::carry_out(root, &d.then)?,
+        "tool" if t("name") == "llmfit" => config::tool(root, d.parts.first().map(|p| p.rel.as_str()).unwrap_or_default())?,
         what => return Err(format!("Northstar doesn't know how to set up \"{}\". A newer version does.", what.chars().take(40).collect::<String>())),
     }
     // Something that was skipped in setup is wanted after all.

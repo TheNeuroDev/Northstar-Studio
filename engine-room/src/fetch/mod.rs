@@ -236,6 +236,8 @@ impl Fetch {
     }
 
     // ---- what the page sees
+    /// How one stands, and why it failed.
+    pub async fn stands(&self, id: &str) -> Option<(State, String)> { let i = id.to_string(); self.ask(move |s| s.download(&i)).await.ok().flatten().map(|d| (d.state, d.why)) }
     pub async fn list(&self) -> Result<Value, Fault> {
         let l = self.ask(Data::downloads).await?;
         let now: HashMap<String, Now> = self.running.lock().map(|r| r.iter().map(|(k, r)| (k.clone(), r.now().clone())).collect()).unwrap_or_default();

@@ -83,3 +83,29 @@ fn what_is_cut_off_leaves_the_old_file_whole() {
     not_skipped(&h.0, "video").unwrap();
     assert_eq!(h.get("northstar.json"), json!({ "skipped": ["music"], "brand": { "name": "& 'x'" } }));
 }
+#[test]
+fn llmfit_comes_out_of_its_zip() {
+    // zip -j made with Python: one folder, one program of 3,000 bytes, packed.
+    let exe: Vec<u8> = (0..3000u32).map(|i| (i % 7) as u8).collect();
+    let mut packed = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    std::io::Write::write_all(&mut packed, &exe).unwrap();
+    let packed = packed.finish().unwrap();
+    let mut crc = flate2::Crc::new();
+    crc.update(&exe);
+    let name = b"llmfit-v1/llmfit.exe";
+    let two = |n: usize| (n as u16).to_le_bytes();
+    let four = |n: usize| (n as u32).to_le_bytes();
+    let common = [two(8).as_slice(), &[0; 4], &crc.sum().to_le_bytes(), &four(packed.len()), &four(exe.len()), &two(name.len()), &two(0)].concat();
+    let local = [b"PK\x03\x04".as_slice(), &[20, 0, 0, 0], &common, name, &packed].concat();
+    let list = [b"PK\x01\x02".as_slice(), &[20, 0, 20, 0, 0, 0], &common, &[0; 6], &[0; 4], &four(0), name].concat();
+    let zip = [local.as_slice(), &list, b"PK\x05\x06", &[0; 4], &two(1), &two(1), &four(list.len()), &four(local.len()), &two(0)].concat();
+    let h = Home::new();
+    h.put("tools/llmfit/llmfit-v1.zip", &zip);
+    h.put("tools/llmfit/llmfit-v1.zip.done", "");
+    for _ in 0..2 { tool(&h.0, "llmfit/llmfit-v1.zip").unwrap(); }
+    assert_eq!((std::fs::read(h.0.join("tools/llmfit/llmfit.exe")).unwrap() == exe, std::fs::read_dir(h.0.join("tools/llmfit")).unwrap().count()), (true, 1));
+    for n in (0..zip.len()).step_by(3) { let mut b = zip.clone(); b[n] ^= 0xff; let _ = unzip(&b, "llmfit.exe"); let _ = unzip(&zip[..n], "llmfit.exe"); }
+    let mut bad = zip.clone();
+    bad[70] ^= 1;
+    assert!(unzip(&bad, "llmfit.exe").is_none() && unzip(&zip, "other.exe").is_none());
+}

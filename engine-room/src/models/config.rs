@@ -127,6 +127,41 @@ pub fn not_skipped(root: &Path, feature: &str) -> Result<(), String> {
     if feature.is_empty() || !f.exists() { return Ok(()); }
     change(root, "northstar.json", |c| { if let Some(Value::Array(l)) = c.get_mut("skipped") { l.retain(|s| s != feature); } Ok(()) })
 }
+/// Takes llmfit out of the zip that was fetched, and deletes that.
+pub fn tool(root: &Path, zip: &str) -> Result<(), String> {
+    let at = place(root, "tool", zip).ok_or("That file name can't be used.")?;
+    let exe = root.join("tools").join("llmfit").join("llmfit.exe");
+    let Some(b) = read_file(&at).map_err(|e| e.0)? else { return if exe.is_file() { Ok(()) } else { Err("The download is not there any more. Start it again.".into()) } };
+    let b = unzip(&b, "llmfit.exe").ok_or("The llmfit download has no llmfit.exe in it.")?;
+    write_whole(&exe, &b).map_err(|e| format!("llmfit can't be saved: {e}"))?;
+    for p in [super::done(&at), at] { let _ = std::fs::remove_file(p); }
+    Ok(())
+}
+/// One file out of a zip, by its own name, wherever in there it lies. Only as big as a program can be.
+fn unzip(b: &[u8], name: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    const MOST: u64 = 200 << 20;
+    let n = |at: usize, len: usize| b.get(at..at.checked_add(len)?).map(|x| x.iter().rev().fold(0usize, |a, c| a << 8 | usize::from(*c)));
+    // The list of contents stands at the end.
+    let end = (0..b.len().saturating_sub(21)).rev().take(66_000).find(|i| b.get(*i..i + 4) == Some(b"PK\x05\x06"))?;
+    let (count, mut at) = (n(end + 10, 2)?, n(end + 16, 4)?);
+    for _ in 0..count {
+        if b.get(at..at + 4)? != b"PK\x01\x02" { return None; }
+        let (how, sum, packed, size, len, more, note, from) = (n(at + 10, 2)?, n(at + 16, 4)?, n(at + 20, 4)?, n(at + 24, 4)?, n(at + 28, 2)?, n(at + 30, 2)?, n(at + 32, 2)?, n(at + 42, 4)?);
+        let whole = String::from_utf8_lossy(b.get(at + 46..at + 46 + len)?).into_owned();
+        if whole.rsplit(['/', '\\']).next() == Some(name) {
+            let start = from + 30 + n(from + 26, 2)? + n(from + 28, 2)?;
+            let data = b.get(start..start.checked_add(packed)?)?;
+            let mut out = Vec::new();
+            match how { 0 => out.extend_from_slice(data), 8 => { flate2::read::DeflateDecoder::new(data).take(MOST).read_to_end(&mut out).ok()?; } _ => return None }
+            let mut c = flate2::Crc::new();
+            c.update(&out);
+            return (out.len() == size && c.sum() as usize == sum).then_some(out);
+        }
+        at += 46 + len + more + note;
+    }
+    None
+}
 /// The folder that a kind of model is in, for a name inside it.
 pub fn rel(root: &Path, kind: &str, p: &Path) -> Option<String> { Some(p.strip_prefix(folder(root, kind)?).ok()?.to_string_lossy().replace('\\', "/")) }
 #[cfg(test)]

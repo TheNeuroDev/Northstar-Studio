@@ -85,7 +85,17 @@ Check 'Use my own: just that repo, even little-used, checked against its family'
 Check 'same-named files from two repos get different local names; one repo''s file keeps one name' ((Picker-FileName 'a/x' 'split_files/vae/ae.safetensors') -ne (Picker-FileName 'b/y' 'vae/ae.safetensors') -and (Picker-FileName 'a/x' 'ae.safetensors') -eq (Picker-FileName 'a/x' 'split_files/ae.safetensors') -and (Picker-FileName 'leejet/Z-Image-Turbo-GGUF' 'z_image_turbo-Q8_0.gguf') -eq 'leejet--Z-Image-Turbo-GGUF--z_image_turbo-Q8_0.gguf')
 Check 'download links are pinned to the searched revision' ((Picker-Url 'huggingface' 'leejet/Z-Image-Turbo-GGUF' 'abc123' 'z_image_turbo-Q8_0.gguf') -eq 'https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/abc123/z_image_turbo-Q8_0.gguf' -and (Picker-Url 'modelscope' 'a/b' '' 'x y.gguf') -eq 'https://modelscope.cn/models/a/b/resolve/master/x%20y.gguf')
 
+# "not" in the rules: what files may not match (the engine room's patterns have no look-ahead).
+$fakeRepos['stabilityai/stable-diffusion-xl-base-1.0'] = @{ info = @{ sha = 'x1'; downloads = 900000 }; tree = @(@{ type = 'file'; path = 'sd_xl_base_1.0.safetensors'; size = 7 * $GB }, @{ type = 'file'; path = 'sd_xl_refiner.safetensors'; size = 6 * $GB }, @{ type = 'file'; path = 'unet/diffusion_pytorch_model.safetensors'; size = 5 * $GB }) }
+$xl = @((& $PickerCore $rules 'image' 12 (300 * $GB) $fake $null $now).picks | Where-Object { $_.family -eq 'sdxl' })
+Check 'SDXL: the refiner and the loose parts are left out, and it carries its guidance' ($xl.Count -eq 1 -and $xl[0].file -eq 'sd_xl_base_1.0.safetensors' -and [double]$xl[0].cfg -eq 5)
+
 # ---- Edit and Upscale: the same search, their own families ----
+$fakeRepos['unsloth/Qwen-Image-Edit-2511-GGUF'] = @{ info = @{ sha = 'q2' }; tree = @(@{ type = 'file'; path = 'qwen-image-edit-2511-Q4_K_M.gguf'; size = 13 * $GB }, @{ type = 'file'; path = 'Qwen2.5-VL-7B-Instruct-mmproj.gguf'; size = $GB }) }
+$fakeRepos['mradermacher/Qwen2.5-VL-7B-Instruct-GGUF'] = @{ info = @{ sha = 'q3' }; tree = @(@{ type = 'file'; path = 'Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf'; size = 4 * $GB }, @{ type = 'file'; path = 'Qwen2.5-VL-7B-Instruct.mmproj-f16.gguf'; size = $GB }) }
+$fakeRepos['Comfy-Org/Qwen-Image_ComfyUI'] = @{ info = @{ sha = 'q4' }; tree = @(@{ type = 'file'; path = 'split_files/vae/qwen_image_vae.safetensors'; size = 250000000 }) }
+$qe = @((& $PickerCore $rules 'edit' 24 (300 * $GB) $fake $null $now).picks | Where-Object { $_.family -eq 'qwen-image-edit-2511' })
+Check 'Qwen Image Edit is offered: it is no text encoder, though Qwen is one' ($qe.Count -eq 1 -and $qe[0].file -eq 'qwen-image-edit-2511-Q4_K_M.gguf')
 $re = & $PickerCore $rules 'edit' 24 (300 * $GB) $fake $null $now
 $editIds = @($rules['families'] | Where-Object { $_['feature'] -eq 'edit' } | ForEach-Object { $_['id'] })
 Check 'edit looks only at edit families, and has several' ($editIds.Count -ge 3 -and -not @($re.families | Where-Object { $_.id -notin $editIds }).Count -and -not @($re.picks | Where-Object { $_.feature -ne 'edit' }).Count)
@@ -172,6 +182,9 @@ try {
     $rows = @($d['ui']['picker'])
     Check 'the pick is added as a profile with its recipe and files' (-not $err -and $key -eq 'z-image-turbo-q4-k-m' -and $d['profiles'][$key]['recipe'] -eq 'z-image-turbo' -and $d['profiles'][$key]['models']['vae'] -eq 'vae/ae.safetensors')
     Check 'your own profile, picker row and default stay; the new one joins the picker with its steps' ($d['profiles']['mine'] -and $rows.Count -eq 2 -and [string]$rows[0][0] -eq 'mine' -and [string]$rows[0][2] -eq 'my note' -and [string]$rows[1][0] -eq $key -and $d['ui']['defaultModel'] -eq 'mine' -and [int]$d['ui']['steps'][$key][2] -eq 9)
+    [void](Add-ImageProfile 'xl' 'XL' 'sdxl-checkpoint' ([ordered]@{ model = 'checkpoints/x.safetensors' }) @(10, 50, 25) 'image' $null 5)
+    $d2 = FromJson ([IO.File]::ReadAllText((Join-Path $tmp 'models.json')))
+    Check 'a model that needs more guidance than 1 gets it where the page looks; a fast one gets none' ([double]$d2['ui']['sampler']['xl']['guidance']['txt_cfg'] -eq 5 -and @($d2['ui']['sampler'].Keys).Count -eq 1)
     $Profiles = (Get-ModelsCfg).profiles
     Check 'a second pick of the same name gets its own key' ((Profile-Key 'Z-Image Turbo Q4_K_M') -eq 'z-image-turbo-q4-k-m-2' -and (Profile-Key 'Edit') -eq 'edit-model')
     $PickerPending['pickA'] = @{ key = 'z-image-turbo-q4-k-m-2' }
