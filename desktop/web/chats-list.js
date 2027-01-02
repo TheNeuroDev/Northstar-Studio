@@ -91,4 +91,4 @@ function hit(h) {
 let drawer = null;
 function shutDrawer() { drawer?.close(); }
 export function toggle() { if (!drawer) drawer = win('chat-list', 'Your chats', 'drawer', 'left'); drawer.body.append(node); draw(); drawer.open(); }
-narrow.addEventListener('change', () => { if (!narrow.matches && drawer) { if (drawer.d.open) drawer.close(); document.querySelector('#chat').prepend(node); } });
+narrow.addEventListener('change', () => { if (!narrow.matches && drawer) { if (drawer.d.open) drawer.close(); document.querySelector('#chat-page').prepend(node); } });

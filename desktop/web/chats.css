@@ -5,21 +5,21 @@
 
 /* ---------- Chat or the page inside ---------- */
 /* frame.html links this file also while Chat is switched off: what isn't Chat's own stands behind [data-chat], and .acts is the bar's word too. tests\frame_e2e.js looks. */
-#chat, [data-chat="new"] #old { grid-column: 1; }
-#chat { grid-row: 2; position: relative; display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); min-height: 0; transition: opacity 380ms var(--come), transform 380ms var(--come), visibility 0s; }
-#chat.away-now { opacity: 0; visibility: hidden; transform: translateX(-24px); transition-duration: 150ms, 150ms, 0s; transition-delay: 0s, 0s, 150ms; }
+#chat-page, [data-chat="new"] #old { grid-column: 1; }
+#chat-page { grid-row: 2; position: relative; display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); min-height: 0; transition: opacity 380ms var(--come), transform 380ms var(--come), visibility 0s; }
+#chat-page.away-now { opacity: 0; visibility: hidden; transform: translateX(-24px); transition-duration: 150ms, 150ms, 0s; transition-delay: 0s, 0s, 150ms; }
 [data-chat="new"] #old { transition: opacity 380ms var(--come), transform 380ms var(--come), visibility 0s; }
 [data-chat="new"] #old.behind { opacity: 0; visibility: hidden; transform: translateX(24px); transition-duration: 150ms, 150ms, 0s; transition-delay: 0s, 0s, 150ms; }
-[data-motion="calm"] :is(#chat, #old) { transform: none !important; }
+[data-motion="calm"] :is(#chat-page, #old) { transform: none !important; }
 .only-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#chat :is(button, a), .menu-pop button, .moves button { transition: scale var(--t-press), background-color var(--t-press), color var(--t-press), opacity var(--t-menu); }
-#chat button:active:not(:disabled), .menu-pop button:active, .moves button:active:not(:disabled) { scale: .96; }
-:is([data-motion="calm"], [data-motion="off"]) :is(#chat, .menu-pop, .moves) button:active { scale: 1; }
+#chat-page :is(button, a), .menu-pop button, .moves button { transition: scale var(--t-press), background-color var(--t-press), color var(--t-press), opacity var(--t-menu); }
+#chat-page button:active:not(:disabled), .menu-pop button:active, .moves button:active:not(:disabled) { scale: .96; }
+:is([data-motion="calm"], [data-motion="off"]) :is(#chat-page, .menu-pop, .moves) button:active { scale: 1; }
 
 /* A private chat has a sky of its own. */
 [data-chat="new"] .ambient::after { content: ""; position: absolute; inset: 0; background: radial-gradient(95% 65% at 75% 0%, rgba(64, 196, 190, .30), transparent 72%), radial-gradient(80% 55% at 0% 100%, rgba(70, 120, 220, .26), transparent 72%); opacity: 0; transition: opacity 700ms var(--come); } [data-chat="new"][data-private] .ambient::after { opacity: 1; } [data-chat="new"][data-motion="off"] .ambient::after { transition: none; }
 
-#chat { background: rgba(15, 15, 21, var(--glass, .56)); }   /* how clear the page is: Settings > Appearance (frame-look.js) */
+#chat-page { background: rgba(15, 15, 21, var(--glass, .56)); }   /* how clear the page is: Settings > Appearance (frame-look.js) */
 
 /* the bar: the title, and under it the model */
 [data-chat="new"] .where-t { display: grid; justify-items: start; line-height: 1.15; }
@@ -151,7 +151,7 @@ form.asks { display: grid; gap: 8px; margin: 6px 0; padding: 12px; border: 1px s
 
 /* A finger needs 44 points. What stands there stays small, what hears the press is larger. */
 @media (hover: none) { .md .cite::after { inset: -13px; } .md .cite:has(+ .cite)::after { right: -2px; } .md .cite + .cite::after { left: -2px; } .md .code-head button { position: relative; } .md .code-head button::after { content: ""; position: absolute; inset: -2px -4px -11px -10px; } .chat-row .mini { opacity: 1; } .chat-row.writes > .dot { right: 40px; } .chat-row.writes:is(:hover, :focus-within) > .dot { opacity: 1; } .mine { grid-template-columns: minmax(14%, 1fr) auto; } .mine .acts { grid-column: 1 / -1; opacity: 1; margin: -2px -4px -4px 0; } .mine .acts[hidden] { display: none; } }
-@media (max-width: 900px) { #chat { grid-template-columns: minmax(0, 1fr); } #chat > .list { display: none; } }
+@media (max-width: 900px) { #chat-page { grid-template-columns: minmax(0, 1fr); } #chat-page > .list { display: none; } }
 @media (max-width: 640px) {
   .in-chat .acts { display: flex; flex: none; margin: 0; } .in-chat .acts .ib:not([data-k="new"], [data-k="set"]) { display: none; } .in-chat .acts .ib { width: 2.5rem; } .in-chat .where-btn { width: 100%; padding: 0 4px; } .in-chat .where-t { flex: 0 1 auto; }
   .thread { padding: 4px 14px 8px; scrollbar-width: none; } .foot { padding: 0 8px 8px; } .msg { padding: 5px 0; } .jump { right: 14px; }

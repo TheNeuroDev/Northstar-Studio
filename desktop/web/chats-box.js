@@ -116,7 +116,7 @@ async function one(f) {
 // Cells of a table come as words and as a picture of them: the words count. A picture that was copied has no words, and a file has its own name.
 node.addEventListener('paste', e => { const c = e.clipboardData, f = [...((c && c.files) || [])]; if (!f.length || c.getData('text/plain').trim() && f.every(x => /^image\/\w+$/.test(x.type) && /^image\.\w+$/.test(x.name))) return; e.preventDefault(); take_(f); });
 export function begin() {
-  const page = document.querySelector('#chat'), drop = el('div', 'drop'); drop.append(icon(I.file), el('p', null, 'Drop files to attach them')); drop.hidden = true; page.append(drop); let over = 0;
+  const page = document.querySelector('#chat-page'), drop = el('div', 'drop'); drop.append(icon(I.file), el('p', null, 'Drop files to attach them')); drop.hidden = true; page.append(drop); let over = 0;
   const has = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files'), end = () => { over = 0; leave(drop, 'fade', { keep: true }).then(() => { if (!over) drop.hidden = true; }); };
   // Anywhere on the page, the bar too: a file that is let go beside the chat would open in this tab, and Northstar would be gone.
   const at = document, takes = () => !page.inert && !document.querySelector('dialog[open]');

@@ -16,7 +16,8 @@ const root = document.documentElement;
 let frame = { tell() {}, ready() {}, need() {}, act() {} };
 const nodes = new Map();   // number -> its row
 const page = el('section', 'chats'), main = el('div', 'talk'), scroll = el('div', 'thread'), msgs = el('div', 'msgs'), start = el('div', 'start'), foot = el('div', 'foot'), late = el('div', 'late'), bar = el('div', 'standing');
-page.id = 'chat'; page.setAttribute('aria-label', 'Chat'); page.hidden = true; scroll.tabIndex = -1; late.hidden = true; late.setAttribute('role', 'status'); msgs.setAttribute('role', 'log'); msgs.setAttribute('aria-label', 'Conversation'); msgs.setAttribute('aria-live', 'off');
+// Not "chat": that stands in the address (#chat), and with each step back the browser would take the keyboard away from where it is.
+page.id = 'chat-page'; page.setAttribute('aria-label', 'Chat'); page.hidden = true; scroll.tabIndex = -1; late.hidden = true; late.setAttribute('role', 'status'); msgs.setAttribute('role', 'log'); msgs.setAttribute('aria-label', 'Conversation'); msgs.setAttribute('aria-live', 'off');
 const heard = el('p', 'only-heard'); heard.setAttribute('role', 'status');   // for a screen reader: that an answer is there, not every word of it as it comes
 
 /* ---------------- which chat ---------------- */
