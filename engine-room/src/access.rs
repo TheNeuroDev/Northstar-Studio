@@ -57,6 +57,9 @@ pub struct Ask<'a> {
     pub site: Option<&'a str>,
     pub mode: Option<&'a str>,
     pub dest: Option<&'a str>,
+    /// The page that asks, and the program that asks for it.
+    pub referer: Option<&'a str>,
+    pub agent: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,6 +138,13 @@ pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bo
         let preview = ask.path.starts_with("/gw/code/raw/");
         if !opens && !preview { return Err(no("cross-origin request refused", "a read from another page")); }
     }
+    // That older browser says nothing at all of an <img> or a <script> in another page, and that page can hide its address too. So where
+    // reading starts programs and counts folders (Settings), such a browser has to name Northstar's own page, as it does for everything
+    // that page asks (Referrer-Policy: same-origin, main.rs). Only there, and only a browser: a page can't give itself another name than
+    // the browser's, a script of the owner's has none, and everything else stays as it was.
+    let browser = ask.agent.is_some_and(|a| a.contains("AppleWebKit/") || a.contains("Gecko/"));
+    let ours = ask.origin.is_some() || ask.referer.and_then(|r| r.split_once("://")).is_some_and(|(_, r)| r.split(['/', '?', '#']).next().is_some_and(|h| h.eq_ignore_ascii_case(ask.host)));
+    if reads && browser && ask.site.is_none() && !ours && ask.path.starts_with("/api/v1/manage/") { return Err(no("cross-origin request refused", "a read that starts something, from a page that is not named")); }
     Ok(who)
 }
 

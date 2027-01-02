@@ -124,7 +124,7 @@ async fn hear_out(b: Body) {
 pub fn who(settings: &settings::Settings, trace: &platform::Trace, rules: &access::Rules, req: &Request) -> Result<Caller, access::Refused> {
     let headers = req.headers();
     let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
-    let ask = Ask { method: req.method().as_str(), path: req.uri().path(), host: h("host").unwrap_or_default(), origin: headers.get("origin").map(|v| v.to_str().unwrap_or("?")), authorization: h("authorization"), forwarded_for: h("x-forwarded-for"), login: h("tailscale-user-login"), site: h("sec-fetch-site"), mode: h("sec-fetch-mode"), dest: h("sec-fetch-dest") };
+    let ask = Ask { method: req.method().as_str(), path: req.uri().path(), host: h("host").unwrap_or_default(), origin: headers.get("origin").map(|v| v.to_str().unwrap_or("?")), authorization: h("authorization"), forwarded_for: h("x-forwarded-for"), login: h("tailscale-user-login"), site: h("sec-fetch-site"), mode: h("sec-fetch-mode"), dest: h("sec-fetch-dest"), referer: h("referer"), agent: h("user-agent") };
     access::decide(&ask, trace, rules, |ip| settings.is_here(ip))
 }
 async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut login::Seat) -> Response<Body> {
