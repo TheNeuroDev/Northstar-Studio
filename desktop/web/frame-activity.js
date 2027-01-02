@@ -86,11 +86,10 @@ function draws(box, nodes) {
 const act = sheet('activity', 'Activity', 'side');
 const seen = new Set(), first = new Set();   // what you have seen of what is ready. Not by time: two clocks may differ
 const see = l => { for (const x of [...l.done, ...l.downDone]) seen.add(x.id); };
-// How far a job is, 0 to 1, or null when its engine doesn't say.
+// How far a job is, 0 to 1, by the steps that its engine has counted, or null when it doesn't say (then the bar moves without a number).
 export function far(j) {
   const p = j.progress && (j.progress.progress || j.progress); if (!p || typeof p !== 'object') return null;
-  if (p.stage === 'vae_decode' || p.stage === 'encoding') return .95;
-  return p.stage === 'sampling' && p.total ? .05 + .87 * (p.completed || 0) / p.total : null;
+  return p.stage === 'sampling' && p.total ? Math.min(1, (p.completed || 0) / p.total) : null;
 }
 export function lists() {
   const line = live.jobs.jobs || [], known = new Set(line.map(j => j.id));
@@ -138,8 +137,8 @@ function named(row, of) { for (const b of row.querySelectorAll('button')) b.setA
 const long = s => s < 50 ? 'less than a minute' : s < 5400 ? `about ${Math.round(s / 60) || 1} minute${Math.round(s / 60) > 1 ? 's' : ''}` : `about ${Math.round(s / 3600)} hours`;
 function job(j) {
   const r = row(el('div', 'job'), 'job ' + j.id), t = el('div', 'job-t'), title = j.title || (j.body && j.body.prompt) || '';
-  const f = far(j), began = j.started || j.asked, run = began && f > .12 ? (Date.now() - began) / 1000 : 0;
-  const line = { waiting: 'Waiting', loading: 'Loading the model', running: f == null ? (typeof j.progress?.text === 'string' && j.progress.text) || 'In progress' : `${Math.round(f * 100)}%${run > 5 ? ', ' + long(run * (1 - f) / f) + ' left' : ''}`, saving: 'Saving', done: 'Completed', failed: j.why || 'No reason was reported.', stopped: 'Stopped' }[j.state] || '';
+  const f = far(j), left = f != null && j.progress.left, stage = (j.progress?.progress || j.progress)?.stage;   // left: what the program measured on this very job (engines/work.rs), never worked out here
+  const line = { waiting: 'Waiting', loading: 'Loading the model', running: f == null ? (typeof j.progress?.text === 'string' && j.progress.text) || { vae_decode: 'Decoding', encoding: 'Encoding' }[stage] || 'In progress' : `${Math.round(f * 100)}%${left > 0 ? ', ' + long(left) + ' left' : ''}`, saving: 'Saving', done: 'Completed', failed: j.why || 'No reason was reported.', stopped: 'Stopped' }[j.state] || '';
   t.append(el('b', null, what(j) + (j.agent ? ', for Code' : '')), ...(title ? [el('span', 'job-of', title)] : []), el('small', null, line));
   if (['running', 'loading', 'saving'].includes(j.state)) t.append(bar(j.state === 'saving' ? 1 : j.state === 'loading' ? null : f));
   r.append(t);
