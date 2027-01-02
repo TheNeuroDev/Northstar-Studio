@@ -97,9 +97,9 @@ async fn the_same_ask_twice_is_made_once() {
 async fn a_job_that_goes_wrong_says_why_and_the_next_one_goes_on() {
     // What the engine does, and what the person reads.
     for (does, says) in [
-        (json!({ "die": "job", "job_ms": 5000 }), "stopped by itself"),
+        (json!({ "die": "job", "job_ms": 5000 }), "stopped unexpectedly"),
         (json!({ "fail": "ggml: failed to allocate buffer" }), "more memory than the graphics card has"),
-        (json!({ "fail": "something new" }), "The image engine said: something new"),
+        (json!({ "fail": "something new" }), "The image engine reported: something new"),
         (json!({ "refuse": "unknown model architecture: 'x'" }), "newer than the engine"),
         (json!({ "model": "no such recipe" }), "no such recipe"),
     ] {
@@ -121,7 +121,7 @@ async fn a_job_that_goes_wrong_says_why_and_the_next_one_goes_on() {
     m.e.add(id(2), "upscale", image(""), Map::new(), json!({ "source": { "file": "2026-12/gone.png" } })).await.unwrap();
     m.e.add(id(3), "upscale", image(""), Map::new(), json!({ "source": { "file": "../../secrets/key.txt" } })).await.unwrap();
     m.e.add(id(4), "img_gen", image("not in the list"), Map::new(), picture(4)).await.unwrap();
-    for (n, says) in [(1, "multiple of 64"), (2, "not there any more"), (3, "not in your Studio folder")] { assert!(m.ends(n).await.text("why").contains(says), "{n}: {}", m.job(n).text("why")); }
+    for (n, says) in [(1, "multiple of 64"), (2, "no longer exists"), (3, "not in your Studio folder")] { assert!(m.ends(n).await.text("why").contains(says), "{n}: {}", m.job(n).text("why")); }
     // No such model and nothing given at the start: the engine has nothing to work with.
     assert!(!m.ends(4).await.state.open());
 }
@@ -668,6 +668,32 @@ fn only_this_computer_and_nothing_online() {
     assert_ne!(before, spec::same(&spec::of(&r.0, &no_card(), &Need::Chat).unwrap()));
 }
 
+/// ACE-Step keeps every song and its words in files of its own, outside the sealed store and also after the song is deleted in Studio.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_music_engine_keeps_no_song_and_no_words() {
+    let m = room(json!({ "job_ms": 50, "load_ms": 20 }));
+    let own = |f: &str| m.r.0.join("audio/ace-step/.cache/acestep").join(f);
+    let (song, words, quick, before) = (own("tmp/api_audio/one.mp3"), own("local_redis/cache.db"), own("triton/kernel.bin"), own("before/tmp/api_audio/old.mp3"));
+    let plant = || for f in [&song, &words, &quick, &before] { std::fs::create_dir_all(f.parent().unwrap()).unwrap(); std::fs::write(f, "la la la").unwrap(); };
+    let sing = |n: u32| m.e.add(id(n), "music", Need::Music, Map::new(), json!({ "body": { "prompt": "calm", "lyrics": "la la la", "audio_duration": 12.0 }, "write_lyrics": false }));
+    // What an older version left isn't put aside yet: it is the owner's, and may hold a song that Studio never got.
+    plant(); sing(1).await.unwrap();
+    assert_eq!(m.ends(1).await.state, State::Done);
+    m.quiet().await; m.e.want(Need::Chat, true, None).await;
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    assert!(song.exists() && words.exists(), "nothing was taken for new");
+    m.r.write("logs/music-put-aside.txt", "since then");
+    sing(2).await.unwrap();
+    assert_eq!(m.ends(2).await.state, State::Done);
+    for _ in 0..100 { if !song.exists() { break; } tokio::time::sleep(Duration::from_millis(50)).await; }
+    assert!(!song.exists(), "its copy goes once it is in Studio");
+    assert!(words.exists(), "the engine holds them open while it runs");
+    plant();
+    m.e.want(Need::Chat, true, None).await;
+    m.until("Chat", |s| s.loaded == Some(Need::Chat) && s.stage == Stage::Ready).await;
+    assert!(!own("tmp").exists() && !own("local_redis").exists(), "once it is stopped, no song and no words are left");
+    assert!(quick.exists() && before.exists(), "what makes its next start quick stays, and what was put aside");
+}
 #[tokio::test(flavor = "multi_thread")]
 async fn what_waits_for_an_install_keeps_its_place_and_the_others_go_on() {
     let mut m = room(json!({ "job_ms": 100 }));
@@ -688,6 +714,8 @@ async fn what_waits_for_an_install_keeps_its_place_and_the_others_go_on() {
     assert_eq!(m.ends(1).await.state, State::Done);
     let j = m.ends(2).await;
     assert_eq!((j.state, j.text("why")), (State::Failed, "Music could not be installed: The download was cut off."));
+    // Here from an older Northstar, and nobody has asked for it since.
+    part("music", "old"); assert_eq!(no(&Need::Music), "Music isn't added yet. Add it in Manage > Add or remove features."); part("music", "failed");
     // A file that is cut off this moment is one that somebody writes: no reason to start its engine.
     m.r.write("install/voice.json", "{\"state\":");
     assert!(parts::coming(&m.r.0, &Need::Voice) && !parts::coming(&m.r.0, &Need::Music) && !parts::coming(&m.r.0, &Need::Chat));
