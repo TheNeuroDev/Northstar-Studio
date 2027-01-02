@@ -69,9 +69,9 @@ const SCREENS = [
     function face() { for (const x of l) { const on = x.kind === tab; x.b.setAttribute('aria-selected', on); x.b.tabIndex = on ? 0 : -1; words(x.b.lastChild, has(x) ? 'Ready' : due(x) ? 'Downloading' : 'No model yet'); } draw(); }
     const read = async () => { try { const r = await ask('parts'); if (!over && r && r.parts) { parts = r.parts; const x = l.find(x => x.kind === tab); if (x && was !== x.kind + waits(x)) open(x, true); face(); } } catch (e) { console.error(e); } };
     lists.hear.add(read); const x0 = l.find(x => x.kind === tab) || l[0]; tab = ''; open(x0);
-    let busy = '', stand = '';
+    const going = () => l.map(due).map(Boolean).join(), stands = () => ((live.manage && live.manage.parts) || []).map(p => p.key + p.state).join(); let busy = going(), stand = stands();
     return { ok: () => !m.info.offline || l.some(has), says: () => m.info.offline && !l.some(has) ? 'At least one compatible model file is required to finish setup.' : '',
-      live(kind) { if (kind === 'downloads') { const is = l.map(due).map(Boolean).join(); if (is !== busy) { busy = is; read(); } } else if (kind === 'manage') { const is = ((live.manage && live.manage.parts) || []).map(p => p.key + p.state).join(); if (is !== stand) { stand = is; read(); } } },   // not at every step of a bar
+      live(kind) { if (kind === 'downloads') { const is = going(); if (is !== busy) { busy = is; read(); } } else if (kind === 'manage') { const is = stands(); if (is !== stand) { stand = is; read(); } } },   // not at every step of a bar
       end() { over = true; stop(); lists.hear.delete(read); } };
   } },
   { id: 'remote', on: () => kept.mode === 'connected', title: ['A remote ', 'connection?'], make: async s => {
@@ -113,7 +113,7 @@ async function go(by) {
   keep({ at: to.id }); await show(by);
 }
 async function show(by = 0) {
-  const me = ++turn, s = order()[place()], old = mid.firstElementChild, page = el('div', 'su-page'), h = el('h1'), body = el('div', 'su-body'); keep({ at: s.id });
+  const me = ++turn, s = order()[place()], old = mid.firstElementChild, page = el('div', 'su-page'), h = el('h1'), body = el('div', s.id === 'color' ? 'su-body' : 'su-body mg mg-body'); keep({ at: s.id });   // mg: the sizes and fields of Settings (manage.css)
   now?.end?.(); now = null; draw(); h.append(s.title[0], el('em', null, s.title[1])); h.tabIndex = -1; page.dataset.screen = s.id; page.append(h); if (s.text) page.append(el('p', 'su-text', s.text)); page.append(body);
   const to = (place() - 2.5) / 6; Way?.look(to, { now: !by }); sky.place(to, { now: !by });
   if (old) { old.inert = true; if (motion() !== 'off' && old.animate) { await old.animate({ opacity: [1, 0], transform: ['none', wide() ? `translateX(${-28 * by}px)` : 'none'] }, { duration: 150, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' }).finished.catch(() => {}); if (me !== turn) return; } }
@@ -147,9 +147,9 @@ export function begin(o) {
   live.on(kind => now?.live?.(kind));
   const start = async () => {
     await styles; box.classList.remove('waits'); mid.replaceChildren();
-    try { m = { info: await ask('/api/v1/manage'), go() {}, jump() {}, today() {} }; const n = await get('/api/v1/network').catch(() => null); if (kept.mode && n) m.info.offline = n.mode === 'offline'; parts = place() > 2 ? (await ask('parts')).parts : null; }
+    try { m = { info: await ask('/api/v1/manage'), go() {}, jump() {}, today() {} }; const n = await get('/api/v1/network').catch(() => null); if (kept.mode && n) m.info.offline = n.mode === 'offline'; parts = SCREENS.findIndex(s => s.id === kept.at) > SCREENS.findIndex(s => s.id === 'features') ? (await ask('parts')).parts : null; }   // not place(): without the features there is no screen for models yet
     catch (e) { console.error(e); mid.replaceChildren(trouble('Setup', e, start)); return; }
-    if (!m.info.here) { foot.hidden = dots.hidden = true; const p = el('div', 'su-page'), h = el('h1'); h.append('Setup is ', el('em', null, 'not finished.')); p.append(h, el('p', 'su-text', 'Finish it on the PC that runs Northstar, then reload this page.'), button('btn', 'Reload', () => location.reload())); mid.replaceChildren(p); return; }
+    if (!m.info.here) { foot.hidden = dots.hidden = true; const p = el('div', 'su-page'), h = el('h1'); p.dataset.screen = 'elsewhere'; h.append('Setup is ', el('em', null, 'not finished.')); p.append(h, el('p', 'su-text', 'Finish it on the PC that runs Northstar, then reload this page.'), button('btn', 'Reload', () => location.reload())); mid.replaceChildren(p); return; }
     await show();
   };
   heard.addEventListener('open', start, { once: true });

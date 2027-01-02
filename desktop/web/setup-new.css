@@ -12,7 +12,7 @@ body.setting #scene.drawn { opacity: .4; }
 .su-page > h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.01em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .08em; }
 .su-text { max-width: 58ch; color: var(--muted); }
 .su-text:empty { display: none; }
-.su-body { display: grid; gap: 14px; min-width: 0; } .su-body > * { min-width: 0; }
+.su-body, .su-body.mg { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 14px; min-width: 0; padding: 0; } .su-body > * { min-width: 0; }
 .su-body .card, .su-card { background: rgba(15,15,21,calc(.3 + .5 * var(--glass, .56))); }
 .su-h { font-size: 1.0625rem; font-weight: 650; }
 /* What a screen holds comes in one after the other, from the side it lies on; a press on Next or Back sends the last one the other way. */

@@ -8,7 +8,7 @@ const at = (name, dev, fn, set = () => {}, more = {}) => part(name, dev, async t
   const S = t.p.locator('#setup'), screen = () => t.p.evaluate(() => { const p = document.querySelector('.su-page'); return p ? p.dataset.screen || 'none' : ''; }), next = S.locator('.su-foot .main'), says = () => S.locator('.su-sum').innerText();
   // Nothing sticks out sideways, no words are cut, what you press is big enough, and Back and Next are always in sight.
   const fits = async n => { await wait(700); t.ok(`${n}: it fits, and Back and Next are in sight`, ...await t.p.evaluate(() => { const b = document.querySelector('#setup'), m = b.querySelector('.su-mid'), seen = e => e.checkVisibility() && e.getBoundingClientRect().width > 0, bad = [];
-    if (m.scrollWidth > m.clientWidth + 1) bad.push('wider than the window'); for (const e of b.querySelectorAll('button, input:not(.sr-only):not([type="color"])')) if (seen(e)) { const r = e.getBoundingClientRect(), a = getComputedStyle(e, '::after'), h = Math.max(r.height, a.content !== 'none' ? parseFloat(a.height) || 0 : 0); if (h < 38) bad.push([e.textContent.slice(0, 30), h]); }
+    if (m.scrollWidth > m.clientWidth + 1) bad.push('wider than the window'); for (const e of b.querySelectorAll('button, input:not(.sr-only):not([type="color"])')) if (seen(e)) { const r = e.getBoundingClientRect(), a = getComputedStyle(e, '::after'), h = Math.max(r.height, a.content !== 'none' ? parseFloat(a.height) || 0 : 0); if (h < (innerWidth < 641 ? 43.5 : 35.5)) bad.push([e.textContent.slice(0, 30), h]); }
     for (const e of b.querySelectorAll('.su-foot .btn')) { const r = e.getBoundingClientRect(); if (seen(e) && (r.bottom > innerHeight + 1 || r.right > innerWidth + 1 || r.left < -1)) bad.push(['out of sight', e.textContent]); } return [!bad.length, bad]; })); };
   await t.until('setup stands there', async () => await screen() !== '' && await screen() !== 'none', 15000);
   await fn({ ...t, S, screen, next, says, fits, posted: w => t.G.did.filter(d => d[0].endsWith(w)).map(d => d[1]), on: async to => { await next.click(); await t.until(`Next opens ${to}`, async () => await screen() === to && !(await S.locator('.looking').count()), 8000); } });
@@ -49,7 +49,7 @@ const PARTS = {
   // Closed in the middle: it opens on the same screen.
   async again() {
     await at('stopped and gone on', WIDE, async ({ p, S, screen, ok, until, on }) => {
-      await on('mode'); await S.locator('[data-mode="connected"]').click(); await on('features'); await until('features', () => S.locator('.feat').count()); await on('models'); await p.reload(); await until('the same screen, with its tabs', async () => await screen() === 'models' && await S.locator('.su-tab').count() > 0 | 0 || await screen() === 'models', 15000); ok('Back leads to the features', await S.locator('.su-foot .quiet').isVisible());
+      await on('mode'); await S.locator('[data-mode="connected"]').click(); await on('features'); await until('features', () => S.locator('.feat').count()); await on('models'); await p.reload(); await until('the same screen, with its tabs', async () => await screen() === 'models' && await S.locator('.su-tab').count() > 1, 15000); ok('Back leads to the features', await S.locator('.su-foot .quiet').isVisible());
       await S.locator('.su-foot .quiet').click(); await until('which are on their way', async () => await screen() === 'features' && await S.locator('.feat').count() > 0);
     });
   },
