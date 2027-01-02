@@ -46,9 +46,6 @@ Check 'the installer starts, and stops without an NVIDIA card' ($out -match 'Not
 Check 'nothing is installed: no folder, no task' (-not (Test-Path 'C:\Northstar') -and -not (Get-ScheduledTask 'Northstar*' -ErrorAction SilentlyContinue))
 $n = @(Get-ChildItem $setup -Recurse -File -Force).Count
 Check "none of the $n files is marked as downloaded from the internet" ($n -gt 100 -and -not (Marked $setup).Count)
-# Only what a PC runs. (A test that came with it was taken for a virus once, and the install stopped.)
-$top = @(Get-ChildItem $setup -Force | ForEach-Object Name) + @(Get-ChildItem "$setup\scripts" -Force | ForEach-Object { "scripts/$($_.Name)" })
-Check 'no tests, guides or tools for working on Northstar come with it' (-not (Compare-Object $top @('desktop', 'files.sha256', 'Install.cmd', 'LICENSE', 'northstar-icon.ico', 'scripts', 'THIRD-PARTY-NOTICES.md', 'Uninstall.cmd', 'scripts/install.ps1', 'scripts/start-install.ps1'))); "    $($top -join ', ')"
 Set-Content "$env:TEMP\marked.cmd" 'x'; Set-Content "$env:TEMP\marked.cmd" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3"
 New-Item -ItemType Directory "$env:TEMP\marks" | Out-Null; Move-Item "$env:TEMP\marked.cmd" "$env:TEMP\marks\"
 Check '(this test sees such a mark when there is one)' ((Marked "$env:TEMP\marks").Count -eq 1)
@@ -103,6 +100,9 @@ Check 'a file that is taken away again: the same' ($out -match "Nothing was inst
 [void](New-Item -ItemType Directory "$setup-new"); $hold = [IO.File]::Open("$setup-new\held", 'Create', 'ReadWrite', 'None')
 Paste "$more -Version $Commit -Plan"
 Check 'a folder left from a blocked try doesn''t stop the next one' ($out -match 'Northstar install: plan' -and $out -notmatch 'Nothing was installed'); $hold.Dispose(); Remove-Item "$setup-new" -Recurse -Force
+# Only what a PC runs. (A test that came with it was taken for a virus once, and the install stopped.)
+$top = @(Get-ChildItem $setup -Force | ForEach-Object Name) + @(Get-ChildItem "$setup\scripts" -Force | ForEach-Object { "scripts/$($_.Name)" })
+Check 'no tests, guides or tools for working on Northstar come with it' (-not (Compare-Object $top @('desktop', 'files.sha256', 'Install.cmd', 'LICENSE', 'northstar-icon.ico', 'scripts', 'THIRD-PARTY-NOTICES.md', 'Uninstall.cmd', 'scripts/install.ps1', 'scripts/start-install.ps1'))); "    $($top -join ', ')"
 foreach ($l in $more, $refused) { Paste "$l -Version v99.0.0"; Check 'an unknown version is refused in plain words' ($out -match 'Nothing was installed or changed\. There is no version "v99\.0\.0"' -and $out -notmatch 'Northstar install: plan') }
 Stop-Process -Id $srv.Id -Force
 Check 'the files from before are still there' ((Hashes "$setup\Install.cmd") -eq $was -and @(Get-ChildItem (Split-Path $setup)).Count -eq 1)
