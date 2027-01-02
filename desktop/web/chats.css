@@ -19,6 +19,8 @@
 /* A private chat has a sky of its own. */
 [data-chat="new"] .ambient::after { content: ""; position: absolute; inset: 0; background: radial-gradient(95% 65% at 75% 0%, rgba(64, 196, 190, .30), transparent 72%), radial-gradient(80% 55% at 0% 100%, rgba(70, 120, 220, .26), transparent 72%); opacity: 0; transition: opacity 700ms var(--come); } [data-chat="new"][data-private] .ambient::after { opacity: 1; } [data-chat="new"][data-motion="off"] .ambient::after { transition: none; }
 
+#chat { background: rgba(15, 15, 21, var(--glass, .56)); }   /* how clear the page is: Settings > Appearance (frame-look.js) */
+
 /* the bar: the title, and under it the model */
 [data-chat="new"] .where-t { display: grid; justify-items: start; line-height: 1.15; }
 [data-chat="new"] .where-t > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

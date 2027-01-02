@@ -209,7 +209,7 @@ pub async fn jobs_now(e: &Engines) -> Result<Value, Fault> {
 pub async fn jobs_told(e: &Engines) -> Result<Value, Fault> {
     let mut v = jobs_now(e).await?;
     let working = e.now().working.as_ref().map(|w| w.0.clone());
-    let far: Map<String, Value> = e.progress.lock().map(|p| p.iter().filter(|(k, _)| matches!(k.as_str(), "progress" | "text" | "stage")).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    let far: Map<String, Value> = e.progress.lock().map(|p| p.iter().filter(|(k, _)| matches!(k.as_str(), "progress" | "text" | "stage" | "left")).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
     for l in ["jobs", "ended"] {
         for j in v.get_mut(l).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
             j.remove("body");

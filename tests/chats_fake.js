@@ -43,7 +43,7 @@ module.exports = (G, now) => {
       m.state = 'writing'; if (x.step) { m.step = x.step; pieces(c, m); await wait(300); m.step = ''; } if (x.asks) { m.asks = x.asks; tell(c); while (m.asks && m.state) await wait(20); } tell(c);
       for (const w of (x.think || '').split(/(?<= )/)) if (w && m.state) { m.think = (m.think || '') + w; pieces(c, m); await wait(T.words); }
       const u = c.msgs.get(m.parent), all = m.rest || T.say(u ? u.text : ''); m.soFar = m.soFar || '';
-      for (const w of all.split(/(?<=\s)/)) { if (!m.state) break; if (x.cutAt && m.soFar.length > x.cutAt) { m.cut = { why: 'full', say: 'The answer reached its longest length.' }; m.rest = all.slice(m.soFar.length); break; } m.soFar += w; pieces(c, m); await wait(T.words); }
+      for (const w of all.split(/(?<=\s)/)) { if (!m.state) break; if (x.cutAt && m.soFar.length > x.cutAt) { m.cut = { why: 'full', say: 'The maximum response length was reached.' }; m.rest = all.slice(m.soFar.length); break; } m.soFar += w; pieces(c, m); await wait(T.words); }
       m.text = m.soFar; delete m.soFar; delete m.state; m.stats = '52 tok/s, 2.4 s'; if (m.think) m.think_ms = 4000; if (x.after && !m.cut) Object.assign(m, JSON.parse(JSON.stringify(x.after))); if (!c.title) c.title = (u.text || 'A picture').split(' ').slice(0, 5).join(' '); c.at = Date.now(); tell(c);
     } c.busy = false;
   }
@@ -81,7 +81,7 @@ module.exports = (G, now) => {
       if (what === 'set') { for (const k of ['title', 'pinned', 'web', 'think', 'persona', 'creativity']) if (k in b) c[k] = b[k]; if (b.title) c.named = true; tell(c); return ok(); }
       if (what === 'delete') { c.gone = true; tell(c); return ok(); } if (what === 'export') return { text: `# ${c.title}\n` };
       if (what === 'note') { const x = m.notes.find(x => x.i === b.i); x.state = { undo: 'undone', keep: 'saved', no: 'undone' }[b.do]; tell(c); return ok(); }
-      if (what === 'preview') { if (!m.asks) return no('This search doesn\'t wait any more.', 409, 'late'); delete m.asks; T.asked = b.q; tell(c); return ok(); } if (what === 'longer') { T.set.model.ctx = b.ctx; return ok(); }
+      if (what === 'preview') { if (!m.asks) return no('This search is no longer waiting for approval.', 409, 'late'); delete m.asks; T.asked = b.q; tell(c); return ok(); } if (what === 'longer') { T.set.model.ctx = b.ctx; return ok(); }
       return no('not found', 404);
     },
   };
