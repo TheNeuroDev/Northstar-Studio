@@ -5,15 +5,18 @@ use windows::{
     Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation},
     Win32::{
         Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, HLOCAL, LocalFree, STATUS_INFO_LENGTH_MISMATCH, SYSTEMTIME, WAIT_OBJECT_0},
+        Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1},
         NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS},
         Networking::WinSock::{AF_INET, AF_INET6},
         Security::{Authentication::Identity::{LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, SECURITY_LOGON_TYPE as Kind}, Authorization::ConvertSidToStringSidW, PSID, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
         Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumePathNameW},
         System::{
             JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject},
+            Performance::{PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_LARGE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW},
             Power::{PowerClearRequest, PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest},
             Registry::{HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW},
             Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS},
+            SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
             SystemServices::POWER_REQUEST_CONTEXT_VERSION,
             Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED, GetCurrentProcess, POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_NAME_WIN32, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject},
             Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
@@ -260,6 +263,51 @@ fn adapters_in(base: HKEY, path: &str) -> Vec<Adapter> {
     }).collect()
 }
 
+/// This computer's memory in bytes: what programs can have right now, and all of it.
+#[allow(dead_code)] // from the next step on
+pub fn ram() -> Option<(u64, u64)> {
+    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe { GlobalMemoryStatusEx(&mut m) }.ok()?;
+    Some((m.ullAvailPhys, m.ullTotalPhys))
+}
+struct Query(PDH_HQUERY);
+impl Drop for Query { fn drop(&mut self) { unsafe { PdhCloseQuery(self.0); } } }
+/// One of Windows' own counters for every graphics card, as Task Manager shows them: the counter's name for the card, and bytes.
+fn counters(path: PCWSTR) -> Option<Vec<(String, u64)>> {
+    let mut q = PDH_HQUERY::default();
+    if unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut q) } != 0 { return None; }
+    let q = Query(q);
+    let mut c = PDH_HCOUNTER::default();
+    if unsafe { PdhAddEnglishCounterW(q.0, path, 0, &mut c) } != 0 || unsafe { PdhCollectQueryData(q.0) } != 0 { return None; }
+    let (mut size, mut n) = (0u32, 0u32);
+    for _ in 0..5 {
+        let mut buf = vec![0u64; (size as usize).div_ceil(8)]; // u64: the items need 8-byte alignment. The names lie behind them.
+        let at = buf.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+        match unsafe { PdhGetFormattedCounterArrayW(c, PDH_FMT_LARGE, &mut size, &mut n, (!buf.is_empty()).then_some(at)) } {
+            PDH_MORE_DATA => {}
+            0 if buf.is_empty() => return Some(Vec::new()),
+            0 => {
+                let fits = (buf.len() * 8) / size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+                return Some((0..(n as usize).min(fits)).filter_map(|i| unsafe { let x = at.add(i).read(); (x.FmtValue.CStatus < 2).then(|| Some((x.szName.to_string().ok()?.to_ascii_lowercase(), u64::try_from(x.FmtValue.Anonymous.largeValue).ok()?)))? }).collect());
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+/// How much of this graphics card's memory all programs together use, and how much it has, in bytes. For cards whose driver has no meter
+/// of its own. A card inside the processor uses the computer's memory: that counts for it.
+pub fn card_in_use(name: &str) -> Option<(u64, u64)> {
+    let f: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
+    let all = (0..64).map_while(|i| unsafe { f.EnumAdapters1(i) }.ok()).filter_map(|a| unsafe { a.GetDesc1() }.ok());
+    let card = all.filter(|d| words(&d.Description.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>()).trim().eq_ignore_ascii_case(name.trim())).max_by_key(|d| d.DedicatedVideoMemory)?;
+    let own = format!("luid_0x{:08x}_0x{:08x}_", card.AdapterLuid.HighPart, card.AdapterLuid.LowPart);
+    let used = |path| Some(counters(path)?.into_iter().filter(|(n, _)| n.starts_with(&own)).map(|(_, b)| b).sum::<u64>());
+    let (mut busy, mut has) = (used(w!("\\GPU Adapter Memory(*)\\Dedicated Usage"))?, card.DedicatedVideoMemory as u64);
+    if has < 3 << 30 { busy += used(w!("\\GPU Adapter Memory(*)\\Shared Usage"))?; has += card.SharedSystemMemory as u64; }
+    (has > 0).then_some((busy, has))
+}
+
 /// The computer doesn't go to sleep by itself while this lives. The screen may.
 pub struct Awake(Owned);
 impl Awake {
@@ -368,6 +416,14 @@ mod tests {
         let l = local(1_767_225_599_000); // the last second of 2025 in universal time
         assert!(l.year == 2025 || l.year == 2026, "{l:?}");
         assert_eq!((l.minute % 15, l.second), (14, 59), "{l:?}");
+    }
+    #[test]
+    fn memory_is_read_from_windows_own_counters() {
+        let (free, all) = ram().unwrap();
+        assert!(free > 0 && free < all && all > 1 << 30, "{free} of {all}");
+        // A computer without a graphics card has no counter, and one with a card has it for that one only.
+        for a in adapters() { if let Some((used, has)) = card_in_use(&a.name) { assert!(has > 0 && used < 1 << 40, "{a:?}: {used} of {has}"); } }
+        assert_eq!(card_in_use("No card of this name"), None);
     }
     #[test]
     fn a_connection_is_seen_with_its_program() {

@@ -126,6 +126,8 @@ pub struct Engines {
     pub data: Arc<Data>,
     pub http: run::Http,
     pub card: card::Card,
+    /// How much of its memory is used, by all programs.
+    pub memory: card::InUse,
     pub talks: Talks,
     pub meter: power::Meter,
     pub answers: answers::Answers,
@@ -161,7 +163,7 @@ impl Engines {
         let (events, heard) = mpsc::unbounded_channel();
         let empty = Seen { stage: Stage::Off, loaded: None, to: None, wish: None, at: HashMap::new(), speech_at: None, speech: ("off", String::new()), models: HashMap::new(), pids: HashMap::new(), same: String::new(), working: None, holds: Vec::new(), stopped: was || old, trouble: None, line: Vec::new() };
         let (say, seen) = watch::channel(Arc::new(empty));
-        let e = Arc::new(Engines { root, data, http, card, talks: Talks::default(), meter: power::Meter::new(watts), answers: answers::Answers::default(), last_status: Mutex::default(), progress: Mutex::new(Map::new()), keep_awake: AtomicBool::new(false), tx: tx.clone(), seen, events, open_code, code_on: Mutex::default(), vulkan: OnceCell::new() });
+        let e = Arc::new(Engines { root, data, http, card, memory: card::InUse::default(), talks: Talks::default(), meter: power::Meter::new(watts), answers: answers::Answers::default(), last_status: Mutex::default(), progress: Mutex::new(Map::new()), keep_awake: AtomicBool::new(false), tx: tx.clone(), seen, events, open_code, code_on: Mutex::default(), vulkan: OnceCell::new() });
         for j in done { e.tell(Event::Made(j)); }
         tokio::spawn(keeper::Keeper::new(e.clone(), tx, say, was || old).keep(rx));
         tokio::spawn(power::measure(e.clone()));

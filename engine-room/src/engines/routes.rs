@@ -39,7 +39,7 @@ pub async fn serve(door: &Arc<Door>, e: Arc<Engines>, who: &crate::Caller, req: 
             return answers::relay(&at, req, &to, talks).await;
         }
         (false, "/gw/energy" | "/gw/energy/details" | "/api/v1/connections") => return power::serve(&e, &low, arg("range"), None).await,
-        (false, "/api/v1/engines") => { let mut s = inside::state(&e); if let (Some(o), Some(i)) = (s.as_object_mut(), &door.inside) { o.insert("model".into(), i.model().into()); } return say(200, &s); }
+        (false, "/api/v1/engines") => { let mut s = inside::state_now(&e).await; if let (Some(o), Some(i)) = (s.as_object_mut(), &door.inside) { o.insert("model".into(), i.model().into()); } return say(200, &s); }
         (false, "/api/v1/jobs") => return list(&e).await,
         (false, p) if p.starts_with("/sdcpp/v1/jobs/") => return picture_job(&e, &last("/sdcpp/v1/jobs/")).await,
         (false, p) if p.starts_with("/gw/task/") => return match find(&e, &last("/gw/task/")).await { Ok(Some(j)) => task(&e, &j).await, Ok(None) => door.pass(req, who).await, Err(f) => no(&f) },
@@ -226,7 +226,7 @@ pub async fn status(door: &Arc<Door>, e: &Arc<Engines>) -> Value {
     };
     let (d, root, card, same) = (e.data.clone(), e.root.clone(), e.card.clone(), s.same.clone());
     let e2 = e.clone();
-    let (saved, code_same, cost) = tokio::task::spawn_blocking(move || (d.gallery_count().ok(), spec::of(&root, &card, &Need::Code).is_ok_and(|c| spec::same(&c) == same), e2.cost())).await.unwrap_or((None, false, Value::Null));
+    let (saved, code_same, cost, memory) = tokio::task::spawn_blocking(move || (d.gallery_count().ok(), spec::of(&root, &card, &Need::Code).is_ok_and(|c| spec::same(&c) == same), e2.cost(), e2.memory.write())).await.unwrap_or((None, false, Value::Null, Value::Null));
     let theirs = |k: &str| json::number(o.get(k)).unwrap_or(0.0) as usize;
     let busy = theirs("busy") + s.line.len();
     let mut running: Vec<Value> = s.line.iter().map(|j| json!({ "id": j.id, "kind": j.kind, "state": j.state.word(), "mode": json::text(j.body.get("meta").and_then(|m| m.get("mode"))), "title": j.text("title"), "body": j.body.get("body") })).collect();
@@ -237,7 +237,7 @@ pub async fn status(door: &Arc<Door>, e: &Arc<Engines>) -> Value {
         "engine": engine, "ready": ready, "profile": profile, "profile_label": profile.as_ref().filter(|p| m.profile(p).is_some()).map(|p| m.label(p)), "image": image,
         "llm": llm, "code": llm && ready && ws, "talk": on == Some(&Need::Talk), "talk_ready": ready && on == Some(&Need::Talk), "code_loaded": llm && ready && code_same,
         "speech": s.speech.0, "speech_error": s.speech.1, "busy": busy, "pending": s.line.iter().filter(|j| j.kind.ends_with("_gen")).count(), "running": running, "switching": switching,
-        "answering": e.answers.now().max(e.talks.now()), "parked": s.stopped, "cost": cost, "queue": true, "wish": s.wish.as_ref().map(Need::write), "waiting": s.line.iter().filter(|j| j.state == State::Waiting).count(), "holds": s.holds,
+        "answering": e.answers.now().max(e.talks.now()), "parked": s.stopped, "cost": cost, "memory": memory, "queue": true, "wish": s.wish.as_ref().map(Need::write), "waiting": s.line.iter().filter(|j| j.state == State::Waiting).count(), "holds": s.holds,
     });
     if let Value::Object(set) = set { o.extend(set); }
     if let Some(n) = saved { o.insert("saved".into(), n.into()); }

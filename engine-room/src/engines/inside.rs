@@ -71,15 +71,17 @@ async fn enter(State((door, e)): State<(Arc<Door>, Arc<Engines>)>, req: Request)
 }
 
 /// How things stand, short.
-pub fn state(e: &Engines) -> Value {
+fn state(e: &Engines) -> Value {
     let s = e.now();
     json!({
         "stage": match s.stage { Stage::Off => "off", Stage::Loading => "loading", Stage::Ready => "ready", Stage::Stuck => "stuck", Stage::Stopping => "stopping" },
         "loaded": s.loaded.as_ref().map(Need::write), "to": s.to.as_ref().map(|t| t.0.write()), "wish": s.wish.as_ref().map(Need::write), "models": s.models, "speech": s.speech.0, "speech_error": s.speech.1,
         "working": s.working.as_ref().map(|w| json!({ "id": w.0, "need": w.1.write() })), "holds": s.holds, "stopped": s.stopped, "trouble": s.trouble.as_ref().map(|t| json!({ "need": t.need.as_ref().map(Need::write), "why": t.why })),
-        "answering": e.talks.now(), "line": s.line.iter().map(|j| json!({ "id": j.id, "kind": j.kind, "state": j.state.word(), "mode": json::text(j.body.get("meta").and_then(|m| m.get("mode"))), "agent": j.body.get("agent") })).collect::<Vec<_>>(), "card": e.card.write(),
+        "answering": e.talks.now(), "line": s.line.iter().map(|j| json!({ "id": j.id, "kind": j.kind, "state": j.state.word(), "mode": json::text(j.body.get("meta").and_then(|m| m.get("mode"))), "agent": j.body.get("agent") })).collect::<Vec<_>>(), "card": e.card.write(), "memory": e.memory.write(),
     })
 }
+/// The same, in a thread of its own: it asks the graphics card.
+pub async fn state_now(e: &Arc<Engines>) -> Value { let e = e.clone(); tokio::task::spawn_blocking(move || state(&e)).await.unwrap_or_default() }
 async fn gateway(e: &Arc<Engines>, req: Request, to: &str, most: usize) -> Response<Body> {
     let path = to.split('?').next().unwrap_or(to).to_string();
     // An engine's own addresses, with its key put in here.
@@ -94,7 +96,7 @@ async fn gateway(e: &Arc<Engines>, req: Request, to: &str, most: usize) -> Respo
         }
     }
     let post = req.method() == Method::POST;
-    if !post { return match path.as_str() { "/state" => say(200, &state(e)), p => match p.strip_prefix("/job/") { Some(id) => job(e, id).await, None => files::problem(404, "not found") } }; }
+    if !post { return match path.as_str() { "/state" => say(200, &state_now(e).await), p => match p.strip_prefix("/job/") { Some(id) => job(e, id).await, None => files::problem(404, "not found") } }; }
     let Ok(b) = Limited::new(req.into_body(), most).collect().await else { return files::problem(413, "too big") };
     let a = match json::read(&b.to_bytes()) { Some((Value::Object(o), _)) => o, _ => Map::new() };
     let who = Some(json::text(a.get("holder")).to_string()).filter(|h| !h.is_empty());
