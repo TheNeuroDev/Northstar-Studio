@@ -109,3 +109,17 @@ fn a_system_that_cannot_trace_yet() {
     assert_eq!(code(go(&phone("/", "me@example.test"), &Trace::NotHere, &rules())), 200);
     assert_eq!(code(go(&phone("/", "friend@example.test"), &Trace::NotHere, &rules())), 403);
 }
+#[test]
+fn what_only_the_owner_may_do() {
+    for p in ["/gw/models", "/gw/models/delete", "/GW/Models/x", "/gw/%6dodels/x", "/gw//models/x", "/gw/./models/x", "/gw/a/../models/x", "/gw%2fmodels%2fx", "/gw/a/%2E%2e/models/x", "\\gw\\models\\x", "/gw/picker/install", "/api/v1/downloads/d_1/stop", "/api/v1/models/open", "/api/v1/network", "/gw/%zz"] {
+        assert!(owners_only("POST", p) && owners_only("DELETE", p), "{p}");
+        assert!(!owners_only("GET", p), "{p}: reading is another thing");
+    }
+    for p in ["/gw/modelsx", "/gw/chats", "/gw/models/../chats", "/sdcpp/v1/img_gen", "/api/v1/jobs", "/"] { assert!(!owners_only("POST", p), "{p}"); }
+    assert!(owners_only("GET", "/api/v1/connections"));
+    let r = Rules { tailnet_owner: "me@example.test".into(), tailnet_allowed: vec!["friend@example.test".into()], ..rules() };
+    let t = |l: &str| Caller::Tailnet { login: l.into() };
+    assert!(Caller::Owner.owns(&r) && t("me@example.test").owns(&r) && !t("me@example.test").here());
+    for c in [t("friend@example.test"), t(""), Caller::Agent, Caller::Other, Caller::Helper { id: "x".into() }] { assert!(!c.owns(&r) && !c.here(), "{c:?}"); }
+    assert!(!t("").owns(&Rules { tailnet_owner: String::new(), ..r }), "nobody is signed in to Tailscale here");
+}

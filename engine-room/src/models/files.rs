@@ -33,12 +33,12 @@ impl Shelf {
 }
 
 pub fn mine(door: &Door, path: &str) -> bool { door.fetch.is_some() && matches!(path.to_ascii_lowercase().as_str(), "/gw/models" | "/gw/models/use" | "/gw/models/rename" | "/gw/models/delete" | "/gw/models/engine-delete" | "/gw/models/upload") }
-pub async fn serve(door: &Arc<Door>, req: Request<Body>) -> Response<Body> {
+pub async fn serve(door: &Arc<Door>, own: bool, req: Request<Body>) -> Response<Body> {
     let (Some(f), Some(e)) = (door.fetch.clone(), door.engines.clone()) else { return files::problem(404, "not found") };
     let low = req.uri().path().to_ascii_lowercase();
     let (root, card) = (door.settings.root.clone(), e.card.clone());
     match (req.method(), low.as_str()) {
-        (&Method::GET, "/gw/models") => return all(door, &f, root, card).await,
+        (&Method::GET, "/gw/models") => return all(door, own.then_some(&f), root, card).await,
         (&Method::POST, "/gw/models/upload") => return upload(door, &f, &root, req).await,
         (&Method::POST, "/gw/models") | (&Method::GET, _) => return files::problem(405, "method"),
         (&Method::POST, _) => {}
@@ -202,7 +202,7 @@ fn sizes(root: &Path, data: &Data) -> (Value, Value) {
     (storage.into(), engines.into())
 }
 /// GET /gw/models
-async fn all(door: &Arc<Door>, f: &Arc<Fetch>, root: PathBuf, card: Card) -> Response<Body> {
+async fn all(door: &Arc<Door>, f: Option<&Arc<Fetch>>, root: PathBuf, card: Card) -> Response<Body> {
     // Two pages that ask at once walk the folders once. A minute later is soon enough to walk them again.
     let _one = door.shelf.walking.lock().await;
     let d = door.clone();
@@ -221,8 +221,9 @@ async fn all(door: &Arc<Door>, f: &Arc<Fetch>, root: PathBuf, card: Card) -> Res
             "free": platform::space(&at("llm")).map(|s| s.1), "storage": a, "engines": b })
     }).await;
     let mut o = match made { Ok(Value::Object(o)) => o, _ => return files::problem(500, "The model folders could not be read.") };
-    o.insert("downloads".into(), f.list().await.ok().and_then(|l| l.get("list").and_then(Value::as_array).map(|l| l.iter().map(as_before).collect())).unwrap_or_default());
-    o.insert("hf_token".into(), f.net.has_token().into());
+    let l = match f { Some(f) => f.list().await.ok(), None => None }; // only the owner sees what is downloaded
+    o.insert("downloads".into(), l.and_then(|l| l.get("list").and_then(Value::as_array).map(|l| l.iter().map(as_before).collect())).unwrap_or_default());
+    o.insert("hf_token".into(), f.is_none_or(|f| f.net.has_token()).into());
     say(200, &Value::Object(o))
 }
 /// A download as the page of before knows it, with the new fields beside the old ones.

@@ -24,7 +24,7 @@ async fn old(State(h): State<Heard>, r: Request) -> Response<Body> {
 struct Room { r: Root, to: PathBuf, door: Child, port: u16, heard: Heard, old: u16, site: Site }
 impl Drop for Room { fn drop(&mut self) { let _ = self.door.kill(); let _ = self.door.wait(); } }
 fn start(r: &Root, to: &std::path::Path, old: u16, site: &str) -> (Child, u16) {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&r.0).args(["--port", "0", "--beside", &old.to_string(), "--engines", "new", "--downloads", "new", "--data"]).arg(to).env("NORTHSTAR_TEST_SITE", site).stdout(Stdio::piped()).spawn().unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&r.0).args(["--port", "0", "--beside", &old.to_string(), "--engines", "new", "--downloads", "new", "--data"]).arg(to).env("NORTHSTAR_TEST_SITE", site).env("NORTHSTAR_TEST_TAILSCALE", r.0.join("tailscale")).stdout(Stdio::piped()).spawn().unwrap();
     let (mut out, mut b) = (String::new(), [0u8; 1]);
     while !out.ends_with('\n') { if c.stdout.as_mut().unwrap().read(&mut b).unwrap() == 0 { break; } out.push(b[0] as char); }
     let port = out.trim().strip_prefix("listening on ").unwrap_or_else(|| panic!("{out}")).parse().unwrap();
@@ -48,10 +48,22 @@ async fn room() -> Room {
 impl Room {
     fn kill(&mut self) { self.door.kill().unwrap(); self.door.wait().unwrap(); }
     fn start(&mut self) { (self.door, self.port) = start(&self.r, &self.to, self.old, &self.site.at); }
-    async fn ask(&self, method: &str, path: &str, v: Value) -> (u16, Value) {
+    async fn ask(&self, method: &str, path: &str, v: Value) -> (u16, Value) { self.ask_as(&[], method, path, v).await }
+    /// The first messages of the stream.
+    async fn stream(&self, h: &[(&str, &str)]) -> String {
+        let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
+        let mut q = Request::builder().uri(format!("http://127.0.0.1:{}/api/v1/live", self.port));
+        for (k, v) in h { q = q.header(*k, *v); }
+        let (mut b, mut t) = (c.request(q.body(Body::empty()).unwrap()).await.unwrap().into_body(), String::new());
+        while let Ok(Some(Ok(f))) = tokio::time::timeout(Duration::from_millis(700), b.frame()).await { t.push_str(&String::from_utf8_lossy(f.data_ref().unwrap())); if t.len() > 20_000 { break; } }
+        t
+    }
+    async fn ask_as(&self, h: &[(&str, &str)], method: &str, path: &str, v: Value) -> (u16, Value) {
         let own = format!("http://127.0.0.1:{}", self.port);
         let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
-        let r = c.request(Request::builder().method(method).uri(format!("{own}{path}")).header("origin", &own).header("content-type", "application/json").body(Body::from(Bytes::from(if v.is_null() { String::new() } else { v.to_string() }))).unwrap()).await.unwrap();
+        let mut q = Request::builder().method(method).uri(format!("{own}{path}")).header("origin", &own);
+        for (k, v) in h { q = q.header(*k, *v); }
+        let r = c.request(q.header("content-type", "application/json").body(Body::from(Bytes::from(if v.is_null() { String::new() } else { v.to_string() }))).unwrap()).await.unwrap();
         let code = r.status().as_u16();
         let b = r.into_body().collect().await.unwrap().to_bytes();
         (code, serde_json::from_slice(&b).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&b).into_owned())))
@@ -331,4 +343,55 @@ async fn offline_first_asks_nobody_and_connected_goes_on() {
     assert_eq!(m.get("/gw/models/fit/weekly").await["weekly"], true);
     m.state(&id, "done").await;
     assert!(m.file("models/Some model.gguf").unwrap() == body);
+}
+/// Who asks: the owner at the computer, the owner's phone, somebody the owner let in, a device without an account.
+#[cfg(unix)]
+const WHO: [(&str, &[(&str, &str)]); 4] = [("owner", &[]), ("phone", &[("tailscale-user-login", "me@example.test"), ("x-forwarded-for", "203.0.113.5")]), ("friend", &[("tailscale-user-login", "friend@example.test"), ("x-forwarded-for", "203.0.113.6")]), ("nobody", &[("x-forwarded-for", "203.0.113.7")])];
+/// Every address that changes models or downloads, as each of them. A new one is closed by main.rs (`owners_only`) without being named there.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_owner_changes_models_and_downloads() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut m = room().await;
+    m.kill();
+    m.r.write("config/northstar.json", r#"{"allowedTailnetUsers":["friend@example.test"]}"#);
+    m.r.write("tailscale", "#!/bin/sh\necho '{\"BackendState\":\"Running\",\"Self\":{\"UserID\":7},\"User\":{\"7\":{\"LoginName\":\"me@example.test\"}}}'\n");
+    std::fs::set_permissions(m.r.0.join("tailscale"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    for n in ["mine", "used"] { std::fs::write(m.r.0.join(format!("models/{n}.gguf")), head()).unwrap(); std::fs::write(m.r.0.join(format!("models/{n}.gguf.done")), "").unwrap(); }
+    m.start();
+    let body = model(3_000_000, 12);
+    m.site.put(AT, Made { slow: Duration::from_millis(3), ..Made::of(&body) });
+    let id = m.post("/gw/models/download", json!({ "kind": "llm", "url": URL })).await.1["id"].as_str().unwrap().to_string();
+    let own = format!("/api/v1/downloads/{id}");
+    let all = ["/gw/models/download", "/gw/models/cancel", "/gw/models/use", "/gw/models/rename", "/gw/models/upload?kind=llm&name=x.gguf", "/gw/models/look?name=x.gguf&size=9", "/gw/models/label", "/gw/models/context", "/gw/models/engine-delete", "/gw/models/fit/install", "/gw/models/fit/catalog", "/gw/models/fit/weekly", "/gw/models/something-new", "/gw/picker/install", "/gw/picker/install-audio", "/gw/picker/skip", "/api/v1/downloads", "/api/v1/downloads/clear", "/api/v1/models/open", "/api/v1/models/something-new", "/api/v1/network", "/gw/models/delete"].map(String::from).into_iter()
+        .chain(["pause", "go-on", "stop", "clear"].map(|a| format!("{own}/{a}"))).chain(["/GW/Models/Delete", "/gw/%6Dodels/delete", "/gw//models/delete", "/gw/./models/delete", "/gw/x/../models/delete", "/gw%2Fmodels%2Fdelete", "/gw/x/%2e%2e/models/delete"].map(String::from)).collect::<Vec<_>>();
+    let gone = json!({ "kind": "llm", "paths": ["mine.gguf"], "force": true, "mode": "sideways" });
+    for (who, h) in &WHO[2..] {
+        for path in &all {
+            let (c, a) = m.ask_as(h, "POST", path, gone.clone()).await;
+            assert!(c == 403 && a["error"].is_string(), "{who} {path}: {c} {a}");
+        }
+        for path in ["/api/v1/connections"] { assert_eq!(m.ask_as(h, "GET", path, Value::Null).await.0, 403, "{who} {path}"); }
+    }
+    assert!(m.file("models/mine.gguf").is_some() && m.see(&id).await["state"] != "stopped", "nothing was touched");
+    // What the owner downloads, and from where, is the owner's: not in the lists, not in the stream, not in what the mode would change.
+    let (friend, phone) = (WHO[2].1, WHO[1].1);
+    for path in ["/api/v1/downloads", "/gw/models", "/api/v1/network"] {
+        let t = m.ask_as(friend, "GET", path, Value::Null).await;
+        assert!(t.0 == 200 && !t.1.to_string().contains("Some model"), "{path}: {t:?}");
+        assert!(m.ask_as(phone, "GET", path, Value::Null).await.1.to_string().contains("Some model"), "{path}");
+    }
+    assert!(m.stream(phone).await.contains("Some model") && !m.stream(friend).await.contains("Some model"));
+    // The owner's phone may do it all but take an engine's own files away; the computer itself may do that too.
+    for (who, h) in &WHO[..2] {
+        for path in all.iter().filter(|p| !p.contains("something-new") && !p.to_lowercase().contains("delete") && !p.contains("stop") && !p.contains("cancel") && !p.contains("clear")) {
+            let c = m.ask_as(h, "POST", path, json!({ "mode": "sideways" })).await.0;
+            assert!(c != 403, "{who} {path}: {c}");
+        }
+        let c = m.ask_as(h, "POST", "/gw/models/engine-delete", json!({ "key": "voice", "dir": "x" })).await.0;
+        assert_eq!(c == 403, *who == "phone", "{who}: {c}");
+    }
+    assert_eq!(m.ask_as(phone, "POST", "/gw/models/delete", gone).await.0, 200);
+    assert!(m.file("models/mine.gguf").is_none());
+    assert_eq!(m.ask_as(phone, "POST", &format!("{own}/stop"), Value::Null).await.0, 200);
 }

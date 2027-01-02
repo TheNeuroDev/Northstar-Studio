@@ -2,7 +2,7 @@
 //! in northstar/deep-pass/builders-list-jan2.md. In Offline first the switches in ROWS go off and are remembered, downloads are held, and
 //! models come as files only. Back in Connected everything is as it was, and nothing is turned on that nobody chose.
 //! config\network.json: `mode`, and in `was` the switches that Offline first turned off.
-use crate::{Door, access::Caller, data::{json, read_file}, engines::routes::say, fetch::Fetch, files, log, models::{config, find::language}};
+use crate::{Door, data::{json, read_file}, engines::routes::say, fetch::Fetch, files, log, models::{config, find::language}};
 use axum::{body::Body, http::{Method, Request, Response}};
 use http_body_util::{BodyExt, Limited};
 use serde_json::{Map, Value, json};
@@ -71,14 +71,12 @@ async fn change(root: &Path, f: Option<&Arc<Fetch>>, off: bool) -> Result<(), St
 }
 /// What every open page hears at once.
 pub fn tell(door: &Door) { door.live.say("network", &json!({ "mode": if offline(&door.settings.root) { "offline" } else { "connected" } })); }
-pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Response<Body> {
+pub async fn serve(door: &Arc<Door>, own: bool, req: Request<Body>) -> Response<Body> {
     let (root, f) = (door.settings.root.clone(), door.fetch.as_ref());
-    let own = match who { Caller::Owner => true, Caller::Tailnet { login } => !login.is_empty() && *login == door.settings.rules().tailnet_owner, Caller::Unknown => cfg!(debug_assertions), _ => false };
     match *req.method() {
         // What the owner downloads is nobody else's business.
         Method::GET if !own => return say(200, &json!({ "mode": if offline(&root) { "offline" } else { "connected" } })),
         Method::GET => {}
-        Method::POST if !own => return files::problem(403, "Only the owner of this PC can change the network mode."),
         Method::POST => {
             let Ok(b) = Limited::new(req.into_body(), 4096).collect().await else { return files::problem(413, "Request too large.") };
             let off = match json::read(&b.to_bytes()).as_ref().and_then(|(v, _)| v.get("mode")).and_then(Value::as_str) { Some("offline") => true, Some("connected") => false, _ => return files::problem(400, "mode must be connected or offline.") };

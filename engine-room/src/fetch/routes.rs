@@ -15,10 +15,13 @@ pub fn mine(door: &Door, path: &str) -> Option<Arc<Fetch>> {
     let path = path.to_ascii_lowercase();
     door.fetch.clone().filter(|_| path == HERE || path.starts_with("/api/v1/downloads/") || path == "/gw/models/download" || path == "/gw/models/cancel")
 }
-pub async fn serve(door: &Arc<Door>, f: Arc<Fetch>, req: Request<Body>) -> Response<Body> {
+pub async fn serve(door: &Arc<Door>, f: Arc<Fetch>, own: bool, req: Request<Body>) -> Response<Body> {
     let path = req.uri().path().to_string();
     let low = path.to_ascii_lowercase();
-    match *req.method() { Method::GET if low == HERE => return match f.list().await { Ok(l) => say(200, &l), Err(e) => broken(&e) }, Method::POST => {}, _ => return files::problem(405, "method") }
+    match *req.method() {
+        // What the owner downloads, and from where, is nobody else's business.
+        Method::GET if low == HERE && !own => return say(200, &json!({ "list": [], "free": null })),
+        Method::GET if low == HERE => return match f.list().await { Ok(l) => say(200, &l), Err(e) => broken(&e) }, Method::POST => {}, _ => return files::problem(405, "method") }
     if let Some((id, what)) = path.get(HERE.len() + 1..).and_then(|r| r.split_once('/')) {
         let what = match what { "pause" => Act::Pause, "go-on" => Act::GoOn, "stop" => Act::Stop, "clear" => Act::Clear, _ => return files::problem(404, "not found") };
         return act(&f, id, what).await;
