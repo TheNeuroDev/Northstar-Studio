@@ -369,7 +369,7 @@ This repo is the public template; the owner's real Northstar is separate and may
 | a model slot, profile or download script | `docs/INSTALL-MODELS.md`, the table in section 7, `desktop\tools\download-gguf.ps1` |
 | a setting or secret location | `docs/SECRETS.md`, the matching `*.example.json` |
 | install steps or prerequisites | `docs/INSTALL.md`, `scripts\install.ps1` (the one-step installer) and the README Setup section |
-| anything Northstar puts on the PC (a folder, task, user, setting) | `tools\uninstall.ps1`, so it is removed again |
+| anything Northstar puts on the PC (a folder, task, user, setting) | `tools\uninstall.ps1`, so it is removed again. A new kind of file in Studio, Chats or Data: its name in `$StoreNames` there, or "delete my files" leaves it. The script runs as administrator: it reads only JSON from the engine folder and runs nothing in it |
 | a gateway endpoint | the header comment of `desktop\gateway.ps1` and section 8 |
 
 Every time, before you commit and push:
