@@ -203,6 +203,19 @@ fn music(root: &Path) -> Told<Spec> {
     Ok(Spec { name: "music", title: "The music engine", exe, args: ["-u", "-c", "from acestep.api_server import main; main()", "--host", "127.0.0.1", "--port", PORT].map(String::from).to_vec(), env, folder, log: root.join("logs").join("music-server.log"), ready: "/health", loose: true, within: Duration::from_secs(900), same: format!("music|{}", json::write(&Value::Object(cfg))), model: "ACE-Step 1.5".into(), talks: None, tuned: None })
 }
 
+/// What ACE-Step keeps for itself: a copy of every song, and its words. Studio has its own, in the sealed store, so nobody reads them, and they would
+/// outlive a song that is deleted. The songs go once one is saved, all of it when the engine has ended (it holds the words open until then).
+/// The same as llm-config.ps1's Clear-MusicLeftovers, which the gateway runs at its start: it puts aside once what older versions left, and until
+/// it has said so, nothing here is deleted.
+pub fn music_leaves(root: &Path, ended: bool) {
+    if !root.join("logs").join("music-put-aside.txt").is_file() { return; }
+    let own = root.join("audio").join("ace-step").join(".cache").join("acestep");
+    for d in if ended { ["tmp", "local_redis"].as_slice() } else { ["tmp/api_audio"].as_slice() } {
+        if let Err(e) = std::fs::remove_dir_all(own.join(d)) && e.kind() != std::io::ErrorKind::NotFound { crate::log::line(&format!("the music engine's own files stay for now ({d}: {e})")); }
+        if !ended { let _ = std::fs::create_dir_all(own.join(d)); } // it goes on writing there
+    }
+}
+
 /// A part that is still being installed can have its folder already.
 fn all_in(root: &Path, keys: &[&'static str]) -> Told<()> { match parts::missing(root, keys) { Some(NotIn::Coming(k)) => Err(parts::soon(k)), Some(NotIn::Failed(t)) => Err(t), None => Ok(()) } }
 /// The programs that this needs, in the order they start.
