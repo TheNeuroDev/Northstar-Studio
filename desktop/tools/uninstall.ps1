@@ -21,7 +21,8 @@
 # or beside the engine folder that isn't on Northstar's own list ($Ours), and the repo itself.
 # Every delete goes through Remove-Ours: only what is on the list ($Allowed), never what is held ($Hold), and of a link only
 # the link. An empty folder goes with Remove-Empty, which can't delete anything that is in one.
-# Safe to run again if it stopped half way (it works without the engine folder too). Log: %TEMP%\northstar-uninstall-*.log
+# Safe to run again if it stopped half way: at its first step it writes down in the registry where Northstar is, for the next run, and
+# takes that note away last (Save-Note). It works without the engine folder too. Log: %TEMP%\northstar-uninstall-*.log
 # -Root <engine folder>: where Northstar is, for a copy of this script run from outside it (the page's Uninstall button
 # runs one from %TEMP%, so this script is not inside the folder it deletes). Default: this script's.
 # -State <file>: how it goes, one JSON object a line, for the window that shows it (tools\uninstall-window.ps1) and the page:
@@ -313,14 +314,36 @@ $Ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $Ser.Max
 $AgentUser = 'NorthstarAgent'
 # A JSON object as a table. $null: no such file, or it can't be read as one.
 function Read-Table([string]$f) { try { $d = $Ser.DeserializeObject([IO.File]::ReadAllText($f)); if ($d -is [Collections.IDictionary]) { return $d } } catch {}; return $null }
-# Where yours are: config\paths.json, else the usual places beside the engine folder (in Northstar, when that one is at the top of a
+# ---- The note of a removal that has begun: HKLM\SOFTWARE\Northstar\Uninstall, a value for each engine folder ----
+# The task that says where Northstar is goes early, and paths.json goes with the engine folder. Only an administrator can write there.
+# { engine, real: where it leads when that is a link, paths, agent: what agent-sandbox.json said }.
+$NoteIn = 'LocalMachine'; $NoteKey = 'SOFTWARE\Northstar\Uninstall'
+function Open-Base { return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]$NoteIn, [Microsoft.Win32.RegistryView]::Registry64) }
+function Get-Notes {
+    $b = Open-Base
+    try { $k = $b.OpenSubKey($NoteKey); if ($k) { foreach ($n in $k.GetValueNames()) { $d = $null; try { $d = $Ser.DeserializeObject([string]$k.GetValue($n)) } catch {}; if ($d -is [Collections.IDictionary] -and (Get-Full ([string]$d['engine']))) { $d } }; $k.Close() } } catch {} finally { $b.Close() }
+}
+function Save-Note([string]$engine, [string]$real, $paths, $agent) {
+    $b = Open-Base
+    try { $k = $b.CreateSubKey($NoteKey); $k.SetValue($engine.ToLowerInvariant(), [string](@{ engine = $engine; real = $real; paths = $paths; agent = $agent } | ConvertTo-Json -Compress -Depth 6)); $k.Close() }
+    catch { Say "note: could not write down that this removal has begun: $($_.Exception.GetBaseException().Message)" } finally { $b.Close() }
+}
+function Clear-Note([string]$engine) {
+    $b = Open-Base
+    try {
+        $k = $b.OpenSubKey($NoteKey, $true); if (-not $k) { return }
+        $k.DeleteValue($engine.ToLowerInvariant(), $false); $n = $k.ValueCount; $k.Close()
+        if (-not $n) { $b.DeleteSubKey($NoteKey, $false); $k = $b.OpenSubKey((Split-Path $NoteKey)); if ($k) { $n = $k.ValueCount + $k.SubKeyCount; $k.Close(); if (-not $n) { $b.DeleteSubKey((Split-Path $NoteKey), $false) } } }
+    } catch { Say "note: $($_.Exception.GetBaseException().Message)" } finally { $b.Close() }
+}
+# Where yours are: config\paths.json, else what the note of a removal that stopped half way says, else the usual places beside the engine folder (in Northstar, when that one is at the top of a
 # drive). engine-room\src\settings.rs has the same rule. $null: the file is there and can't be read, so nobody knows where they are; the
 # usual places could be those of another Northstar.
-function Get-Places([string]$root) {
+function Get-Places([string]$root, $note) {
     $up = Split-Path $root; if (-not $up -or (Test-DriveRoot $up)) { $up = "$([IO.Path]::GetPathRoot($root))Northstar" }
     $p = [ordered]@{ code = "$up\Code"; studio = "$up\Studio"; chats = "$up\Chats" }
     $f = "$root\config\paths.json"; $d = Read-Table $f
-    if (-not $d -and (Test-Here $f)) { return $null }
+    if (-not $d) { if (Test-Here $f) { return $null }; if ($note -and $note['paths'] -is [Collections.IDictionary]) { $d = $note['paths'] } }
     if ($d) { foreach ($k in 'code', 'studio', 'chats', 'data') { if ($d.ContainsKey($k) -and ([string]$d[$k]).Trim()) { $p[$k] = ([string]$d[$k]).Trim() } } }
     if (-not $p.Contains('data')) { $up = [IO.Path]::GetDirectoryName($p.chats.TrimEnd('\', '/')); $p.data = if ($up) { Join-Path $up $(if (Test-DriveRoot $up) { 'Northstar Data' } else { 'Data' }) } else { '' } }
     return $p
@@ -401,15 +424,18 @@ Set-Location -LiteralPath $env:TEMP   # a shell sitting inside the engine folder
 
 # Where things are. From the engine's own settings when they are still there, otherwise the documented defaults.
 # The installed engine folder when this script doesn't run from inside it: the folder the "Northstar Gateway" task
-# starts gateway.ps1 from (install.ps1 -Folder can put it anywhere), else an older setup's C:\AI (Northstar's files,
+# starts gateway.ps1 from (install.ps1 -Folder can put it anywhere), else the one that a removal which stopped half way has
+# written down, else an older setup's C:\AI (Northstar's files,
 # or its link to C:\Northstar\Engine), else the default C:\Northstar\Engine.
 function Find-Engine {
     $arg = [string](@((Get-ScheduledTask -TaskName 'Northstar Gateway' -ErrorAction SilentlyContinue).Actions) | Select-Object -First 1).Arguments
     if ($arg -match '-File\s+"?([A-Za-z]:\\[^"]*?)\\gateway\.ps1') { return $Matches[1] }
+    if ($notes.Count) { return [string]$notes[0]['engine'] }
     $ai = Get-Item -LiteralPath 'C:\AI' -ErrorAction SilentlyContinue
     if ($ai -and ((Test-Path -LiteralPath 'C:\AI\gateway.ps1') -or ([string]@($ai.Target)[0]).TrimEnd('\') -eq 'C:\Northstar\Engine')) { return 'C:\AI' }
     return 'C:\Northstar\Engine'
 }
+$notes = @(Get-Notes)
 $told = [bool]$Root   # then that one and no other, also when it is half gone already
 if (-not $Root) {
     $Root = Split-Path -Parent $PSScriptRoot
@@ -417,28 +443,33 @@ if (-not $Root) {
     if ((Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Root) 'Install.cmd')) -or -not @('gateway.ps1', 'uninstalling.txt' | Where-Object { Test-Path -LiteralPath "$Root\$_" }).Count) { $Root = Find-Engine }
 }
 $NorthstarRoot = $Root.TrimEnd('\')
-$paths = Get-Places $NorthstarRoot
+# Has a removal of this one begun? Then what it wrote down counts where the files are gone already; with the gateway still there nothing is.
+$note = @($notes | Where-Object { [string]$_['engine'] -eq $NorthstarRoot -and ((Test-Path -LiteralPath "$NorthstarRoot\uninstalling.txt") -or -not (Test-Path -LiteralPath "$NorthstarRoot\gateway.ps1")) })[0]
+$paths = Get-Places $NorthstarRoot $note
 if (-not $paths) {
     $why = "$NorthstarRoot\config\paths.json can't be read, so the location of your files is unknown. Nothing was changed. Correct that file, then run the uninstaller again."
     Tell ([ordered]@{ end = 'no'; why = $why }); Write-Output $why; exit 1
 }
-$sb = Read-Table "$NorthstarRoot\config\agent-sandbox.json"; if ($sb -and -not ($sb.ContainsKey('sid') -and $sb['sid'])) { $sb = $null }   # the agent's account, and where it has rules
+$sb = Read-Table "$NorthstarRoot\config\agent-sandbox.json"; if (-not $sb -and $note) { $sb = $note['agent'] }; if ($sb -and -not ($sb.ContainsKey('sid') -and $sb['sid'])) { $sb = $null }   # the agent's account, and where it has rules
 $engItem = Get-Item -LiteralPath $NorthstarRoot -ErrorAction SilentlyContinue
 $eng = $null; $link = $null
 if ($engItem) { $t = $engItem.Target; if ($t) { $eng = @($t)[0]; $link = $engItem.FullName } else { $eng = $engItem.FullName } }
+elseif ($note -and (Test-Folder ([string]$note['real']))) { $eng = [string]$note['real'] }
 elseif (-not $told -and (Test-Path -LiteralPath 'C:\Northstar\Engine')) { $eng = 'C:\Northstar\Engine' }
 $eng = Get-Full ([string]$eng); $odd = ''
-# Is that Northstar's? Its gateway is in it, or the note that a removal has begun there. Any other folder is left alone.
+# Is that Northstar's? Its gateway is in it, or a removal has begun there. Any other folder is left alone.
 if ($eng -and -not (Test-Path -LiteralPath "$eng\gateway.ps1") -and -not (Test-Path -LiteralPath "$eng\uninstalling.txt")) {
-    if (@(Get-ChildItem -LiteralPath $eng -Force -ErrorAction SilentlyContinue | Where-Object { Test-Ours $_.Name }).Count) { Write-Output "note: $eng has no gateway.ps1, so it doesn't look like Northstar's engine folder and is left alone"; $odd = $eng }
-    $eng = ''; $link = $null
+    $rest = [bool]@(Get-ChildItem -LiteralPath $eng -Force -ErrorAction SilentlyContinue | Where-Object { Test-Ours $_.Name }).Count
+    if ($rest -and -not $note) { Write-Output "note: $eng has no gateway.ps1, so it doesn't look like Northstar's engine folder and is left alone"; $odd = $eng }
+    if (-not $rest -or -not $note) { $eng = ''; $link = $null }
 }
+$at = if ($eng) { $eng } elseif ($note) { $x = Get-Full ([string]$note['real']); if ($x) { $x } else { $NorthstarRoot } } else { '' }   # where it is, or was
 # The folder that holds the engine, Studio, Chats and Code: the engine folder's parent, else Studio's. Never a drive root:
 # a plain C:\AI folder (not a link to C:\Northstar\Engine) has C:\ as its parent, and the steps below reset permissions
 # on this folder (and delete it when it is empty). $null when both are at a drive root.
 $studio = Get-Full $paths.studio
-$home2 = @($(if ($eng) { Split-Path $eng }), $(if ($studio) { Split-Path $studio })) | Where-Object { -not (Test-DriveRoot $_) } | Select-Object -First 1
-$keep = if ($eng -and (Test-DriveRoot (Split-Path $eng))) { "$([IO.Path]::GetPathRoot($eng))Northstar" } elseif ($home2) { $home2 } else { 'C:\Northstar' }   # the -kept folders go in here, on the engine's own drive
+$home2 = @($(if ($at) { Split-Path $at }), $(if ($studio) { Split-Path $studio })) | Where-Object { -not (Test-DriveRoot $_) } | Select-Object -First 1
+$keep = if ($at -and (Test-DriveRoot (Split-Path $at))) { "$([IO.Path]::GetPathRoot($at))Northstar" } elseif ($home2) { $home2 } else { 'C:\Northstar' }   # the -kept folders go in here, on the engine's own drive
 # Written whole first: "D:\." is the top of a drive too. A whole drive, or a place that is not on one (a network folder), is left alone:
 # nothing in it is deleted and no right of it is changed.
 $mine = @(@($paths.studio, $paths.chats, $paths.data, $paths.code) | ForEach-Object { Get-Full $_ } | Where-Object { $_ -and -not (Test-DriveRoot $_) } | Select-Object -Unique)
@@ -486,6 +517,10 @@ $serve = @(); if ($tsStatus -match '127\.0\.0\.1:1240') { $serve += 443 }; if ($
 $agentExists = [bool](Get-LocalUser $AgentUser -ErrorAction SilentlyContinue)
 $others = @(if ($eng) { Get-ChildItem -LiteralPath $eng -Force -ErrorAction SilentlyContinue | Where-Object { -not (Test-Ours $_.Name) } | ForEach-Object { $_.FullName } })
 if ($DeleteMyFiles) { $DeleteModels = $true }
+# Nothing says "removed" that was never found: no folder of Northstar's, and no note of one. What it had set up in Windows can be there all the same.
+$found = [bool]($eng -or $note)
+$traces = [bool]($tasks.Count -or $fw.Count -or $agentExists -or $serve.Count -or $lnks.Count -or $ocDirs.Count -or (Test-Here $setup) -or (Test-Here $window))
+$elsewhere = if ($told) { '' } else { ' If Northstar is installed in another folder, run the uninstaller with -Root and its Engine folder.' }
 # What lies in the engine folder and is yours goes into $keep, under these names. (A removal that stopped half way has moved it already.)
 $KeptNames = [ordered]@{ 'voices-kept' = 'The voices you cloned'; 'code-skills-kept' = 'Your own Code skills'; 'agent-profile-kept.md' = 'Your profile for Code''s agent'; 'code-chats-kept' = 'Your chats with Code'; 'models-kept' = 'Your models' }
 # From, to (in $keep).
@@ -521,6 +556,8 @@ if ($DeleteMyFiles) { Write-Output "  YOUR FILES, DELETED PERMANENTLY: what the 
 elseif ($DeleteModels) { Write-Output '  YOUR MODELS ARE DELETED PERMANENTLY' }
 Write-Output "  your files are KEPT: $(if ($stays.Count) { $stays -join ', ' } else { 'none' })"
 
+if (-not $found) { Write-Output "No Northstar folder was found on this PC.$elsewhere" }
+
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; exit 0 }
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Tell ([ordered]@{ end = 'no'; why = 'Uninstalling requires administrator permission. Nothing was changed.' })
@@ -552,6 +589,7 @@ $steps = @(
     @('agent', 'The separate Windows account of Code''s agent (this can take some minutes)'),
     @('look', 'A last look for anything left behind')
 ) | Where-Object { switch ($_[0]) { 'keep' { -not $DeleteMyFiles } 'models' { [bool]$DeleteModels } 'mine' { [bool]$DeleteMyFiles } 'agent' { $hasAgent } default { $true } } }
+if ($found) { Save-Note $NorthstarRoot $at $paths $sb }
 Tell ([ordered]@{ plan = @($steps | ForEach-Object { [ordered]@{ key = $_[0]; text = $_[1] } }) })
 
 # Stop everything first, so no file is held open.
@@ -671,9 +709,12 @@ foreach ($p in $others) { if (Test-Here $p) { Note-Kept 'Not Northstar''s, so it
 Finish 'look'
 
 if ($Left.Count) { Write-Output "NOT fully removed (a file may be in use; restart the PC and run this again): $(@($Left | ForEach-Object { "$($_.what) ($($_.why))" }) -join '; ')" }
-else { Write-Output "Northstar is removed. Log: $log" }
+elseif ($found) { Write-Output "Northstar is removed. Log: $log" }
+elseif ($traces) { Write-Output "No Northstar folder was found on this PC. What Northstar had set up in Windows was removed.$elsewhere Log: $log" }
+else { Write-Output "No Northstar was found on this PC, so nothing was removed.$elsewhere Log: $log" }
 if ($Kept.Count) { Write-Output 'Still here, because it is yours:'; foreach ($x in $Kept) { Write-Output "  $($x.name): $($x.path)" } }
 if ($Left.Count) { Write-Output "log: $log" }
-Tell ([ordered]@{ end = $(if ($Left.Count) { 'part' } else { 'good' }); kept = @($Kept.ToArray()); left = @($Left.ToArray()); home = $(if ($home2 -and (Test-Path -LiteralPath $home2)) { [string]$home2 } else { '' }); log = $log })
+if ($found -and -not $Left.Count) { Clear-Note $NorthstarRoot }   # last: until here a run that stops is carried on by the next
+Tell ([ordered]@{ end = $(if ($Left.Count) { 'part' } else { 'good' }); found = $found; kept = @($Kept.ToArray()); left = @($Left.ToArray()); home = $(if ($home2 -and (Test-Path -LiteralPath $home2)) { [string]$home2 } else { '' }); log = $log })
 Stop-Transcript | Out-Null
 exit $(if ($Left.Count) { 1 } else { 0 })
