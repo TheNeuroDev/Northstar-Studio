@@ -154,15 +154,18 @@ function Remove-Known([string]$kind, [string]$dir, [string]$name) {
     if (-not (Test-Folder $dir)) { return }
     if (Test-Link $dir) { Note-Kept "$name, in a folder that Northstar only had a link to" ([string]@((Get-Item -LiteralPath $dir -Force).Target)[0]); Allow $dir; Remove-Ours $dir; return }
     Allow $dir; $n = 0
-    foreach ($f in @(Get-OwnFiles $kind $dir)) { Remove-Ours $f -Quiet; if (-not (Test-Here $f)) { $n++ } }
+    # The gallery's lists go last, and only when all that they name is gone: a run that stopped, or a picture in use, needs them the next time.
+    $own = @(Get-OwnFiles $kind $dir); $lists = @(if ($kind -eq 'studio') { $own | Where-Object { $_.Substring($dir.Length + 1) -match $StoreNames.studio } })
+    foreach ($f in @($own | Where-Object { $lists -notcontains $_ })) { Remove-Ours $f -Quiet; if (-not (Test-Here $f)) { $n++ } }
+    if ($n -eq $own.Count - $lists.Count) { foreach ($f in $lists) { Remove-Ours $f -Quiet; $n++ } }
     Say "files removed from ${dir}: $n"
     Remove-EmptyIn $dir
 }
 # What is still in it, unless it was named already. $but: others of these folders, when one lies in another.
-function Show-Rest([string]$dir, [string]$name, [string[]]$but) {
+function Show-Rest([string]$kind, [string]$dir, [string]$name, [string[]]$but) {
     if (-not (Test-Folder $dir) -or (Test-Link $dir)) { return }
     $but = @($but | Where-Object { $_ -ne $dir -and (Test-In $_ $dir) })
-    $rest = @(Get-Files $dir | Where-Object { $f = $_; -not @($Left | Where-Object { $_.path -eq $f }).Count -and -not @($but | Where-Object { Test-In $f $_ }).Count })
+    $rest = @(Get-Files $dir | Where-Object { $f = $_; -not ($kind -eq 'studio' -and $f.Substring($dir.Length + 1) -match $StoreNames.studio) -and -not @($Left | Where-Object { $_.path -eq $f }).Count -and -not @($but | Where-Object { Test-In $f $_ }).Count })
     if (-not $rest.Count) { return }
     Note-Kept "$($rest.Count) $(if ($rest.Count -eq 1) { 'file' } else { 'files' }) in the $name folder that Northstar did not create" $dir
     foreach ($f in @($rest | Select-Object -First 50)) { Say "kept, not created by Northstar: $f" }
@@ -337,9 +340,9 @@ function Clear-Note([string]$engine) {
         if (-not $n) { $b.DeleteSubKey($NoteKey, $false); $k = $b.OpenSubKey((Split-Path $NoteKey)); if ($k) { $n = $k.ValueCount + $k.SubKeyCount; $k.Close(); if (-not $n) { $b.DeleteSubKey((Split-Path $NoteKey), $false) } } }
     } catch { Say "note: $($_.Exception.GetBaseException().Message)" } finally { $b.Close() }
 }
-# Where yours are: config\paths.json, else what the note of a removal that stopped half way says, else the usual places beside the engine folder (in Northstar, when that one is at the top of a
-# drive). engine-room\src\settings.rs has the same rule. $null: the file is there and can't be read, so nobody knows where they are; the
-# usual places could be those of another Northstar.
+# Where yours are: config\paths.json, else what the note of a removal that stopped half way says, else the usual places beside the engine
+# folder (in Northstar, when that one is at the top of a drive). engine-room\src\settings.rs has the same rule. $null: the file is there and
+# can't be read, so nobody knows where they are; the usual places could be those of another Northstar.
 function Get-Places([string]$root, $note) {
     $up = Get-Up $root; if (-not $up -or (Test-DriveRoot $up)) { $up = "$([IO.Path]::GetPathRoot($root))Northstar" }
     $p = [ordered]@{ code = "$up\Code"; studio = "$up\Studio"; chats = "$up\Chats" }
@@ -552,7 +555,7 @@ Show 'test kit' (@($e2e) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'shortcuts' ($lnks.FullName)
 if ($others.Count) { Show 'left where it is' $others }
 if ($alone.Count) { Show 'left alone' @($alone | ForEach-Object { "$_ (a whole drive, or not on a drive of this PC)" }) }
-$stays = @(if ($DeleteMyFiles) { Get-Full $paths.code } else { $mine; $move | Where-Object { Test-Path -LiteralPath $_[0] } | ForEach-Object { "$keep\$($_[1])" } }) + @(if (-not $DeleteModels) { "models in $keep\models-kept"; $hfOurs } elseif (-not $hfKnown) { $hfOurs }) + @($ocData | Where-Object { Test-Path -LiteralPath $_ })
+$stays = @(if ($DeleteMyFiles) { $paths.code } else { $mine; $move | Where-Object { Test-Path -LiteralPath $_[0] } | ForEach-Object { "$keep\$($_[1])" } }) + @(if (-not $DeleteModels) { "models in $keep\models-kept"; $hfOurs } elseif (-not $hfKnown) { $hfOurs }) + @($ocData | Where-Object { Test-Path -LiteralPath $_ })
 if ($DeleteMyFiles) { Write-Output "  YOUR FILES, DELETED PERMANENTLY: what the gallery lists in $($paths.studio), chats and memory in $($paths.chats), the store in $($paths.data), models, cloned voices, Code skills and profile, Code chat history. Other files in those folders are kept." }
 elseif ($DeleteModels) { Write-Output '  YOUR MODELS ARE DELETED PERMANENTLY' }
 Write-Output "  your files are KEPT: $(if ($stays.Count) { $stays -join ', ' } else { 'none' })"
@@ -656,7 +659,7 @@ if ($DeleteMyFiles) {
     Begin 'mine'
     $three = @(foreach ($x in @('studio', 'Studio'), @('chats', 'Chats'), @('data', 'Data')) { $d = Get-Full $paths[$x[0]]; if ($mine -contains $d) { , @($x[0], $d, $x[1]) } })
     foreach ($x in $three) { Remove-Known $x[0] $x[1] $x[2] }
-    foreach ($x in $three) { Show-Rest $x[1] $x[2] $mine }
+    foreach ($x in $three) { Show-Rest $x[0] $x[1] $x[2] $mine }
     Finish 'mine'
 }
 if ($eng) {
