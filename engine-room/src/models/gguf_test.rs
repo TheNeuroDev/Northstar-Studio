@@ -168,7 +168,7 @@ fn the_long_word_list_and_models_in_parts() {
     std::fs::write(&p, whole.head()).unwrap();
     assert_eq!(k.read(&p), k.read(&p));
     std::fs::write(&p, "a web page").unwrap();
-    assert_eq!(k.read(&p).unwrap_err(), "This is not a model file (GGUF).");
+    assert_eq!(k.read(&p).unwrap_err(), "Not a GGUF model file.");
     std::fs::remove_dir_all(d).unwrap();
 }
 /// Whatever a file says, the answer comes at once and nothing is set aside for it.
@@ -183,7 +183,7 @@ fn a_file_that_lies_does_no_harm() {
     let size = |ne: &[u64], k: u32| { let mut m = Made::new("llama", &[("block_count", V::N(1))]); m.t.push(("x".into(), vec![1], 0)); let mut b = m.head(); b.truncate(b.len() - 24); b.extend((ne.len() as u32).to_le_bytes()); for d in ne { b.extend(d.to_le_bytes()); } b.extend(k.to_le_bytes()); b.extend(0u64.to_le_bytes()); parse(&b, None) };
     assert_eq!(size(&[8], 0).unwrap().rest, 32);
     assert!(size(&[u64::MAX, 2], 0).is_err() && size(&[1 << 62], 0).is_err() && size(&[1, 1, 1, 1, 1], 0).is_err());
-    assert_eq!(size(&[8], 99), Err(No::Bad("This model is packed in a way that is newer than Northstar.".into())));
+    assert_eq!(size(&[8], 99), Err(No::Bad("Unsupported quantization format. Update Northstar.".into())));
     assert!(matches!(parse(&Made::new("llama", &[("block_count", V::N(u32::MAX))]).head(), None), Err(No::Bad(_))));
     assert!(matches!(parse(b"<html>nothing here</html>", None), Err(No::Bad(_))));
     // Cut anywhere, or one byte changed anywhere: an answer, never a crash. A step that is no multiple of the usual lengths.

@@ -288,7 +288,7 @@ async fn find_once_for_two_and_forget_after_a_day() {
     picks(&f, "video").await;
     assert!(f.order(id, &json!({})).await.is_ok(), "another feature's search leaves this one's picks");
     f.older(DAY + Duration::from_secs(1));
-    assert_eq!(f.order(id, &json!({})).await.unwrap_err(), (404, "That pick is out of date. Search again.".into()));
+    assert_eq!(f.order(id, &json!({})).await.unwrap_err(), (404, "This result has expired. Search again.".into()));
     assert_eq!(f.order("made up", &json!({})).await.unwrap_err().0, 404);
     picks(&f, "image").await;
     assert_eq!(m.times("/api/models/leejet/Z-Image-Turbo-GGUF/tree/"), 2);

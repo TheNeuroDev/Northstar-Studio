@@ -115,7 +115,7 @@ async fn silence_counts_as_a_dropped_connection() {
     let r = w.start();
     let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
     let d = r.until(&id, |d| !d["trying"].is_null()).await;
-    assert_eq!(d["trying"]["why"], "Nothing arrived for a while.");
+    assert_eq!(d["trying"]["why"], "The connection timed out.");
     w.site.change(PA, |m| m.slow = Duration::ZERO);
     r.state(&id, "done").await;
     assert_eq!(w.file("a.gguf").unwrap(), body);
@@ -409,7 +409,7 @@ fn speed_and_time_left_are_measured_or_not_told() {
     assert_eq!(told(Some(1_000_000_000), State::Getting, &now(&[(300, 1_000_000)], 9_000_000)), (None, None), "too early to tell");
     assert_eq!(told(Some(1_000_000_000), State::Getting, &now(&[(9000, 1_000_000), (6000, 90_000_000)], 90_000_000)), (Some(0), None), "nothing for six seconds: that is told, and no time is made up");
     assert_eq!(told(Some(1_000_000_000), State::Checking, &moving), (None, None));
-    assert_eq!(told(Some(1_000_000_000), State::Getting, &Now { trying: Some(("The connection dropped.".into(), 1)), ..moving.clone() }), (None, None), "it waits to try again");
+    assert_eq!(told(Some(1_000_000_000), State::Getting, &Now { trying: Some(("Connection lost.".into(), 1)), ..moving.clone() }), (None, None), "it waits to try again");
 }
 #[test]
 fn a_full_disk_is_told_from_a_broken_one() {

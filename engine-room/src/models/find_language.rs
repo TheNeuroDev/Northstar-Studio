@@ -23,10 +23,10 @@ pub type Rule = fn(Room, &About) -> Suits;
 /// Used until fit.rs' own rule for language models is handed in (Finder::language). Coarse: the files, a tenth more, and 1 GB for a short chat.
 pub fn coarse(room: Room, m: &About) -> Suits {
     let need = m.bytes + m.bytes / 10 + (1 << 30);
-    let (runs, why) = if m.bytes == 0 || (room.card == 0 && room.ram == 0) { (Runs::No, "Its size is not known, so nobody can say how it runs here.") }
-        else if need <= room.card { (Runs::Well, "It fits on your graphics card.") }
-        else if need <= room.card + room.ram.saturating_sub(4 << 30) { (Runs::Slowly, "Part of it has to wait in your computer's memory, so answers come slower.") }
-        else { (Runs::No, "It is too big for this computer's memory.") };
+    let (runs, why) = if m.bytes == 0 || (room.card == 0 && room.ram == 0) { (Runs::No, "Unknown size. Performance cannot be estimated.") }
+        else if need <= room.card { (Runs::Well, "Fits in VRAM.") }
+        else if need <= room.card + room.ram.saturating_sub(4 << 30) { (Runs::Slowly, "Partly offloaded to RAM. Responses are slower.") }
+        else { (Runs::No, "Exceeds the available memory.") };
     Suits { runs, why: why.into(), contexts: Vec::new() }
 }
 /// Bytes of a model of so many billion parameters, from how far it was made smaller.
@@ -72,8 +72,8 @@ pub fn age(p: &Path) -> Option<Duration> { std::fs::metadata(p).ok()?.modified()
 /// Keeps a list that came from the internet, once it is one. How many models are in it.
 pub fn keep_list(root: &Path, b: &[u8]) -> Result<usize, String> {
     let l = values(b);
-    if l.len() < 1000 || l.iter().any(|(_, v)| !v.starts_with(b"{") || serde_json::from_slice::<Value>(v).is_err()) { return Err(format!("llmfit's model list looks wrong ({} models). The old one was kept.", l.len())); }
-    write_whole(&folder(root).join("catalog.json"), b).map_err(|e| format!("The model list can't be saved: {e}"))?;
+    if l.len() < 1000 || l.iter().any(|(_, v)| !v.starts_with(b"{") || serde_json::from_slice::<Value>(v).is_err()) { return Err(format!("The llmfit model list is invalid ({} models). The previous list was kept.", l.len())); }
+    write_whole(&folder(root).join("catalog.json"), b).map_err(|e| format!("The model list could not be saved: {e}"))?;
     Ok(l.len())
 }
 
@@ -92,7 +92,7 @@ pub async fn run(exe: &Path, args: &[String], env: &[(&str, PathBuf)], within: D
     let work = async { tokio::try_join!(read(out, most), read(err, 1 << 20), child.wait()) };
     let r = tokio::time::timeout(within, work).await;
     group.end();
-    let (out, err, code) = r.map_err(|_| format!("{name} took longer than {} seconds, so it was stopped.", within.as_secs()))?.map_err(|e| format!("{name} failed: {e}."))?;
+    let (out, err, code) = r.map_err(|_| format!("{name} did not finish within {} seconds and was stopped.", within.as_secs()))?.map_err(|e| format!("{name} failed: {e}."))?;
     if !code.success() { return Err(format!("{name} failed: {}", String::from_utf8_lossy(&err).trim().chars().take(500).collect::<String>())); }
     Ok(out)
 }
@@ -124,7 +124,7 @@ pub struct Model { pub shown: Value, pub open: Option<bool> }
 pub fn read(b: &[u8], room: Room, rule: Rule, open: &super::open::Open) -> Result<(Value, Vec<Model>), String> {
     let top = values(b);
     let part = |k: &[u8]| top.iter().find(|(n, _)| *n == k).map(|(_, v)| *v);
-    let system: Value = part(b"\"system\"").and_then(|v| serde_json::from_slice(v).ok()).filter(Value::is_object).ok_or("llmfit answered without a report on this computer, so nothing could be rated. Try again.")?;
+    let system: Value = part(b"\"system\"").and_then(|v| serde_json::from_slice(v).ok()).filter(Value::is_object).ok_or("llmfit returned no hardware report. Retry.")?;
     let mut l = Vec::new();
     for (_, v) in values(part(b"\"models\"").unwrap_or_default()) {
         let Ok(m) = serde_json::from_slice::<Value>(v) else { continue };

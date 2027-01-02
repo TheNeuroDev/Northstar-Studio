@@ -128,7 +128,7 @@ fn by_names(l: &[String]) -> Said {
 /// POST /gw/models/look?name=&size=&for=&kind=&folder= with the first bytes of a file as they are: what it is and where it would go, before
 /// all of it is sent. {"more": n}: send the first n bytes.
 pub fn look(name: &str, head: &[u8], all: Option<u64>, feature: &str, kind: &str, folder: &str) -> Value {
-    if head.len() >= 64 && crate::fetch::work::looks_right(name, head).is_err() { return json!({ "ok": false, "error": "That is not a model file, whatever its name says." }); }
+    if head.len() >= 64 && crate::fetch::work::looks_right(name, head).is_err() { return json!({ "ok": false, "error": "The file content is not a model file." }); }
     let said = of(name, head, all);
     if let Said::More(n) = said { return json!({ "more": n }); }
     match goes(said, feature, kind, folder) {

@@ -8,7 +8,7 @@
 'use strict';
 const Suggest = (() => {
   const G = 1073741824, sz = b => b < G ? Math.max(1, Math.round(b / 1048576)) + ' MB' : (b / G).toFixed(b >= 10 * G ? 0 : 1) + ' GB';
-  const size = b => typeof b !== 'number' ? 'Size not known yet' : b ? sz(b) + ' download' : 'Already on this computer';
+  const size = b => typeof b !== 'number' ? 'Size unknown' : b ? sz(b) + ' download' : 'Installed';
   // The size stands out, the rest of the line doesn't.
   function sizeLine(line, bytes, bits, about) { line.replaceChildren(el('b', null, typeof bytes !== 'number' && about ? `about ${sz(about)}` : size(bytes)), ...bits.filter(Boolean).map(x => ' · ' + x)); return line; }
   // "Runs well", "Runs, but slowly" or "Not recommended", and the sentence that says why. set() changes it in place.
@@ -18,9 +18,9 @@ const Suggest = (() => {
     set(state, why); box.append(tag, line); return { box, set };
   }
   // What a model can take in beside words: one small icon each, beside the name and never part of it.
-  const TAKES = { pictures: ['Can look at pictures', '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-4 3 2 4-4 4 4"/>'],
-                  video: ['Can watch video', '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10.5l6-3v9l-6-3z"/>'],
-                  audio: ['Can listen', '<path d="M5 10v4M9 7v10M13 4v16M17 8v8M21 11v2"/>'] };
+  const TAKES = { pictures: ['Image input', '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-4 3 2 4-4 4 4"/>'],
+                  video: ['Video input', '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10.5l6-3v9l-6-3z"/>'],
+                  audio: ['Audio input', '<path d="M5 10v4M9 7v10M13 4v16M17 8v8M21 11v2"/>'] };
   function icons(m) {
     const l = Array.isArray(m.takes) ? m.takes.filter(k => Object.hasOwn(TAKES, k)) : []; if (!l.length) return '';
     const box = el('span', 'fit-takes');
@@ -47,12 +47,12 @@ const Suggest = (() => {
   function choose(v) {
     if (v === open) return;
     open = v; presses++; shown();
-    post('/api/v1/models/open', { open: v }).catch(e => toast('This choice could not be kept for the next time: ' + e.message, 'error', 5200));
+    post('/api/v1/models/open', { open: v }).catch(e => toast('The selection could not be saved: ' + e.message, 'error', 5200));
   }
   // draw() is called when it changes, here or in another list on the page. hear(answer) takes over what the server says; it stays
   // hidden with an older server, which can't tell the two apart.
   function openSwitch(draw) {
-    const node = choice('Which models to show', [[false, 'Censored'], [true, 'Uncensored']], open, choose); node.classList.add('fit-open'); node.hidden = true;
+    const node = choice('Content filter', [[false, 'Censored'], [true, 'Uncensored']], open, choose); node.classList.add('fit-open'); node.hidden = true;
     const x = { node, draw: () => { node.set(open); if (!node.hidden) draw(); } };
     return { node, ask: () => presses, hear: (res, asked, on = true) => {   // asked: ask() when the question went out; a press since then is newer than the answer
       node.hidden = !(on && res && typeof res.open_first === 'boolean'); switches.add(x);
@@ -62,12 +62,12 @@ const Suggest = (() => {
   }
   // The half that is chosen. One that nobody knows about stands with the censored ones. Each one says which it is (openTag).
   const half = (list, sw) => sw.node.hidden ? list : list.filter(m => (m.open === true) === open);
-  const openTag = m => m.open === true ? 'Uncensored' : m.open === false ? 'Censored' : m.open === null ? 'Not known if censored' : '';
+  const openTag = m => m.open === true ? 'Uncensored' : m.open === false ? 'Censored' : m.open === null ? 'Unlabeled' : '';
   // Nothing in this half: one line, and the way to the other one.
   function noneHere(what, sw) {
-    const box = el('div', 'fit-none'), b = el('button', 'btn', open ? 'Show the censored ones' : 'Show the uncensored ones');
+    const box = el('div', 'fit-none'), b = el('button', 'btn', open ? 'Show censored models' : 'Show uncensored models');
     box.setAttribute('role', 'status'); b.type = 'button'; b.onclick = () => { choose(!open); $('input:checked', sw.node).focus(); };
-    box.append(el('span', null, `No ${open ? 'uncensored' : 'censored'} ${what} was found.`), b); return box;
+    box.append(el('span', null, `No ${open ? 'uncensored' : 'censored'} ${what} found.`), b); return box;
   }
 
   // One press, one download. The button changes at once and stays off until the download has ended; an older server doesn't say when,
@@ -110,11 +110,11 @@ const Suggest = (() => {
     if (all.length < 2 && !best.pages) return null;
     if (!all.includes(m._length)) m._length = best;
     const box = el('div', 'fit-len');
-    box.append(el('small', null, all.length > 1 ? 'How much it reads at once' : `Reads ${pages(best)} at once`));
-    if (all.length > 1) box.append(choice('How much it reads at once', all.map(c => [c, c.name || '', pages(c)]), m._length, c => { m._length = c; fn(c, c === best); }));
+    box.append(el('small', null, all.length > 1 ? 'Context size' : `Context size: ${pages(best)}`));
+    if (all.length > 1) box.append(choice('Context size', all.map(c => [c, c.name || '', pages(c)]), m._length, c => { m._length = c; fn(c, c === best); }));
     return box;
   }
-  const LENGTH = { well: 'There is enough memory for this length too.', slowly: 'This length needs more memory, so replies come slower.', no: 'This length needs more memory than there is.' };
+  const LENGTH = { well: 'Fits in available memory.', slowly: 'Exceeds VRAM. Responses are slower.', no: 'Exceeds available memory.' };
   // The label of a chat model at the length that is chosen.
   function chatLabel(m, sys) {
     const now = () => { const c = m._length, other = c && !c.best && RUNS(c.runs); return [c && RUNS(c.runs) || Rank.runs(m), other ? c.why || LENGTH[c.runs] : Rank.llmWhy(m, sys)]; };
@@ -132,7 +132,7 @@ const Fit = (() => {
   // model is no longer a better one. All of them stay in the list.
   const year = () => new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
   const squeezed = m => /^I?Q[12]/i.test(m.quant || '');
-  const SORTS = { best: ['Best for this computer', Rank.compare],
+  const SORTS = { best: ['Best match', Rank.compare],
                   score: ['llmfit score', (a, b) => b.score - a.score],
                   params: ['Biggest', (a, b) => b.params_b - a.params_b], date: ['Newest', (a, b) => (b.date || '').localeCompare(a.date || '')] };
 
@@ -236,12 +236,12 @@ const Fit = (() => {
     function scanning() {
       const w = el('div', 'fit-scan'), dial = el('div', 'fit-dial'), t = el('div', 'fit-scan-t'); w.setAttribute('role', 'status');
       dial.append(el('i', 'fit-sweep'), el('b', 'fit-north'));
-      t.append(el('b', null, 'Checking what fits this computer'), el('small', null, 'Matching models to your graphics card, memory and free space.'));
+      t.append(el('b', null, 'Searching for compatible models'), el('small', null, 'Compares models with the GPU, memory and free disk space.'));
       w.append(dial, t); return w;
     }
     async function load() {
       mark();
-      body.replaceChildren(opts.simple ? scanning() : el('div', 'ag-empty', 'Checking what fits this computer…'));
+      body.replaceChildren(opts.simple ? scanning() : el('div', 'ag-empty', 'Searching for compatible models…'));
       res = null;
       let r; const asked = sw.ask();
       try { r = await req('/gw/models/fit'); }
@@ -254,41 +254,41 @@ const Fit = (() => {
     }
     // The check didn't finish: why, Try again, and in setup the way to pick a model yourself (the button under this box).
     function failed(why) {
-      const row = el('div', 'md-row fit-fail'), t = el('div', 'md-t'), b = el('button', 'btn', 'Try again');
+      const row = el('div', 'md-row fit-fail'), t = el('div', 'md-t'), b = el('button', 'btn', 'Retry');
       row.setAttribute('role', 'status');
-      t.append(el('b', null, 'Couldn\'t check what fits this computer'), el('small', null, [why || 'The answer was empty or cut off.',
-        opts.simple ? 'Try again, or pick a model yourself with More ways to add a model below.' : 'Try again, or add a model by its link.'].join(' ')));
+      t.append(el('b', null, 'Compatibility check failed'), el('small', null, [why || 'The response was empty or incomplete.',
+        opts.simple ? 'Retry, or use More ways to add a model below.' : 'Retry, or add a model by link.'].join(' ')));
       b.type = 'button'; b.onclick = load;
       row.append(t, b); body.replaceChildren(row);
     }
     function draw() {
       body.innerHTML = '';
       if (!res.installed) {
-        const row = el('div', 'md-row'), t = el('div', 'md-t'), b = el('button', 'btn primary', opts.simple ? 'Check this computer' : 'Get llmfit');
-        t.append(el('b', null, opts.simple ? 'Find models that fit this computer' : 'Suggestions need llmfit'), el('small', null, 'llmfit is a free tool (MIT) that checks your GPU and RAM and rates open models for them. About 10 MB from its GitHub releases. It reads your hardware only and sends nothing.'));
+        const row = el('div', 'md-row'), t = el('div', 'md-t'), b = el('button', 'btn primary', opts.simple ? 'Download llmfit' : 'Download llmfit');
+        t.append(el('b', null, opts.simple ? 'Find compatible models' : 'Recommendations require llmfit'), el('small', null, 'Recommendations are calculated locally by llmfit, a free tool (MIT) that compares the GPU and memory with a model list. About 10 MB from GitHub. It sends no data about this PC.'));
         b.type = 'button';
-        b.onclick = async () => { b.disabled = true; b.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/install', {}); toast('llmfit ' + r.version + ' installed.', 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); b.disabled = false; b.textContent = opts.simple ? 'Check this computer' : 'Get llmfit'; } };
+        b.onclick = async () => { b.disabled = true; b.textContent = 'Downloading…'; try { const r = await post('/gw/models/fit/install', {}); toast('llmfit ' + r.version + ' installed.', 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); b.disabled = false; b.textContent = opts.simple ? 'Download llmfit' : 'Download llmfit'; } };
         row.append(t, b); body.append(row); return;
       }
       const s = res.system || {}, pc = `${s.gpu || 'this computer'}${s.vram_gb ? ` (${s.vram_gb} GB)` : ''}, ${Math.round(s.ram_gb)} GB RAM`;
       if (opts.simple) {
         const top = picks(Suggest.half(res.models, sw));
-        if (top.length) body.append(el('small', 'md-note', `Picked for ${pc}.`), ...top.map(simpleRow));
-        else body.append(picks(res.models).length ? Suggest.noneHere('chat model', sw) : el('div', 'ag-empty', 'llmfit\'s list came back empty. More ways to add a model, below, lets you pick one yourself.'));
+        if (top.length) body.append(el('small', 'md-note', `Selected for ${pc}.`), ...top.map(simpleRow));
+        else body.append(picks(res.models).length ? Suggest.noneHere('chat model', sw) : el('div', 'ag-empty', 'The model list is empty. Use More ways to add a model below.'));
         return;
       }
-      body.append(el('small', 'md-note', `Worked out for ${pc}. ${res.listed ? 'Model list from ' + res.listed + '.' : 'Model list built into llmfit, which can miss the newest models.'}`));
-      const up = el('button', 'btn fit-more', 'Get the newest model list'); up.type = 'button'; up.title = 'About 23 MB from llmfit\'s GitHub';
-      up.onclick = async () => { up.disabled = true; up.textContent = 'Getting it…'; try { const r = await post('/gw/models/fit/catalog', {}); toast(`${r.models.toLocaleString()} models listed.`, 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); up.disabled = false; up.textContent = 'Get the newest model list'; } };
+      body.append(el('small', 'md-note', `Calculated for ${pc}. ${res.listed ? 'Model list from ' + res.listed + '.' : 'Built-in llmfit model list. Recent models may be missing.'}`));
+      const up = el('button', 'btn fit-more', 'Download the latest model list'); up.type = 'button'; up.title = 'About 23 MB from GitHub';
+      up.onclick = async () => { up.disabled = true; up.textContent = 'Downloading…'; try { const r = await post('/gw/models/fit/catalog', {}); toast(`${r.models.toLocaleString()} models listed.`, 'ok', 2400); load(); } catch (e) { toast(e.message, 'error', 6000); up.disabled = false; up.textContent = 'Download the latest model list'; } };
       body.append(up);
       // The weekly update of that list (gw\fit.ps1): off until it is turned on here; off, only the button above gets a new one.
       const wk = el('label', 'toggle fit-weekly'), ws = el('span'), wi = el('input'), wsw = el('span', 'switch');
-      ws.append(el('b', null, 'Update the model list every week'), el('small', null, 'When the computer is online, so new models show up here and in setup. Off: only the button above updates it.'));
+      ws.append(el('b', null, 'Weekly refresh of model recommendations'), el('small', null, 'Downloads the latest model list from GitHub once a week, about 23 MB.'));
       wi.type = 'checkbox'; wi.checked = res.weekly === true; wk.append(ws, wi, wsw);
-      wi.onchange = async () => { wi.disabled = true; try { await post('/gw/models/fit/weekly', { on: wi.checked }); toast(wi.checked ? 'The model list updates every week.' : 'The model list updates only when you ask.', 'ok', 2400); } catch (e) { wi.checked = !wi.checked; toast(e.message, 'error', 6000); } wi.disabled = false; };
+      wi.onchange = async () => { wi.disabled = true; try { await post('/gw/models/fit/weekly', { on: wi.checked });  } catch (e) { wi.checked = !wi.checked; toast(e.message, 'error', 6000); } wi.disabled = false; };
       body.append(wk);
       const match = res.models.filter(m => fits(m, use) && (!find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w)))), list = Suggest.half(match, sw).sort(SORTS[sort][1]);
-      if (!list.length) { body.append(match.length ? Suggest.noneHere('model like that', sw) : el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Manage.')); return; }
+      if (!list.length) { body.append(match.length ? Suggest.noneHere('matching model', sw) : el('div', 'ag-empty', 'No model matches. Select All or change the search.')); return; }
       for (const m of list.slice(0, shown)) body.append(row(m));
       if (list.length > shown) { const more = el('button', 'btn fit-more', `Show more (${list.length - shown})`); more.type = 'button'; more.onclick = () => { shown += 12; draw(); }; body.append(more); }
     }
@@ -297,7 +297,7 @@ const Fit = (() => {
       const line = el('small', 'fit-size'), say = () => Suggest.sizeLine(line, m.bytes, [Suggest.openTag(m), ...bits], about(m));
       say(); line._say = b => { m.bytes = b; say(); }; return line;
     }
-    const sees = m => !Array.isArray(m.takes) && m.caps.includes('vision') ? 'can see images' : '';   // an older server: words in place of the icon
+    const sees = m => !Array.isArray(m.takes) && m.caps.includes('vision') ? 'image input' : '';   // an older server: words in place of the icon
     const named = (m, text) => { const b = el('b', null, text), i = Suggest.icons(m); if (i) b.append(i); return b; };
     // One pick in setup: what it's for, how well it runs here and why, its size, how much it reads at once, then Download.
     // Nothing about files, quants or sources.
@@ -309,10 +309,10 @@ const Fit = (() => {
       const b = Suggest.button(m.name, Suggest.verb(how.state()), name, async () => {
         const ok = await Suggest.press(m.name, async () => {
           const got = await source(m); if (got && got.bytes) size._say(got.bytes);
-          if (!got) throw new Error(`Couldn't find a file of ${name} to download. More ways to add a model, below, lets you pick one yourself.`);
+          if (!got) throw new Error(`No compatible file of ${name} found. Use More ways to add a model below.`);
           return start(got.repo, got.all, got.f, name, m.caps.includes('vision'), opts.use || '', m._length && m._length.ctx);
         });
-        if (ok) { toast(`Downloading ${name}. It keeps going if you close this.`, 'ok', 3200); if (opts.onStarted) opts.onStarted(name); }
+        if (ok) { toast(`Downloading ${name}. Progress is shown in Activity.`, 'ok', 3200); if (opts.onStarted) opts.onStarted(name); }
       }, true);
       r.append(t, b); return r;
     }
@@ -328,15 +328,15 @@ const Fit = (() => {
       const form = el('div', 'fit-pick'), src = el('select', 'text-input'), q = el('select', 'text-input'), vis = el('label', 'fit-vis'), cb = el('input'), go = el('button', 'btn primary', 'Download'), no = el('button', 'btn', 'Cancel');
       src.setAttribute('aria-label', 'From'); q.setAttribute('aria-label', 'File');
       for (const x of m.repos) { const o = el('option', null, x); o.value = x; src.append(o); }
-      cb.type = 'checkbox'; vis.append(cb, ' Also get its vision file (lets Chat see images)'); go.type = 'button'; no.type = 'button';
+      cb.type = 'checkbox'; vis.append(cb, ' Include the vision component (image input in Chat)'); go.type = 'button'; no.type = 'button';
       no.onclick = () => { form.remove(); b.hidden = false; };
       const nm = el('input', 'text-input'), role = el('select', 'text-input');
-      nm.value = friendly(m.name); nm.maxLength = 80; nm.setAttribute('aria-label', 'Name to show'); nm.title = 'Name to show in Chat, Code and Manage';
-      role.setAttribute('aria-label', 'Use it for');
-      for (const [v, label] of [['chat,code', 'Use for Chat and Code'], ['chat', 'Use for Chat'], ['code', 'Use for Code'], ['', 'Only download']]) { const o = el('option', null, label); o.value = v; role.append(o); }
+      nm.value = friendly(m.name); nm.maxLength = 80; nm.setAttribute('aria-label', 'Display name'); nm.title = 'Display name in Chat, Code and Settings';
+      role.setAttribute('aria-label', 'Use for');
+      for (const [v, label] of [['chat,code', 'Use for Chat and Code'], ['chat', 'Use for Chat'], ['code', 'Use for Code'], ['', 'Download only']]) { const o = el('option', null, label); o.value = v; role.append(o); }
       role.value = opts.use || '';
       const len = Suggest.lengths(m, () => how.again());
-      form.append(el('small', 'md-note', [`llmfit suggests the ${m.quant} file.`, m.license ? `License: ${m.license}.` : 'No license listed.'].join(' ')), src, q, nm, role, ...(len ? [len] : []), vis, go, no); t.append(form);
+      form.append(el('small', 'md-note', [`Recommended file: ${m.quant}.`, m.license ? `License: ${m.license}.` : 'No license listed.'].join(' ')), src, q, nm, role, ...(len ? [len] : []), vis, go, no); t.append(form);
       let all = [];
       async function list() {
         q.innerHTML = ''; q.append(el('option', null, 'Loading…')); go.disabled = true; vis.hidden = true;
@@ -348,19 +348,19 @@ const Fit = (() => {
             const o = el('option', null, `${f.path.split('/').pop().replace(shard, '.gguf')} · ${GB(bytesOf(all, f))}`);
             o.value = f.path; o._file = f; q.append(o);
           }
-          if (!models.length) { q.append(el('option', null, 'No GGUF files here')); return; }
+          if (!models.length) { q.append(el('option', null, 'No GGUF files')); return; }
           const hit = choose(all, m.quant); if (hit) q.value = hit.path;
           vis.hidden = !hasVision; cb.checked = hasVision && m.caps.includes('vision'); go.disabled = false;
-        } catch (e) { q.innerHTML = ''; q.append(el('option', null, 'Could not list files: ' + e.message)); }
+        } catch (e) { q.innerHTML = ''; q.append(el('option', null, 'Files could not be listed: ' + e.message)); }
       }
       src.onchange = list; await list();
       go.onclick = async () => {
         const o = q.selectedOptions[0];
         const name = nm.value.trim().replace(/\.gguf$/i, '').replace(/[<>:"\/\\|?*]/g, '');
-        if (!name) { toast('Give it a name first.', 'info'); nm.focus(); return; }
+        if (!name) { toast('Enter a name.', 'info'); nm.focus(); return; }
         go.disabled = true; go.textContent = 'Starting…';
         if (await Suggest.press(m.name, () => start(src.value, all, o._file, name, cb.checked && !vis.hidden, role.value, m._length && m._length.ctx))) {
-          toast(`Downloading ${name}. It keeps going if you close this.`, 'ok', 3200); form.remove(); b.hidden = false; if (opts.onStarted) opts.onStarted(name);
+          toast(`Downloading ${name}. Progress is shown in Activity.`, 'ok', 3200); form.remove(); b.hidden = false; if (opts.onStarted) opts.onStarted(name);
         } else { go.disabled = false; go.textContent = 'Download'; }
       };
     }

@@ -99,7 +99,7 @@ const Rank = (() => {
   //   strong  one rated higher than best (a measured rating) that runs slower here, so you can still choose it, else
   //   also    the next best of another family.
   // items: [{x, q (quality, or null when nothing measured it), s (rank score), size, cost (of running slower), date, family, say(role)}].
-  const LABEL = { best: 'Best for this computer', lighter: 'Lighter', strong: 'Stronger, slower', also: 'Also good' };
+  const LABEL = { best: 'Best match', lighter: 'Lighter', strong: 'Higher quality, slower', also: 'Alternative' };
   function roles(items) {
     if (!items.length) return [];
     const list = items.slice().sort(byRank), best = list[0], used = new Set([best]);
@@ -118,21 +118,21 @@ const Rank = (() => {
   // Chat & Code, one model in plain words. What it's good at: llmfit's category and capabilities.
   function llmGood(m) {
     const c = (m.category || '').toLowerCase(), sees = (m.caps || []).includes('vision');
-    if (c === 'coding') return 'Made for writing and fixing code.';
-    if (c === 'reasoning') return 'Made for step-by-step thinking, like math, logic and planning.';
-    if (sees) return 'Chats, helps with code, and can look at pictures you attach.';
-    return 'An all-rounder for chat, writing and code.';
+    if (c === 'coding') return 'Specialized in code.';
+    if (c === 'reasoning') return 'Specialized in reasoning: math, logic and planning.';
+    if (sees) return 'General purpose: chat, code and image input.';
+    return 'General purpose: chat, writing and code.';
   }
   // The sentence behind the label: the server's, else where it runs and how much of the graphics card it takes.
   function llmWhy(m, sys) {
     if (m.why) return m.why;
     const p = pace(m), vram = +(sys && sys.vram_gb) || 0, mem = +m.mem || 0;
-    if (m.measured > 0) return `Measured on this computer: replies come ${['quickly', 'at a steady pace', 'slowly'][p]}.`;
+    if (m.measured > 0) return `Measured on this PC: ${['fast', 'moderate', 'slow'][p]} responses.`;
     if (m.run === 'gpu' || m.run === 'tensor_parallel')
-      return (vram && mem ? `Fits fully on your graphics card (about ${n(mem)} of its ${n(vram)} GB).` : 'Fits fully on your graphics card.') + (m.fit === 'marginal' ? ' That leaves little room for long chats.' : '');
-    if (m.run === 'moe_offload') return p ? 'Part of it sits in regular memory, so replies come slower.' : 'Only a small part of it works on each word, so the rest can wait in regular memory.';
-    if (m.run === 'cpu_only') return p < 2 ? 'Runs on the processor, which can manage a model this small.' : 'Runs on the processor alone, so replies come slowly.';
-    return 'It doesn\'t fit on your graphics card alone, so part of it runs from regular memory and replies come slowly.';
+      return (vram && mem ? `Fits entirely in VRAM (about ${n(mem)} of ${n(vram)} GB).` : 'Fits entirely in VRAM.') + (m.fit === 'marginal' ? ' Little VRAM remains for long contexts.' : '');
+    if (m.run === 'moe_offload') return p ? 'Partly offloaded to RAM. Responses are slower.' : 'Mixture of experts: most weights stay in RAM with little effect on speed.';
+    if (m.run === 'cpu_only') return p < 2 ? 'Small enough to run on the CPU.' : 'Runs on the CPU only. Responses are slow.';
+    return 'Exceeds VRAM. Partly runs from RAM, with slow responses.';
   }
   function released(d) {
     const t = Date.parse(d || ''); if (isNaN(t) || age(d) > 12) return '';
@@ -140,7 +140,7 @@ const Rank = (() => {
   }
   // Chat & Code: setup's picks from llmfit's list (fit.js filters out tight fits, Q1/Q2 files, embedders and remixes).
   const llm = models => roles(models.map(m => Object.assign(llmItem(m), { family: m._family,
-    say: role => [llmGood(m), released(m.date), role === 'strong' ? 'Rated more capable for harder tasks.' : ''].filter(Boolean).join(' ') })));
+    say: role => [llmGood(m), released(m.date), role === 'strong' ? 'Higher rated for complex tasks.' : ''].filter(Boolean).join(' ') })));
 
   // Studio: picks from gw\picker.ps1. Speed: the diffusion model runs once per step, so its size times its default steps is
   // a rough cost per picture; the text encoder runs once. Video families have no step list: 20 is assumed.
@@ -154,20 +154,20 @@ const Rank = (() => {
   function fileWords(q) {
     const l = quantLoss(q);
     if (!q) return '';
-    if (l === 0) return 'This download keeps full detail.';
-    if (l >= -2) return 'This download is compressed a little, with almost no loss of detail.';
-    if (l >= -5) return 'This download is compressed to save space and memory, at a small cost in detail.';
-    return 'This download is compressed a lot to save space and memory, so results lose some detail.';
+    if (l === 0) return 'Full precision.';
+    if (l >= -2) return 'Lightly quantized, with almost no loss of detail.';
+    if (l >= -5) return 'Quantized to reduce size and memory, with a small loss of detail.';
+    return 'Heavily quantized, with a visible loss of detail.';
   }
   // The sentence behind a Studio pick's label: the server's, else from the memory it needs and the memory there is.
   function studioWhy(p, vram) {
     if (p.why) return p.why;
-    if (p.fit === 'unknown') return 'How much memory your graphics card has isn\'t known, so nobody can say how well it runs.';
+    if (p.fit === 'unknown') return 'VRAM size unknown. Performance cannot be estimated.';
     if (!vram || !p.need_gb) return '';
-    const spare = vram - p.need_gb, needs = `It needs about ${n(p.need_gb)} GB of graphics memory, and your card has ${n(vram)} GB`;
+    const spare = vram - p.need_gb, needs = `Requires about ${n(p.need_gb)} GB of VRAM, with ${n(vram)} GB available`;
     if (p.fit === 'big') return needs + '.';
-    if (p.fit === 'tight') return needs + ', so it may be slow or stop.';
-    return spare >= 1 ? `Fits in your graphics card's memory with about ${n(spare)} GB to spare.` : 'Just fits in your graphics card\'s memory.';
+    if (p.fit === 'tight') return needs + '. It may run slowly or fail.';
+    return spare >= 1 ? `Fits in VRAM with about ${n(spare)} GB to spare.` : 'Barely fits in VRAM.';
   }
   // picks, and the families from the same search (each with about).
   // null when no pick has a step list: picker.js keeps size order.

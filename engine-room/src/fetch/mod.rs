@@ -177,20 +177,20 @@ impl Fetch {
     }
     fn put_in_line(&self, o: Order, set: Option<(String, u64)>) -> Result<String, (u16, String)> {
         let bad = |t: &str| (400, t.to_string());
-        let broken = |f: Fault| { log::line(&format!("downloads: {f}")); (500, if crate::data::disk_is_full(&f) { "Your computer's disk is full, so this could not be started.".into() } else { "Northstar could not save this. The log (front-door.log) says more.".to_string() }) };
-        if o.parts.is_empty() || o.parts.len() > 400 { return Err(bad("There is no file to download.")); }
+        let broken = |f: Fault| { log::line(&format!("downloads: {f}")); (500, if crate::data::disk_is_full(&f) { "The disk is full. The download was not started.".into() } else { "The change could not be saved. See front-door.log for details.".to_string() }) };
+        if o.parts.is_empty() || o.parts.len() > 400 { return Err(bad("No file to download.")); }
         let _one = self.adding.lock().unwrap_or_else(|e| e.into_inner());
         let all: Vec<Download> = self.data.downloads().map_err(broken)?.into_iter().filter(|d| d.state.kept()).collect();
         for p in &o.parts {
-            if !p.url.starts_with("https://") || p.url.len() > 4000 { return Err(bad("Paste the full https:// link to the file.")); }
-            let Some(to) = models::place(&self.root, &p.kind, &p.rel) else { return Err(bad("That file name can't be used.")) };
+            if !p.url.starts_with("https://") || p.url.len() > 4000 { return Err(bad("Enter the full https:// link to the file.")); }
+            let Some(to) = models::place(&self.root, &p.kind, &p.rel) else { return Err(bad("Invalid file name.")) };
             let name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
             if let Some(m) = at(&to) && !work::replaces(p) {
                 // The very same one counts as here (work.rs looks closer). Another one is never replaced unasked.
-                if p.bytes.is_none() { return Err((409, format!("There is already a model called {name}. Rename or delete it first."))); }
-                if p.bytes != Some(m) { return Err((409, format!("You have another version of {name} on this computer. Rename or delete it in Manage first."))); }
+                if p.bytes.is_none() { return Err((409, format!("A model named {name} already exists. Rename or delete it first."))); }
+                if p.bytes != Some(m) { return Err((409, format!("Another version of {name} is installed. Rename or delete it in Settings > Models first."))); }
             }
-            if all.iter().flat_map(|d| &d.parts).any(|x| whose(x) == whose(p) && x.url != p.url && (x.sha.is_empty() || x.sha != p.sha)) { return Err((409, format!("Another file called {name} is already downloading."))); }
+            if all.iter().flat_map(|d| &d.parts).any(|x| whose(x) == whose(p) && x.url != p.url && (x.sha.is_empty() || x.sha != p.sha)) { return Err((409, format!("Another file named {name} is already downloading."))); }
         }
         let has = |d: &Download, p: &Part| d.parts.iter().any(|x| whose(x) == whose(p));
         let same = all.iter().find(|d| set.as_ref().is_some_and(|(name, _)| d.state != State::Finishing && d.then.get("set").and_then(Value::as_str) == Some(name)))
@@ -316,7 +316,7 @@ fn show(d: &Download, now: Option<&Now>) -> Value {
     let file = live.map_or_else(|| d.parts.iter().filter(|p| p.whole).count(), |n| n.file) + 1;
     let can: &[&str] = match d.state { State::Waiting | State::Looking | State::Getting | State::Checking => &["pause", "stop"], State::Finishing => &[], State::Paused | State::Failed => &["go-on", "stop"], State::Done | State::Stopped => &["clear"], State::Newer => &[] };
     // The page knows no such state. It is over for this program, and it can say why.
-    let (state, why) = if d.state == State::Newer { ("failed", "A newer Northstar was downloading this. Update Northstar to go on with it.") } else { (d.state.word(), d.why.as_str()) };
+    let (state, why) = if d.state == State::Newer { ("failed", "This download was started by a newer version of Northstar. Update Northstar to resume it.") } else { (d.state.word(), d.why.as_str()) };
     json!({ "id": d.id, "name": d.name, "feature": d.feature, "use": d.used_by(), "state": state, "bytes": d.bytes(), "have": have, "speed": speed, "left": left,
         "files": d.parts.len(), "file": file.min(d.parts.len()), "trying": live.and_then(|n| n.trying.as_ref()).map(|(why, at)| json!({ "why": why, "again": at })),
         "why": why, "code": d.code, "can": can, "asked": d.asked, "changed": d.changed })
