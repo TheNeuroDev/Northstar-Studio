@@ -220,7 +220,7 @@ function syncGo() {
   let label = m.go, sub = '', disabled = false;
   if (mode === 'image' && cfg.image.count > 1) label = `Generate ${cfg.image.count}`;
   if (!S.reachable) { label = 'Computer unreachable'; disabled = true; }
-  else if (!installed(mode)) { const dl = S.st && S.st.downloads; label = dl ? 'Model still downloading' : 'No model yet'; sub = dl ? '' : 'add one in Manage'; disabled = true; }
+  else if (!installed(mode)) { const dl = S.st && S.st.downloads; label = dl ? 'Model still downloading' : 'No model yet'; sub = dl ? '' : 'add one in Settings'; disabled = true; }
   else if (mode === 'edit' && !S.src.edit) { label = 'Choose an image to edit'; disabled = true; }
   else if (mode === 'video' && VID.inputs === 'image' && !S.src.video) { label = 'Choose an image to start from'; disabled = true; }
   else if (mode === 'clip' && clipTask()) { label = 'Clipping…'; disabled = true; }

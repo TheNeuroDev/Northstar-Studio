@@ -711,7 +711,7 @@ async fn what_waits_for_an_install_keeps_its_place_and_the_others_go_on() {
     let j = m.ends(2).await;
     assert_eq!((j.state, j.text("why")), (State::Failed, "Music could not be installed: The download was cut off."));
     // Here from an older Northstar, and nobody has asked for it since.
-    part("music", "old"); assert_eq!(no(&Need::Music), "Music isn't added yet. Add it in Manage > Add or remove features."); part("music", "failed");
+    part("music", "old"); assert_eq!(no(&Need::Music), "Music isn't added yet. Add it in Settings > Add or remove features."); part("music", "failed");
     // A file that is cut off this moment is one that somebody writes: no reason to start its engine.
     m.r.write("install/voice.json", "{\"state\":");
     assert!(parts::coming(&m.r.0, &Need::Voice) && !parts::coming(&m.r.0, &Need::Music) && !parts::coming(&m.r.0, &Need::Chat));

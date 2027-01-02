@@ -344,7 +344,7 @@ async fn check_half_an_upload_is_cleared_away() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let l = m.get("/gw/models").await;
     let left: Vec<String> = std::fs::read_dir(m.r.0.join("models")).unwrap().map(|e| { let e = e.unwrap(); format!("{} {}", e.file_name().to_string_lossy(), e.metadata().unwrap().len()) }).collect();
-    assert!(!left.iter().any(|n| n.contains(".upload")) || l["llm"]["files"].to_string().contains("big"), "{left:?} stays, and Manage doesn't list it");
+    assert!(!left.iter().any(|n| n.contains(".upload")) || l["llm"]["files"].to_string().contains("big"), "{left:?} stays, and Settings doesn't list it");
 }
 /// What is asked of the internet when a page only looks at Chat's suggestions, without a press.
 #[cfg(unix)]

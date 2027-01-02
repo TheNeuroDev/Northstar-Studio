@@ -472,5 +472,5 @@ async fn an_engine_that_is_still_being_installed_is_waited_for() {
     part("voice", "ok");
     // Chat was left out in setup.
     std::fs::remove_dir_all(m.r.0.join("llama.cpp")).unwrap();
-    for engine in ["llm", "code", "talk"] { assert_eq!(m.post("/gw/use", json!({ "engine": engine })).await, (503, json!({ "error": "Chat isn't added yet. Add it in Manage > Add or remove features." })), "{engine}"); }
+    for engine in ["llm", "code", "talk"] { assert_eq!(m.post("/gw/use", json!({ "engine": engine })).await, (503, json!({ "error": "Chat isn't added yet. Add it in Settings > Add or remove features." })), "{engine}"); }
 }

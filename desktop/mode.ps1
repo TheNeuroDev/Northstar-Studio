@@ -720,7 +720,7 @@ switch ($Mode) {
             if (-not (Test-Path $ImgExe)) { Fail "sd-server not found at $ImgExe" }
             # A preloaded model is optional: sd-server starts empty and the gateway loads the profile that was picked (setup only
             # adds profiles). Nothing at all to run: say so instead of starting an engine that can't do anything.
-            if (-not $pre.diffusion_model -and -not $ModelsCfg.profiles.Count -and -not (Get-ChildItem "$ImgDir\upscale_models\*.done" -ErrorAction SilentlyContinue)) { Fail 'no image model yet: pick one in Manage' }
+            if (-not $pre.diffusion_model -and -not $ModelsCfg.profiles.Count -and -not (Get-ChildItem "$ImgDir\upscale_models\*.done" -ErrorAction SilentlyContinue)) { Fail 'no image model yet: pick one in Settings' }
         } { Start-Detached "`"$ImgExe`" $ImgArgs" "$logs\sd-server.log" }
     }
     'voice' {

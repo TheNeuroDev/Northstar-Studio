@@ -57,7 +57,7 @@ Your prompts, chats, images, songs, code and logins live on your computer. North
 **Also inside**
 
 - **Gallery:** everything you've made, newest first, ready to download or share from your phone.
-- **Manage:** see what's using your disk, add models by link or upload, and get suggestions sized for your GPU and RAM.
+- **Settings:** see what's using your disk, add models by link or upload, and get suggestions sized for your GPU and RAM.
 - **Welcome screen:** on the first start it checks your computer, lets you remove parts you won't use, suggests models that fit, and lets you pick the app's color.
 - **Memory:** Chat and Code share notes they save for you, and you can read or forget any of them.
 - **Phone pings:** an optional nudge when a render finishes or Code needs your OK.
@@ -126,8 +126,8 @@ A promise is only worth something if it's exact, so here is everything that can 
 | What | Where it goes |
 | --- | --- |
 | Prompts, chats, creations, uploads, memory, logins | Stay on your computer |
-| Downloads | Only when you start one: the installer (engines and tools from their official releases), a model, or llmfit and its model list (once a week by itself only if you turn that on in Manage > Add a model). A Hugging Face token, if you use one, goes only to huggingface.co |
-| Model search | Only when you open setup's Your Studio step or Manage > Find an image model: Northstar asks Hugging Face (or ModelScope, if Hugging Face can't be reached) for current models by name and tag (for Music and Voice, the models of their engine's own makers). Your GPU, disk and prompts are checked on your computer and never sent |
+| Downloads | Only when you start one: the installer (engines and tools from their official releases), a model, or llmfit and its model list (once a week by itself only if you turn that on in Settings > Add a model). A Hugging Face token, if you use one, goes only to huggingface.co |
+| Model search | Only when you open setup's Your Studio step or Settings > Find an image model: Northstar asks Hugging Face (or ModelScope, if Hugging Face can't be reached) for current models by name and tag (for Music and Voice, the models of their engine's own makers). Your GPU, disk and prompts are checked on your computer and never sent |
 | Phone pings | Off by default. When on, they go through ntfy.sh or your own ntfy server, and only say what happened unless you turn on details |
 | Your phone and laptop | Off by default. Turned on in the welcome screen (Your way > Phone and laptop access), they reach the page over Tailscale, between your own devices; setting it up signs you in to Tailscale and, if asked, downloads its installer from tailscale.com |
 | Private web search | Off by default. When on, Chat and Code search through SearXNG on your computer, sent out through Tor (or your proxy). Search engines and sites see the words you search for and the pages that are opened, but not your home IP, accounts or cookies. Approved shell commands, add-ons and downloads don't go through it ([docs/SEARCH.md](docs/SEARCH.md)) |

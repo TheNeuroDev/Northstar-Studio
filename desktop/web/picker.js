@@ -139,7 +139,7 @@ const Picker = (() => {
       const d = el('details', 'wc-more pk-own'), s = el('summary', null, 'Use my own'), fam = el('select', 'text-input'), url = el('input', 'text-input'), go = btnEl('Check it', check), list = el('div');
       for (const f of res.families || []) { const o = el('option', null, f.label); o.value = f.id; fam.append(o); }
       fam.setAttribute('aria-label', 'Kind of model'); url.placeholder = 'https://huggingface.co/owner/model'; url.setAttribute('aria-label', 'Model page link'); url.spellcheck = false; url.autocomplete = 'off';
-      d.append(s, el('small', 'md-note', 'Paste the page of a model of one of these kinds (a fine-tune or another quantization). Northstar checks that its engine can load the files.' + (feature === 'upscale' ? ' An upscaler file you already have goes in through Manage > Add a model (Image & video, folder upscale_models), then Use for Upscale.' : '')), fam, url, go, list);
+      d.append(s, el('small', 'md-note', 'Paste the page of a model of one of these kinds (a fine-tune or another quantization). Northstar checks that its engine can load the files.' + (feature === 'upscale' ? ' An upscaler file you already have goes in through Settings > Add a model (Image & video, folder upscale_models), then Use for Upscale.' : '')), fam, url, go, list);
       async function check() {
         go.disabled = true; list.replaceChildren(el('div', 'ag-empty', 'Checking…'));
         try {
@@ -151,7 +151,7 @@ const Picker = (() => {
       return d;
     }
     async function skip() {
-      try { const r = await post('/gw/picker/skip', { feature, skip: true }); UI.skipped = r.skipped; toast('Skipped. You can add a model later in Manage.', 'info', 3200); if (opts.onSkip) opts.onSkip(); }
+      try { const r = await post('/gw/picker/skip', { feature, skip: true }); UI.skipped = r.skipped; toast('Skipped. You can add a model later in Settings.', 'info', 3200); if (opts.onSkip) opts.onSkip(); }
       catch (e) { toast(e.message, 'error', 5200); }
     }
     load(false);

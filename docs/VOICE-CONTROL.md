@@ -6,7 +6,7 @@
 
 ## Set it up
 
-You need Python 3.11 or newer and this repo's folder on the computer Freefall should use (the laptop, or the host computer itself), and a Chat model that can see images: a (vision) model in Manage > Models & files.
+You need Python 3.11 or newer and this repo's folder on the computer Freefall should use (the laptop, or the host computer itself), and a Chat model that can see images: a (vision) model in Settings > Models & files.
 
 1. Get Freefall's Windows installer from its [releases page](https://github.com/walidboulanouar/freefall/releases). It is not signed, so compare its checksum with the one on that page before you run it:
    ```powershell
@@ -39,7 +39,7 @@ A phone or tablet is a device with touch and no mouse or trackpad, not a narrow 
 
 ## Which model
 
-Freefall sends a new screenshot at every step. A model that fits on the graphics card answers in about a second; a big one that runs partly on the CPU can need 15 seconds or more just to read the screenshot, with or without thinking. So get a small vision model (Manage > Models & files > Add a model, use **Multimodal**: it lists what fits your PC) and pick it as Freefall's model. It takes the graphics card for itself, so it takes turns with Chat and Code: press **Load now** in the tab before a run, and Chat and Code load their own model again when you go back to them.
+Freefall sends a new screenshot at every step. A model that fits on the graphics card answers in about a second; a big one that runs partly on the CPU can need 15 seconds or more just to read the screenshot, with or without thinking. So get a small vision model (Settings > Models & files > Add a model, use **Multimodal**: it lists what fits your PC) and pick it as Freefall's model. It takes the graphics card for itself, so it takes turns with Chat and Code: press **Load now** in the tab before a run, and Chat and Code load their own model again when you go back to them.
 
 Not solved yet: some models point on a 0 to 1000 scale instead of in pixels, and Freefall expects pixels, so their clicks would land in the wrong place. Keyboard steps are not affected. It doesn't matter in a dry run.
 

@@ -71,7 +71,7 @@ try {
     Say ($LASTEXITCODE -eq 0 -and (Test-Path "$root\files.json") -and (Test-Path "$root\web\old-thing.js")) 'the version that is here has its list' $said
     $changed = "$root\tools\update-part.ps1"; Add-Content $changed "`n# changed by you"
     foreach ($s in 'new', 'data-new', 'engines-new', 'downloads-new', 'frame-new', 'manage-new') { Room $s }
-    Say ((Updates).items[0].key -eq 'northstar') 'Manage > Updates answers' (Get-It '/api/v1/manage/updates')
+    Say ((Updates).items[0].key -eq 'northstar') 'Settings > Updates answers' (Get-It '/api/v1/manage/updates')
     Say (-not (Test-Path "$site\asked.txt")) 'nothing went online by itself' (Get-Content "$site\asked.txt" -ErrorAction SilentlyContinue)
 
     'a good one'; Put-Release 'v9.0.0' { param($d) Add-Content "$d\gw\http.ps1" "`n# made up nine"; Put-File "$d\web\nine.js" '1' }

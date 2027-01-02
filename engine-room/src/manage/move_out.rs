@@ -243,7 +243,7 @@ fn fill<W: Write>(w: &Work, d: &Data, a: &All, z: Writer<W>) -> Res<(Writer<W>, 
     w.says("Finishing the file");
     for (i, n) in [(0, chats), (3, voices), (4, items)] { if let Some(k) = kinds.get_mut(i) { k.0 = n; } }
     let about = json!({ "northstar": { "format": FORMAT, "version": crate::VERSION, "made": crate::data::now() },
-        "what": "Everything that was in Northstar, for another computer: Manage, Move to another PC, Import. It is a plain ZIP file: with the ending .zip instead of .northstar any computer opens it.",
+        "what": "Everything that was in Northstar, for another computer: Settings, Move to another PC, Import. It is a plain ZIP file: with the ending .zip instead of .northstar any computer opens it.",
         "in": table(&kinds), "left out": LEFT.iter().map(|t| Value::from(*t)).chain(left.iter().map(|t| Value::from(t.as_str()))).collect::<Vec<_>>() });
     o.z.text("about.json", crate::data::now(), serde_json::to_string_pretty(&about).unwrap_or_default().as_bytes())?;
     let list = format!("{{\"files\":[\n{}\n]}}", o.list.iter().map(Value::to_string).collect::<Vec<_>>().join(",\n"));

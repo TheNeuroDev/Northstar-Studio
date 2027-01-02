@@ -187,7 +187,7 @@ impl Fetch {
             if let Some(m) = at(&to) && !work::replaces(p) {
                 // The very same one counts as here (work.rs looks closer). Another one is never replaced unasked.
                 if p.bytes.is_none() { return Err((409, format!("There is already a model called {name}. Rename or delete it first."))); }
-                if p.bytes != Some(m) { return Err((409, format!("You have another version of {name} on this computer. Rename or delete it in Manage first."))); }
+                if p.bytes != Some(m) { return Err((409, format!("You have another version of {name} on this computer. Rename or delete it in Settings first."))); }
             }
             if all.iter().flat_map(|d| &d.parts).any(|x| whose(x) == whose(p) && x.url != p.url && (x.sha.is_empty() || x.sha != p.sha)) { return Err((409, format!("Another file called {name} is already downloading."))); }
         }

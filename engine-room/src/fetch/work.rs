@@ -231,7 +231,7 @@ impl Fetch {
         let other = p.bytes.zip(whole).is_some_and(|(a, b)| a != b) || (!p.sha.is_empty() && o.about.sha.as_ref().is_some_and(|s| *s != p.sha)) || (have > 0 && p.sha.is_empty() && !p.tag.is_empty() && !tag.is_empty() && tag != p.tag);
         if other { let about = About { bytes: whole.or(o.about.bytes), ..o.about }; drop(file); self.start_over(id, run, i, Fail::new("changed", "The file on the site is another one than before. Search again, or try again later."), about).await?; return Err(Fail::passing("The file on the site has changed, so it starts over.").into()); }
         // The end of the connection would be the end of the file, and a dropped one looks the same.
-        if whole.is_none() && p.bytes.is_none() && p.sha.is_empty() && o.body.version() < axum::http::Version::HTTP_2 && !o.text(axum::http::header::TRANSFER_ENCODING).contains("chunked") { return Err(Fail::new("wrong", "This site doesn't say how big the file is, so Northstar could not tell whether all of it arrived. Get it with your browser, then add the file in Manage.").into()); }
+        if whole.is_none() && p.bytes.is_none() && p.sha.is_empty() && o.body.version() < axum::http::Version::HTTP_2 && !o.text(axum::http::header::TRANSFER_ENCODING).contains("chunked") { return Err(Fail::new("wrong", "This site doesn't say how big the file is, so Northstar could not tell whether all of it arrived. Get it with your browser, then add the file in Settings.").into()); }
         let from = o.text(axum::http::header::CONTENT_RANGE).strip_prefix("bytes ").and_then(|r| r.split('-').next()).and_then(|n| n.parse::<u64>().ok());
         let mut to = Writer { file: Some(file), part, buf: Vec::with_capacity(PIECE), have };
         if o.code == 416 && whole == Some(have) && have > 0 { return self.safe(id, run, i, &mut to, true).await; }
@@ -386,7 +386,7 @@ enum Seen { Here, Not }
 pub(super) fn replaces(p: &Part) -> bool { matches!(p.kind.as_str(), "music" | "voice") }
 /// It is here and checked, and lies beside the older one whose place it takes at the end.
 pub(super) fn waits(to: &Path, p: &Part) -> bool { replaces(p) && p.whole && p.bytes.is_some() && at(&models::beside(to, "part")) == p.bytes }
-fn other(to: &Path) -> Fail { Fail::new("disk", format!("You have another version of {} on this computer. Rename or delete it in Manage, then press Go on.", to.file_name().unwrap_or_default().to_string_lossy())) }
+fn other(to: &Path) -> Fail { Fail::new("disk", format!("You have another version of {} on this computer. Rename or delete it in Settings, then press Go on.", to.file_name().unwrap_or_default().to_string_lossy())) }
 /// Is this very file here already? Also puts right what was cut off between "it is whole" and its name.
 fn seen(to: &Path, p: &Part, end: &CancellationToken) -> Step<Seen> {
     let e = |e: std::io::Error| Out::No(disk(to, &e));

@@ -52,7 +52,7 @@ const PARTS = {
       G.frame = 'old'; await p.goto(f.url + '/'); await p.waitForSelector('#top', { state: 'visible' }); ok('switched off: today\'s page, and nothing of the new one', await p.locator('#top').isVisible() && !(await p.locator('#sections').count()) && !(await p.locator('text=Try the new look').count()));
       G.frame = 'try'; await p.goto(f.url + '/'); await p.waitForSelector('#top', { state: 'visible' }); ok('try: today\'s page until this device says otherwise', await p.locator('#top').isVisible());
       await p.locator('#railManage').click(); await p.locator('text=Try the new look on this device').click(); await p.waitForSelector('#sections'); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 });
-      ok('one press in Manage turns it on for this device', await p.locator('#bar').isVisible() && (await ctx.cookies()).find(c => c.name === 'northstar-frame')?.value === 'new');
+      ok('one press in Settings turns it on for this device', await p.locator('#bar').isVisible() && (await ctx.cookies()).find(c => c.name === 'northstar-frame')?.value === 'new');
       await go(p, 'manage'); await p.frameLocator('#old').locator('text=Text size, motion and hints').click(); await p.click('button:visible:has-text("Back to the old look on this device")'); await p.waitForSelector('#top');
       ok('and one press takes it back', !(await p.locator('#sections').count()));
     });
@@ -136,13 +136,13 @@ const PARTS = {
   },
   async go() {
     for (const [name, dev] of [['wide', WIDE], ['phone', PHONE]]) await part('sections, ' + name, dev, async ({ p, ok, at, until, old, shot, text }) => {
-      for (const [k, title] of [['studio', 'Studio'], ['gallery', 'Gallery'], ['code', 'Code'], ['chat', 'Chat'], ['manage', 'Manage']]) {
+      for (const [k, title] of [['studio', 'Studio'], ['gallery', 'Gallery'], ['code', 'Code'], ['chat', 'Chat'], ['manage', 'Settings']]) {
         await go(p, k); await until(`${k} opens`, async () => await at() === k && await p.locator(`#sections [data-go="${k}"]`).getAttribute('aria-current') === 'page'); await shot(`${name}-${k}`);
         if (k === 'gallery' || k === 'manage' || k === 'code') ok(`${k} has its name in the bar`, await text('#where') === title, await text('#where'));
       }
-      await go(p, 'gallery'); await until('the gallery again', async () => await at() === 'gallery'); await wait(200); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('a reload stays in the gallery', async () => await at() === 'gallery'); await go(p, 'studio'); await until('Studio is not the gallery', async () => await at() === 'studio'); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await wait(500); ok('a reload stays in Studio', await at() === 'studio', await at()); await go(p, 'manage'); await until('Manage', async () => await at() === 'manage');
-      ok('the window title says where you are', (await p.title()).startsWith('Manage') || await p.title() === 'Northstar');
-      await go(p, 'studio'); await until('Studio again, Manage closed', async () => await at() === 'studio' && !(await old().locator('dialog[open]').count()));
+      await go(p, 'gallery'); await until('the gallery again', async () => await at() === 'gallery'); await wait(200); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('a reload stays in the gallery', async () => await at() === 'gallery'); await go(p, 'studio'); await until('Studio is not the gallery', async () => await at() === 'studio'); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await wait(500); ok('a reload stays in Studio', await at() === 'studio', await at()); await go(p, 'manage'); await until('Settings', async () => await at() === 'manage');
+      ok('the window title says where you are', (await p.title()).startsWith('Settings') || await p.title() === 'Northstar');
+      await go(p, 'studio'); await until('Studio again, Settings closed', async () => await at() === 'studio' && !(await old().locator('dialog[open]').count()));
       await p.click('#tabs [data-k="music"]'); await until('Studio\'s tabs are in the bar and work', () => old().locator('#modes [data-mode="music"][aria-selected="true"]').count());
       await go(p, 'code'); await old().locator('#codeView >> text=demo').first().click(); await until('a project\'s views are in the bar', () => p.locator('#tabs button').count().then(n => n > 1)); await shot(name + '-project');
       await old().evaluate(() => { document.querySelector('#codeFrame, .code-frame iframe, iframe').dataset.mine = 'yes'; });
@@ -158,7 +158,7 @@ const PARTS = {
       await p.goForward(); await until('forward works too', async () => await at() === 'studio'); await wait(150); await p.goBack(); await until('Chat', async () => await at() === 'chat'); await wait(150);
       for (const [n, s] of [['Status', '#statusBtn'], ['Activity', '#actBtn'], ['the title\'s menu', '#whereBtn']]) { await p.click(s); await until(n + ' opens', open); await wait(150); await p.goBack(); await until(`Back closes ${n}`, async () => !(await open()) && await at() === 'chat'); await wait(150); }
       await p.click('#menuBtn'); await until('the list of chats opens', () => inside('#chatRail.open')); await wait(150); await p.goBack(); await until('Back closes it', async () => !(await inside('#chatRail.open')) && await at() === 'chat'); await wait(150);
-      await go(p, 'manage'); await until('Manage opens', () => inside('#modelsSheet[open]')); await wait(150); await p.goBack(); await until('Back closes Manage', async () => !(await inside('#modelsSheet[open]')) && await at() === 'chat'); await wait(150);
+      await go(p, 'manage'); await until('Settings opens', () => inside('#modelsSheet[open]')); await wait(150); await p.goBack(); await until('Back closes Settings', async () => !(await inside('#modelsSheet[open]')) && await at() === 'chat'); await wait(150);
       const before = (await where()).state; await p.click('#statusBtn'); await until('Status', open); await wait(150); await p.click('#status .sheet-head .ib'); await until('closed by its cross', async () => !(await open())); await wait(200);
       ok('closed by hand leaves no empty step', JSON.stringify((await where()).state) === JSON.stringify(before), [before, await where()]);
       // On a slow phone the next press comes while the step of what was just closed is still being taken back. (took: that step is gone. Before, the state of the closed window looks the same.)
@@ -221,7 +221,7 @@ const PARTS = {
       await until('the page inside hears it too', () => old().evaluate(() => S.engine === 'llm' || (S.st || {}).engine === 'llm'));
       await wait(4500); ok('nobody asks every second any more', G.asks - asks < 3, G.asks - asks);
       await go(p, 'manage'); await old().waitForSelector('#modelsSheet[open]'); G.down = [{ id: 'd1', name: 'Made-up model', state: 'getting', bytes: 6e9, have: 2e9, can: ['pause', 'stop'] }]; f.say('downloads');
-      await until('Manage hears of a download over the same line', () => old().locator('#modelsSheet').getByText('Made-up model').count()); ok('still one line', f.streams.size === 1, f.streams.size);
+      await until('Settings hears of a download over the same line', () => old().locator('#modelsSheet').getByText('Made-up model').count()); ok('still one line', f.streams.size === 1, f.streams.size);
       await go(p, 'chat'); G.down = []; f.say('downloads');
       // Fifty cuts, and something changes during every one of them.
       let missed = 0; const began = Date.now(); for (let i = 1; i <= 50; i++) {
@@ -274,12 +274,12 @@ const PARTS = {
           const rail = old && old.contentDocument && old.contentDocument.querySelector('.chat-rail:not(.open)'); if (!up && innerWidth < 700 && rail && rail.getBoundingClientRect().right > 20) T.late = 'the list of chats flew through the picture'; }
         requestAnimationFrame(go); }; requestAnimationFrame(go);
     };
-    for (const [name, dev, more] of [['wide', WIDE], ['phone', PHONE], ['into Manage', WIDE, { at: '#manage', set: G => { G.manage = 'new'; } }]]) await part('the way in, ' + name, dev, async ({ p, ok, old, until }) => {
+    for (const [name, dev, more] of [['wide', WIDE], ['phone', PHONE], ['into Settings', WIDE, { at: '#settings', set: G => { G.manage = 'new'; } }]]) await part('the way in, ' + name, dev, async ({ p, ok, old, until }) => {
       await p.addInitScript(look); await p.reload(); await p.waitForFunction(() => performance.getEntriesByName('northstar-open').length, null, { timeout: 30000 }); await wait(1500);
       const t = await p.evaluate(() => window.__in), top = Math.max(...t.f.map(x => x.r)), at = t.f.findIndex(x => !x.up);
       ok('until both pages are there only the space shows', at > 3 && t.f.slice(0, at).every(x => x.up), at);
       ok('the star comes near and flashes once, at most 125%', top > 30 && top < 35.1 && t.f.some(x => x.ray > .5), top);
-      ok('nothing is suddenly there, in neither page', t.pop && !t.pop.length, t.pop && t.pop.slice(0, 12)); if (more) await until('and that is true of Manage too', () => p.evaluate(() => window.__in.mg)); ok('and the page inside has no star of its own', t.own);
+      ok('nothing is suddenly there, in neither page', t.pop && !t.pop.length, t.pop && t.pop.slice(0, 12)); if (more) await until('and that is true of Settings too', () => p.evaluate(() => window.__in.mg)); ok('and the page inside has no star of its own', t.own);
       ok('what is out of sight stays there', !t.late, t.late); await until('at the end all of it stands still in its place', async () => await p.evaluate(() => !document.querySelector('#bar').style.transformOrigin && getComputedStyle(document.querySelector('#frame')).opacity === '1') && await old().evaluate(() => [...document.querySelectorAll('.chat-main, .chat-compose')].every(e => getComputedStyle(e).transform === 'none' && !e.style.transformOrigin)));
       const ms = await p.evaluate(() => Math.round(performance.getEntriesByName('northstar-open')[0].startTime - performance.getEntriesByName('northstar-ready')[0].startTime)); ok(`it can be used ${ms} ms after everything was in`, ms > 1000 && ms < 7000, ms);
     }, { slow: true, ...more });
@@ -404,7 +404,7 @@ const PARTS = {
   },
   async look() {
     await part('look', WIDE, async ({ p, ok, until, old, shot }) => {
-      await go(p, 'manage'); await old().click('text=Text size, motion and hints'); await until('its window opens, Manage closes', async () => await p.locator('#look[open]').count() && !(await old().locator('dialog[open]').count()));
+      await go(p, 'manage'); await old().click('text=Text size, motion and hints'); await until('its window opens, Settings closes', async () => await p.locator('#look[open]').count() && !(await old().locator('dialog[open]').count()));
       const px = () => Promise.all([p.locator('#look h2').evaluate(e => parseFloat(getComputedStyle(e).fontSize)), old().locator('#chatInput').evaluate(e => parseFloat(getComputedStyle(e).fontSize))]);
       const a = await px(); await p.click('#look >> text=Large'); const b = await px(); ok('Large text, in the frame and in the page inside', b[0] / a[0] > 1.15 && b[1] / a[1] > 1.12, [a, b]); await shot('wide-look');
       await p.click('#look >> text="Off"'); ok('Motion off reaches both', await p.evaluate(() => document.documentElement.dataset.motion) === 'off' && await old().evaluate(() => document.documentElement.dataset.motion) === 'off');
@@ -413,7 +413,7 @@ const PARTS = {
       await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); const c = await px().catch(() => null); ok('all of it is still so after a reload', c && Math.abs(c[1] - b[1]) < .1 && await old().evaluate(() => document.documentElement.dataset.motion) === 'off', [b, c]);
       await until('a hint shows once and one press ends it', () => p.locator('.hint').count()); await p.click('.hint button'); await go(p, 'studio'); await go(p, 'chat'); await wait(150); ok('for good', !(await p.locator('.hint[data-at="chat"]').count()));
       await go(p, 'manage'); await old().click('text=Text size, motion and hints'); await p.waitForSelector('#look[open]'); await p.keyboard.press('Escape'); await wait(250); ok('after Esc the keyboard goes on at the section, not at the top', await p.evaluate(() => !!document.activeElement.closest('#sections')), await p.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
-      await go(p, 'manage'); await until('Manage', async () => await p.evaluate(() => document.body.dataset.at) === 'manage'); await wait(150); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('a reload in Manage opens Manage', async () => await p.evaluate(() => document.body.dataset.at) === 'manage');
+      await go(p, 'manage'); await until('Settings', async () => await p.evaluate(() => document.body.dataset.at) === 'manage'); await wait(150); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await until('a reload in Settings opens Settings', async () => await p.evaluate(() => document.body.dataset.at) === 'manage');
       await old().click('text=Text size, motion and hints'); await p.click('text=Studio and Code as pages of their own'); await p.reload(); await p.waitForSelector('#splash.done', { state: 'attached', timeout: 25000 }); await go(p, 'studio'); await p.waitForURL(/full=1/); ok('pages of their own: still so after a reload', true);
     });
     await part('a device that asks for less motion', PHONE, async ({ p, ok, old }) => {
@@ -429,7 +429,7 @@ const PARTS = {
       await p.focus('#sections [data-go="chat"]'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await until('arrows and Enter change the section', async () => await at() === 'studio');
       await p.focus('#tabs [aria-selected="true"]'); await p.keyboard.press('ArrowRight'); await until('arrows change Studio\'s tab', () => p.locator('#tabs [data-k="edit"][aria-selected="true"]').count()); ok('and the focus goes with it', await p.evaluate(() => document.activeElement.dataset.k) === 'edit');
       for (const [b, d] of [['#statusBtn', '#status'], ['#actBtn', '#activity']]) { await p.focus(b); await p.keyboard.press('Enter'); await until(d + ' opens', () => p.locator(d + '[open]').count()); for (let i = 0; i < 9; i++) await p.keyboard.press('Tab'); ok('Tab stays inside it', await p.evaluate(s => { const d = document.querySelector(s); return d.contains(document.activeElement) || document.activeElement === document.body; }, d)); await p.keyboard.press('Escape'); await until('Esc closes it, the focus is back', () => p.evaluate(s => !document.querySelector('dialog[open]') && document.activeElement === document.querySelector(s), b)); }
-      await go(p, 'manage'); await old().waitForSelector('#modelsSheet[open]'); await old().locator('#modelsSheet button').first().focus(); await p.keyboard.press('Escape'); await until('Esc closes Manage', async () => await at() === 'studio');
+      await go(p, 'manage'); await old().waitForSelector('#modelsSheet[open]'); await old().locator('#modelsSheet button').first().focus(); await p.keyboard.press('Escape'); await until('Esc closes Settings', async () => await at() === 'studio');
     });
     await part('high contrast', WIDE, async ({ p, ok, shot }) => {
       const look = s => p.locator(s).evaluate(e => { const c = getComputedStyle(e); return [c.backgroundColor, c.color].join(); });

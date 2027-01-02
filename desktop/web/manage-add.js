@@ -84,7 +84,7 @@ function own(box, kind, roles, offline, win) {
     }
     async function file(href) {
       const to = roles(); await post('/gw/models/download', { kind: llm ? 'llm' : 'image', url: href, folder: folder(), ...(to.length && { use: to }) }); url.value = '';
-      return [note(`It downloads now. You can follow it at the top of Manage.${up ? ' Once it is there, press Use for Upscale at its row.' : ''}`)];
+      return [note(`It downloads now. You can follow it at the top of Settings.${up ? ' Once it is there, press Use for Upscale at its row.' : ''}`)];
     }
     async function page(p) {
       await rules();

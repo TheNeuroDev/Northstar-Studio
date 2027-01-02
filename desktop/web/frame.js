@@ -14,7 +14,9 @@ let old = null, api = null;                                     // the page insi
 let shows = { view: '', part: '', title: '', menu: false, tabs: [], tab: '', acts: [], over: 0, full: false };
 
 /* ---------------- sections ---------------- */
-const NAMES = { chat: 'Chat', studio: 'Studio', code: 'Code', gallery: 'Gallery', manage: 'Manage' };
+const NAMES = { chat: 'Chat', studio: 'Studio', code: 'Code', gallery: 'Gallery', manage: 'Settings' };
+// What stands in the address: the section was called Manage before, and an address that somebody kept still opens it.
+const said = at => at === 'manage' ? 'settings' : at, asks = () => { const h = location.hash.slice(1); return h === 'settings' ? 'manage' : h; };
 const nav = [...$('#sections').querySelectorAll('button')];
 export function go(where, { back = false, today = false, ...o } = {}) {
   if (look.own.full && FULL.includes(where)) { location.href = '/?full=1#' + (where === 'gallery' ? 'archive' : where); return; }
@@ -48,7 +50,7 @@ function leave(draws = true) { if (!mine) return; made[mine].now?.hide?.(); made
 // Manage has something for you (a tested update): a quiet dot on it, never a message. It is known without going online (manage-updates.js).
 function dot(n) {
   const b = nav.find(b => b.dataset.go === 'manage'); let d = b && $('.news', b); if (!b || !d === !n) return;
-  if (n) { b.append(d = el('i', 'news')); b.setAttribute('aria-label', 'Manage, updates are there'); requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('on'))); } else { d.classList.remove('on'); d.classList.remove('news'); b.removeAttribute('aria-label'); setTimeout(() => d.remove(), 300); }
+  if (n) { b.append(d = el('i', 'news')); b.setAttribute('aria-label', 'Settings, updates are there'); requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('on'))); } else { d.classList.remove('on'); d.classList.remove('news'); b.removeAttribute('aria-label'); setTimeout(() => d.remove(), 300); }
 }
 for (const b of nav) b.onclick = () => go(b.dataset.go);
 arrows($('#sections'), () => nav);
@@ -137,13 +139,13 @@ $('#menuBtn').onclick = () => api?.menu();
 let steps = history.state && history.state.n != null ? { i: 0, ...history.state } : null, soon = 0, moving = 0, gaveUp = -1e9, long = 0;
 let asked = '';   // a section that opens only once everything is in: until then the address goes on saying it, so a page that is loaded again for an update opens it too
 const open = () => over.length + (mine ? 0 : shows.over || 0), here = () => mine || (shows.part === 'gallery' ? 'gallery' : shows.view);   // Manage is a window over a section
-function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + st.at); long = history.length; }
+function put(st) { steps = { ...st, i: steps ? steps.i + 1 : 0 }; history.pushState(steps, '', '#' + said(st.at)); long = history.length; }
 function note(where) { if (!moving) put({ at: where, n: 0 }); }   // while a step is taken back, settle() does it afterwards: two at once can land anywhere
 heard.addEventListener('over', () => settle());
 function settle() { clearTimeout(soon); soon = setTimeout(() => {
   if (moving || asked && !up) return;
   const at = here(); if (!at) return;
-  if (!steps) { steps = { at, n: 0, i: 0 }; history.replaceState(steps, '', '#' + at); }
+  if (!steps) { steps = { at, n: 0, i: 0 }; history.replaceState(steps, '', '#' + said(at)); }
   if (steps.at !== at && !(at === 'gallery' && steps.at === 'studio')) return put({ at, n: open() });   // the page inside went there itself
   const n = open();
   if (n > steps.n) put({ ...steps, n });
@@ -158,7 +160,7 @@ function settle() { clearTimeout(soon); soon = setTimeout(() => {
 }, 60); }
 addEventListener('popstate', e => {
   const was = steps, own = moving; clearTimeout(moving); moving = 0;
-  steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[location.hash.slice(1)] ? location.hash.slice(1) : shows.view, n: 0 }) };
+  steps = { i: 0, ...(e.state && e.state.n != null ? e.state : { at: NAMES[asks()] ? asks() : shows.view, n: 0 }) };
   if (own) return settle();   // the step taken back above. What was opened or chosen meanwhile stays, and gets a step of its own.
   const lies = open() > steps.n; if (lies) for (let i = open() - steps.n; i > 0; i--) { if (over.length) over.at(-1).close(); else if (!mine) api?.back(); }
   if (OWN[steps.at] && steps.at !== mine) go(steps.at, { back: true });   // also out of today's Manage, which lies over a section
@@ -212,7 +214,7 @@ activity.start({ go, act: k => { if (k === 'cost' && OWN.manage) return go('mana
 live.on(() => { const away = live.up === false && live.downFor() > LONG; offline(away); if (away) ready(true); if (live.status) api?.status(live.status); });
 begin();
 {
-  const to = location.hash.slice(1), below = to === 'gallery' ? 'studio' : OWN[to] ? '' : to;   // to the page inside the gallery is a part of Studio
+  const to = asks(), below = to === 'gallery' ? 'studio' : OWN[to] ? '' : to;   // to the page inside the gallery is a part of Studio
   // Manage is a window over a section, so a reload (an update, too) has to be told that it was open.
   if (performance.getEntriesByType('navigation')[0]?.type === 'reload' && store.get('manage', false)) heard.addEventListener('open', () => go('manage'), { once: true });
   if (to === 'gallery' || OWN[to]) { asked = to; heard.addEventListener('ready', () => go(to, { back: true }), { once: true }); }

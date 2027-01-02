@@ -17,7 +17,7 @@ const PARTS = {
       ok('both labels, in words', /200[^]*Tested with Northstar/.test(chat) && /230[^]*New, not tested on Northstar yet/.test(chat) && /795 MB/.test(chat), chat); ok('Northstar itself is on top', /^Northstar/.test(await p.locator('#mg-updates .upd').first().innerText()));
       ok('one that is held back has a reason and no button', /leave out something/.test(await row(p, 'Image and video').innerText()) && !(await row(p, 'Image and video').locator('.upd-offer').count()));
       const link = row(p, 'Chat').locator('text=What\'s new').first(); ok('What\'s new leads to the release', await link.getAttribute('href') === 'https://example.test/b200' && await link.getAttribute('target') === '_blank');
-      await until('a quiet dot on Manage', () => dot.count()); ok('that is said in words too', await p.locator('#sections [data-go="manage"]').getAttribute('aria-label') === 'Manage, updates are there'); ok('and no message', !(await p.locator('.say').count()));
+      await until('a quiet dot on Settings', () => dot.count()); ok('that is said in words too', await p.locator('#sections [data-go="manage"]').getAttribute('aria-label') === 'Settings, updates are there'); ok('and no message', !(await p.locator('.say').count()));
     }, { set });
     await part('no way out', PHONE, async ({ p, G, ok, until }) => {
       const u = G.m.updates; u.slow = true; await opened(p); await look(p).click(); await until('it looks', () => u.checking); u.checking = false; u.v.trouble = 'GitHub has answered too many questions from your network. Try again in an hour.'; u.say();

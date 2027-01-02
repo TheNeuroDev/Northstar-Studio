@@ -90,7 +90,7 @@ export default { id: 'login', title: 'Sign-in', make(body, m, sec) {
   });
   const lockCard = el('div', 'card'), why = note(''); lockCard.append(files); const timeCard = el('div', 'card pad'); timeCard.append(times, rested);
   const locks = el('div', 'mg-acts'); locks.append(button('btn main', 'Lock now', () => out(false)), button('btn', 'Sign out every device', () => out(true)));
-  async function out(all) { try { await post('login/lock', { all }); try { await caches.delete('northstar-page'); } catch {} location.replace('/login?to=' + encodeURIComponent('/#manage')); } catch (e) { wrong(e); } }
+  async function out(all) { try { await post('login/lock', { all }); try { await caches.delete('northstar-page'); } catch {} location.replace('/login?to=' + encodeURIComponent('/#settings')); } catch (e) { wrong(e); } }
   const head = el('h3', null, 'Signed in'), devices = el('div', 'card');
   const deviceRows = list(devices, d => d.id, d => {
     const r = row(), b = button('small', 'Sign out', async () => { b.disabled = true; try { take(await post('login/device', { id: d.id })); } catch (e) { wrong(e); b.disabled = false; load(); } }); b.setAttribute('aria-label', `Sign out ${d.name}`); if (!d.this) r.press(b);

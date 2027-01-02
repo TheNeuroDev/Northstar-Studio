@@ -518,7 +518,7 @@ async fn picture_model(e: &Engines, running: &[Running], name: &str, stop: &Canc
         let t = String::from_utf8_lossy(&b).into_owned();
         // It lists the files when it starts: one that came since is new to it, once.
         if code == StatusCode::BAD_REQUEST && t.contains("unknown model") && !again { again = true; let _ = r.at.ask(Method::POST, "/sdcpp/v1/models/refresh", Some(&json!({})), Duration::from_secs(60)).await; continue; }
-        if code == StatusCode::NOT_FOUND { return Err(format!("This image engine is too new for Northstar. Delete the folder {} and add Image and video again in Manage > Add or remove features: that gets the version that works.", e.root.join("sd").display())); }
+        if code == StatusCode::NOT_FOUND { return Err(format!("This image engine is too new for Northstar. Delete the folder {} and add Image and video again in Settings > Add or remove features: that gets the version that works.", e.root.join("sd").display())); }
         return Err(run::reason(&m.label(name), &t, &format!("HTTP {}", code.as_u16())));
     }
 }

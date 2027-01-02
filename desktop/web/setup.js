@@ -96,7 +96,7 @@ const Setup = (() => {
   // Setup skipped before that question: it is asked on its own, or there is no way back in but the address.
   function lastQuestion() {
     const card = el('div', 'wc-card'), body = el('div', 'wc-body come'), foot = el('div', 'wc-foot'), b = btn('Open Northstar', async () => { b.disabled = true; await saveIcons(); await close(); b.disabled = false; }, 'btn primary');
-    b.id = 'wcOpen'; title(body, 'How do you want to open Northstar next time?', 'Tick what you want. You can change it later in Manage.'); body.append(iconChoice()); foot.append(b); card.append(body, foot);
+    b.id = 'wcOpen'; title(body, 'How do you want to open Northstar next time?', 'Tick what you want. You can change it later in Settings.'); body.append(iconChoice()); foot.append(b); card.append(body, foot);
     box.replaceChildren(card); b.focus();
   }
   // Under the list and on Next: how much the ticked features download, before anything of them is. Only Next starts them, so
@@ -105,7 +105,7 @@ const Setup = (() => {
     const on = picks(), n = on.length, bytes = on.reduce((t, c) => t + c.get, 0), line = $('#wcSum');
     $('#wcNext').textContent = n ? 'Next · ' + Install.gb(bytes) : 'Next';
     for (const b of $$('.wc-steps button', box)) b.disabled = n > 0 && +b.dataset.step > PC;
-    if (line) line.textContent = n ? `${n} ticked: ${Install.gb(bytes)} to download when you press Next, one after the other while you go on. Their models come on top: you pick those next.` : 'Nothing is ticked, so nothing is downloaded. You can add a feature later too, in Manage > Add or remove features.';
+    if (line) line.textContent = n ? `${n} ticked: ${Install.gb(bytes)} to download when you press Next, one after the other while you go on. Their models come on top: you pick those next.` : 'Nothing is ticked, so nothing is downloaded. You can add a feature later too, in Settings > Add or remove features.';
   }
   function title(body, text, note) { const h = el('h2', null, text); h.id = 'wcTitle'; body.append(h, el('p', 'wc-note', note)); }
 
@@ -413,7 +413,7 @@ const Setup = (() => {
     body.classList.add('wc-hello', 'wc-done');
     const art = el('div', 'wc-burst'); art.innerHTML = BURST; body.append(art);
     const h = el('h2'); h.id = 'wcTitle'; h.append('You\'re ', el('em', null, 'ready'));
-    body.append(h, el('p', 'wc-note', 'Open this again any time: Manage > Run setup again.'));
+    body.append(h, el('p', 'wc-note', 'Open this again any time: Settings > Run setup again.'));
     const go = btn('Get started', () => close(again ? null : (info.startView || 'studio')), 'btn wc-go'), note = el('small', 'md-note');
     body.append(go, note); foot.classList.add('wc-foot-back');
     // A model still downloading is worth one line: it switches by itself when done.

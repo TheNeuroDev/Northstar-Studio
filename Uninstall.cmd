@@ -1,7 +1,7 @@
 @echo off
 rem Removes Northstar from this PC: double-click this file. Windows asks for administrator rights once.
 rem It shows everything it will remove, asks you to type REMOVE, and keeps your files unless you type DELETE.
-rem Options: desktop\tools\uninstall.ps1 (for example: Uninstall.cmd -Plan). Also on the page: Manage > Uninstall Northstar.
+rem Options: desktop\tools\uninstall.ps1 (for example: Uninstall.cmd -Plan). Also on the page: Settings > Uninstall Northstar.
 rem Not an administrator window: ask Windows. -For marks the second start, so this never asks twice.
 rem ns: the path in a variable, so a user name with an apostrophe works.
 set "ns=%~f0"

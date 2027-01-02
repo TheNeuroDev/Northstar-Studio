@@ -109,9 +109,9 @@ function gateway(S) {
     const row = t => page.locator('#mdLlm .md-row, #mdImage .md-row').filter({ hasText: t });
     const grp = t => page.locator('#modelsSheet details.md-group').filter({ has: page.locator('summary b', { hasText: t }) });
     const openAll = async () => { await page.$$eval('#modelsSheet details.md-group', ds => ds.forEach(d => { d.open = true; })); await page.waitForTimeout(100); };
-    ok(await page.locator('#railManage').isVisible(), `${sz}: Manage is in the rail`);
+    ok(await page.locator('#railManage').isVisible(), `${sz}: Settings is in the rail`);
     await page.click('#railManage'); await page.waitForSelector('#mdLlm .md-group');
-    ok(await page.locator('#modelsSheet').evaluate(d => d.open), `${sz}: Manage opens Models & files`);
+    ok(await page.locator('#modelsSheet').evaluate(d => d.open), `${sz}: Settings opens Models & files`);
     ok((await page.locator('#mdStorage .md-row').count()) === 4 && /300 GB free/.test(await page.textContent('#mdStorage')), `${sz}: your files and free space are listed`);
     ok(/Open Gallery/.test(await page.textContent('#mdStorage')), `${sz}: Studio creations link to the Gallery`);
     // Said by the gateway after the other engine went (gw\models.ps1 Move-FromMagnitude): until its OK, once per page.
@@ -230,7 +230,7 @@ function gateway(S) {
     await page.click('#mdFit .fit-pick button:has-text("Download")'); await page.waitForTimeout(600);
     const dls = S.sent.slice(before).filter(x => x.p === '/gw/models/download').map(x => x.body);
     ok(dls.length === 3 && dls.every(b => b.kind === 'llm') && dls[0].url === 'https://huggingface.co/b/Big-35B-A3B-GGUF/resolve/main/Q6_K/Big-35B-A3B-Q6_K-00001-of-00002.gguf'
-      && dls[1].url.endsWith('-00002-of-00002.gguf') && dls[2].url.endsWith('/mmproj-F16.gguf') && dls[2].name === 'Test Big-mmproj.gguf' && dls[0].name === 'Test Big-00001-of-00002.gguf' && dls[1].name === 'Test Big-00002-of-00002.gguf' && !dls[0].use, `${sz}: Download fetches every part and the vision file under the chosen name; Manage only downloads unless told otherwise`);
+      && dls[1].url.endsWith('-00002-of-00002.gguf') && dls[2].url.endsWith('/mmproj-F16.gguf') && dls[2].name === 'Test Big-mmproj.gguf' && dls[0].name === 'Test Big-00001-of-00002.gguf' && dls[1].name === 'Test Big-00002-of-00002.gguf' && !dls[0].use, `${sz}: Download fetches every part and the vision file under the chosen name; Settings only downloads unless told otherwise`);
     ok(!(await page.locator('#mdFit .fit-pick').count()), `${sz}: the picker closes once it starts`);
     const small = page.locator('#mdFit .fit-row').filter({ hasText: 'Small-4B' });
     await small.locator('button', { hasText: 'Get' }).click(); await page.waitForTimeout(300);
@@ -243,12 +243,12 @@ function gateway(S) {
 
     // Uninstall Northstar: last in the Manage sheet, shows the plan, needs REMOVE typed, keeps files unless switched.
     await page.click('#railManage'); await page.waitForSelector('#mdUninstall');
-    ok(await page.$eval('#modelsSheet .md-body', b => b.lastElementChild.classList.contains('md-uninstall')), `${sz}: Uninstall Northstar is at the bottom of Manage`);
+    ok(await page.$eval('#modelsSheet .md-body', b => b.lastElementChild.classList.contains('md-uninstall')), `${sz}: Uninstall Northstar is at the bottom of Settings`);
     const order = await page.$$eval('#modelsSheet .md-body > section:not([hidden]) > h4', hs => hs.map(h => h.textContent).filter(t => !/^Voice/.test(t)));   // Voice, music & Clip shows only when those engines have models
-    ok(order.join('|') === 'Chat & Code|Image & video models|Add a model|Your files|Setup & uninstall', `${sz}: Manage reads models in use first, rare and risky things last (${order.join(', ')})`);
+    ok(order.join('|') === 'Chat & Code|Image & video models|Add a model|Your files|Setup & uninstall', `${sz}: Settings reads models in use first, rare and risky things last (${order.join(', ')})`);
     ok(await page.$eval('#mdSetup', b => b.getBoundingClientRect().width < b.closest('section').getBoundingClientRect().width * .6) && await page.$eval('#mdSetup', b => !!b.closest('.md-uninstall')),
       `${sz}: Run setup again is a normal-size button beside Uninstall, not a bar across the sheet`);
-    ok(await page.textContent('#mdVersion') === 'Version v1.0.0 (abc1234)', `${sz}: the version is at the bottom of Manage`);
+    ok(await page.textContent('#mdVersion') === 'Version v1.0.0 (abc1234)', `${sz}: the version is at the bottom of Settings`);
     await page.click('#mdUninstall'); await page.waitForSelector('#unPlan:not([hidden])');
     ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)) && await page.locator('#uninstallSheet').evaluate(d => d.open), `${sz}: the button opens the uninstall sheet`);
     const over2 = await page.evaluate(() => { const s = document.querySelector('#uninstallSheet'); return s.scrollWidth - s.clientWidth; });

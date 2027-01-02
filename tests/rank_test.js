@@ -76,7 +76,7 @@ r = llm([M('org/Fresh-9B', 9), M('org/Huge-70B', 70, { run: 'cpu_offload' }), M(
 check(r.length === 3 && !r.some(p => p.role === 'strong' || /rated/i.test(p.reason)), `two models nobody rated: none is called stronger or rated (${r.map(p => p.role + ': ' + p.reason).join(' | ')})`);
 r = llm([M('org/Fresh-9B', 9, { quality: 80 }), M('org/Huge-70B', 70, { run: 'cpu_offload' })]);
 check(!r.some(p => p.role === 'strong'), 'nor when only the best one has a rating');
-check([M('a/Big-70B', 70, { run: 'cpu_offload', quality: 95 }), M('a/Fresh-8B', 8, { quality: 80 })].sort(compare)[0].name === 'a/Fresh-8B', 'Manage\'s Best for this computer sort uses the same ranking');
+check([M('a/Big-70B', 70, { run: 'cpu_offload', quality: 95 }), M('a/Fresh-8B', 8, { quality: 80 })].sort(compare)[0].name === 'a/Fresh-8B', 'the Settings page\'s Best for this computer sort uses the same ranking');
 check(llm([]).length === 0 && llm([M('a/One-7B', 7)]).length === 1, 'no models, no picks; one model, one pick');
 const three = llm([M('a/P-30B', 30, { quality: 88, _family: 'p' }), M('a/Q-27B', 27, { quality: 86, _family: 'q' }), M('a/P-4B', 4, { quality: 70, _family: 'p' }), M('a/P-14B', 14, { quality: 80, _family: 'p' })]);
 check(three.map(x => x.role).join() === 'best,lighter,also' && three[2].m.name === 'a/Q-27B', `Also good comes from another family (${three.map(x => x.role + ':' + x.m.name)})`);

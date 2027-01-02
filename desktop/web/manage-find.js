@@ -29,7 +29,7 @@ const going = new Map();   // what was pressed -> { id, at }; at 0: still asking
 export function getter(key, name, verb, start, main) {
   const b = button('small' + (main ? ' main' : ''), verb, async () => {
     if (going.has(key)) return; const g = { id: '', at: 0 }; going.set(key, g); b.look();
-    try { const id = await start(); if (id == null) { going.delete(key); say(`${name} is ready.`); } else { g.id = id; g.at = Date.now(); say(`Downloading ${name}. You can follow it at the top of Manage.`); } } catch (e) { going.delete(key); wrong(e, `${name} couldn't be downloaded. Nothing was changed.`); }
+    try { const id = await start(); if (id == null) { going.delete(key); say(`${name} is ready.`); } else { g.id = id; g.at = Date.now(); say(`Downloading ${name}. You can follow it at the top of Settings.`); } } catch (e) { going.delete(key); wrong(e, `${name} couldn't be downloaded. Nothing was changed.`); }
     b.look(); setTimeout(b.look, 8100);
   });
   b.dataset.get = key; b.verb = v => { verb = v; b.classList.toggle('main', !!main && v !== 'Try anyway'); b.look(); };

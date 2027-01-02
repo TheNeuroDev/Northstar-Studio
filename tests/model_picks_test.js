@@ -142,7 +142,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   S = make(); S.downloads = DOWNLOADS(); P = page(S); P.w.Models.open(); await tick(60);
   const list = P.$('#mdDownloads'), row = id => { const n = S.downloads.findIndex(d => d.id === id); return all(list, '.md-dl')[n]; }, line = id => t(row(id).querySelector('small'));
   const btns = id => all(row(id), 'button').map(t).join();
-  ok(all(list, '.md-dl').length === 10 && P.open().length === 1 && P.open()[0].url === '/api/v1/live', 'Manage: ten downloads over one stream');
+  ok(all(list, '.md-dl').length === 10 && P.open().length === 1 && P.open()[0].url === '/api/v1/live', 'Settings: ten downloads over one stream');
   ok(line('d_getting') === '4.6 GB of 12 GB · 31 MB a second · about 4 min left · file 2 of 3', `Downloading: how much, how fast, how long (${line('d_getting')})`);
   ok(line('d_trying') === 'The connection dropped. It tries again by itself. · 9.1 GB of 17 GB', `a dropped connection: a sentence, nothing to press (${line('d_trying')})`);
   ok(line('d_failed') === 'There is not enough free space: it needs 21 GB more and 12 GB are free. What has arrived is kept (20 GB of 41 GB).', `a failure: why, and what is kept (${line('d_failed')})`);
@@ -175,7 +175,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   P.hide(true); await tick(5); ok(!P.open().length, 'hidden: nothing is open'); P.hide(false); await tick(20); ok(P.open().length === 1, 'shown again: open again');
   const seen = []; const off = P.w.Live.on('downloads', v => seen.push(v.list.length)), more = P.w.Live.on('status', () => {}); await tick(20);
   ok(P.open().length === 1 && seen.length >= 1, 'another part of the page listens over the same stream, and hears what is known already'); off(); more();
-  P.$('#modelsSheet').close(); await tick(5); ok(!P.open().length, 'Manage closed and nobody else listens: nothing is open');
+  P.$('#modelsSheet').close(); await tick(5); ok(!P.open().length, 'Settings closed and nobody else listens: nothing is open');
 
   /* ---- today's gateway ---- */
   S = make({ old: true }); P = page(S); box = P.mount('chat'); const im = P.mount('image'); await tick(400);
@@ -208,6 +208,6 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   S.tell('downloads', S.live()); P.w.Models.open(); await tick(60); const said = all(P.$('#mdDownloads'), '.md-row').map(t);
   ok(/What has arrived is kept/.test(said.find(x => /Stays/.test(x))) && !/is kept/.test(said.find(x => /Gone/.test(x))), `"What has arrived is kept" only where it can go on (${said})`);
   const mine = t(P.$('#modelsSheet'));
-  ok(/Example-4B-Q4_K_M\.gguf[^]*Runs well[^]*fits on your graphics card/.test(mine), 'Manage: a model that is here has its label too');
+  ok(/Example-4B-Q4_K_M\.gguf[^]*Runs well[^]*fits on your graphics card/.test(mine), 'Settings: a model that is here has its label too');
   console.log(fails ? `${fails} of ${runs} failed` : `all ${runs} ok`); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

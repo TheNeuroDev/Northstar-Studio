@@ -78,7 +78,7 @@
   else if (st.elsewhere) { $('about').textContent = number ? 'Your passkey works at ' : `Your passkey belongs to another address, so it can't be used here. Use your password, and it offers you one for this device.`; if (number) { const a = document.createElement('a'); a.href = name + '/'; a.textContent = name; $('about').append(a, '.'); } }
   // No password, and no passkey of this address: a code is the way in.
   const only = !st.broken && !st.files && !st.password && !number && (st.elsewhere || $('key').hidden); $('pair').hidden = !only; $('have').hidden = only || st.broken || st.files;
-  if (only) $('about').textContent = 'This device is new here. On a device that is signed in, open Manage, then Sign-in, and press "Add a device". Type its code here.';
+  if (only) $('about').textContent = 'This device is new here. On a device that is signed in, open Settings, then Sign-in, and press "Add a device". Type its code here.';
   $('paper').hidden = !st.recover; if (st.files) $('use').textContent = 'Open my files and turn the sign-in off';
   $('how').textContent = st.recover ? 'It is the code with 28 letters that you wrote on paper. After that anyone at this computer can open Northstar, until you turn the sign-in on again.' : 'At the computer that Northstar runs on, your recovery code turns the sign-in off. Without one: stop Northstar there, then run this in PowerShell, with the folder that Northstar is in:';
   if (!st.recover) { const c = document.createElement('code'); c.textContent = 'C:\\Northstar\\Engine\\northstar.exe login off --root C:\\Northstar\\Engine'; $('how').append(c); }

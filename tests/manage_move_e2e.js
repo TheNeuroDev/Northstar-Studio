@@ -4,7 +4,7 @@
 //   node tests\manage_move_e2e.js [part ...] [--shots]     parts: out into other phone
 const { WIDE, PHONE, part, run, wait } = require('./frame_e2e'), fs = require('fs'), path = require('path');
 const GB = 1e9, MB = 1e6, S = '#mg-move';
-const manage = set => ({ at: '#manage', set: G => { G.manage = 'new'; if (set) set(G); } });
+const manage = set => ({ at: '#settings', set: G => { G.manage = 'new'; if (set) set(G); } });
 const start = async t => { await t.p.waitForSelector(`${S} h2`); await t.p.locator(`${S} h2`).scrollIntoViewIfNeeded(); };
 const btn = (t, name) => t.p.locator(`${S} button:visible`, { hasText: new RegExp(`^${name}$`) }).first(), has = (t, text) => t.p.locator(S).innerText().then(x => x.replace(/\s+/g, ' ').includes(text));
 

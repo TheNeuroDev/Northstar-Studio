@@ -288,7 +288,7 @@ const Fit = (() => {
       wi.onchange = async () => { wi.disabled = true; try { await post('/gw/models/fit/weekly', { on: wi.checked }); toast(wi.checked ? 'The model list updates every week.' : 'The model list updates only when you ask.', 'ok', 2400); } catch (e) { wi.checked = !wi.checked; toast(e.message, 'error', 6000); } wi.disabled = false; };
       body.append(wk);
       const match = res.models.filter(m => fits(m, use) && (!find || find.split(/\s+/).every(w => m.name.toLowerCase().includes(w)))), list = Suggest.half(match, sw).sort(SORTS[sort][1]);
-      if (!list.length) { body.append(match.length ? Suggest.noneHere('model like that', sw) : el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Manage.')); return; }
+      if (!list.length) { body.append(match.length ? Suggest.noneHere('model like that', sw) : el('div', 'ag-empty', 'Nothing in llmfit\'s list matches. Try All or another search, or add a model by link in Settings.')); return; }
       for (const m of list.slice(0, shown)) body.append(row(m));
       if (list.length > shown) { const more = el('button', 'btn fit-more', `Show more (${list.length - shown})`); more.type = 'button'; more.onclick = () => { shown += 12; draw(); }; body.append(more); }
     }
@@ -331,7 +331,7 @@ const Fit = (() => {
       cb.type = 'checkbox'; vis.append(cb, ' Also get its vision file (lets Chat see images)'); go.type = 'button'; no.type = 'button';
       no.onclick = () => { form.remove(); b.hidden = false; };
       const nm = el('input', 'text-input'), role = el('select', 'text-input');
-      nm.value = friendly(m.name); nm.maxLength = 80; nm.setAttribute('aria-label', 'Name to show'); nm.title = 'Name to show in Chat, Code and Manage';
+      nm.value = friendly(m.name); nm.maxLength = 80; nm.setAttribute('aria-label', 'Name to show'); nm.title = 'Name to show in Chat, Code and Settings';
       role.setAttribute('aria-label', 'Use it for');
       for (const [v, label] of [['chat,code', 'Use for Chat and Code'], ['chat', 'Use for Chat'], ['code', 'Use for Code'], ['', 'Only download']]) { const o = el('option', null, label); o.value = v; role.append(o); }
       role.value = opts.use || '';

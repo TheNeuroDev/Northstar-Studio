@@ -32,7 +32,7 @@ function Make-Sure($name) {
     $s = try { Get-It '/gw/status' | ConvertFrom-Json } catch { $null }
     Say ($s -and $s.engine) "$name Northstar answers" (Get-It '/gw/status')
     Say ((Get-It '/api/v1/downloads') -match '^error') "$name the front door fetches nothing any more"
-    Say ([IO.File]::ReadAllText("$root\config\engine-room.json") -match '"manage":\s*"old"') "$name the new Manage went back with it" ([IO.File]::ReadAllText("$root\config\engine-room.json"))
+    Say ([IO.File]::ReadAllText("$root\config\engine-room.json") -match '"manage":\s*"old"') "$name the new Settings went back with it" ([IO.File]::ReadAllText("$root\config\engine-room.json"))
     Say ((Get-It '/gw/models') -match '"downloads"' -and (Get-It '/gw/chats') -match 'c_made0001') "$name today's gateway answers for the models, and the chats are there" (Get-It '/gw/models')
 }
 try {
@@ -42,12 +42,12 @@ try {
     $o = Room downloads-new; Say ($o -match 'The front door finds and fetches models') 'the switch' $o
     $o = Room status; Say ($o -match 'models: the front door finds and fetches them \(0 unfinished') 'status says so' $o
     # The new Manage stands on all of it, and on the new look.
-    $o = Room manage-new; Say ($o -match 'the new look has to be on first' -and (Get-It '/api/v1/manage') -match '^error') 'the new Manage needs the new look' $o
-    [void](Room frame-new); $o = Room manage-new; Say ($o -match 'The new Manage is on' -and (Get-It '/') -match 'data-manage="new"' -and (Get-It '/api/v1/manage') -match '"version"') 'manage-new: a page of the new look' $o
+    $o = Room manage-new; Say ($o -match 'the new look has to be on first' -and (Get-It '/api/v1/manage') -match '^error') 'the new Settings needs the new look' $o
+    [void](Room frame-new); $o = Room manage-new; Say ($o -match 'The new Settings page is on' -and (Get-It '/') -match 'data-manage="new"' -and (Get-It '/api/v1/manage') -match '"version"') 'manage-new: a page of the new look' $o
     $o = Room manage-old; Say ((Get-It '/') -notmatch 'data-manage' -and (Get-It '/') -match 'data-frame="new"' -and (Get-It '/api/v1/manage') -match '^error') 'manage-old: today''s again, and the look stays' $o
     [void](Room manage-new)
     $id = Fetch-It 'first'; Say ((Until { (See $id).state -eq 'done' }) -and (Whole 'first')) 'a model is fetched, and it is what the site has' (Get-It '/api/v1/downloads')
-    Say ((Get-It '/gw/models') -match 'first\.gguf') 'Manage shows it' (Get-It '/gw/models')
+    Say ((Get-It '/gw/models') -match 'first\.gguf') 'Settings shows it' (Get-It '/gw/models')
     $r = Post-It '/api/v1/models/open' '{"open":true}'; Say ([IO.File]::ReadAllText("$root\config\northstar.json") -match '"openModels":\s*true') 'the choice Censored / Uncensored is kept' $r
 
     # ---- a restart in the middle: it goes on by itself, from where it was ----

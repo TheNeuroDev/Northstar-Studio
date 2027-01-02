@@ -113,7 +113,7 @@ pub async fn add(e: &Arc<Engines>, kind: &'static str, id: Option<String>, a: Ma
         "upscale" => {
             let (d, id) = (e.data.clone(), text("id"));
             let src = tokio::task::spawn_blocking(move || d.gallery_entry(&id)).await.ok().and_then(Result::ok).flatten().filter(|s| matches!(json::text(s.get("kind")), "" | "image")).ok_or((404, "image not found".to_string()))?;
-            let with = Models::read(&e.root).and_then(|m| spec::upscaler(&e.root, &m)).map_err(|t| (409, t))?.ok_or((409, "No upscaler yet. Pick one in Manage.".to_string()))?;
+            let with = Models::read(&e.root).and_then(|m| spec::upscaler(&e.root, &m)).map_err(|t| (409, t))?.ok_or((409, "No upscaler yet. Pick one in Settings.".to_string()))?;
             let t = json::text(src.get("prompt")).to_string();
             (Need::Image(String::new()), json!({ "source": src, "repeats": json::number(a.get("repeats")).unwrap_or(1.0).clamp(1.0, 2.0) as i64, "upscaler": with }), t)
         }

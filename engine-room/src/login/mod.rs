@@ -421,7 +421,7 @@ impl Login {
                 let (Some(p), typed) = (at.places.clone(), b.get("code").and_then(Value::as_str).unwrap_or_default().to_string()) else { return Err(no(409, "There is no recovery code on this computer yet.")) };
                 self.paper_is(p, typed).await?;
                 self.turn_off().await?;
-                let text = "The sign-in was turned off with the recovery code. If that wasn't you, set a new password in Manage, and make a new recovery code.";
+                let text = "The sign-in was turned off with the recovery code. If that wasn't you, set a new password in Settings, and make a new recovery code.";
                 match at.data { Some(d) => d.notice(text.into()), None => log::line(text) } // every page shows it
                 Ok(Said { value: json!({ "ok": true, "off": true }), cookie: Some(cookie("", at.https(), 0)), forget: false })
             }
@@ -454,7 +454,7 @@ impl At<'_> {
     fn https(&self) -> bool { self.origin.starts_with("https://") }
     fn paper(&self) -> bool { self.places.as_ref().is_some_and(|p| p.data.is_dir() && data::key::recovery(p).is_ok_and(|r| r != "none")) }
 }
-pub const NO_COPY: &str = "The sign-in is on, so no test copy of Northstar runs beside it: that would be a second door without a lock. Turn the sign-in off first (Manage > Sign-in).";
+pub const NO_COPY: &str = "The sign-in is on, so no test copy of Northstar runs beside it: that would be a second door without a lock. Turn the sign-in off first (Settings > Sign-in).";
 /// On the disk, for who doesn't run this program: a test copy, and the same look in gw\door.ps1 and scripts\engine-room.ps1.
 pub fn is_on(root: &Path) -> bool { let f = Files::of(root); f.keys().exists() || f.in_use().exists() }
 
@@ -541,7 +541,7 @@ pub fn off_command(root: &Path) -> Result<String, String> {
     let closed = Settings::new(root.into()).places().ok().is_some_and(|p| data::key::closed(&p).unwrap_or(false));
     let and = if closed { "\nYour files are locked with the password too, and this command can't open them: Northstar asks for the password when it starts,\nand your recovery code opens them as well (northstar data recover)." } else { "" };
     if !f.keys().exists() { let _ = f.unmark(); return Ok(format!("The sign-in is off already. Nothing was changed.{and}")); }
-    if !l.take() { return Err("Northstar is running, so nothing was changed. Stop it first, then run this again. Or turn the sign-in off in Manage.".into()); }
+    if !l.take() { return Err("Northstar is running, so nothing was changed. Stop it first, then run this again. Or turn the sign-in off in Settings.".into()); }
     f.off().map_err(|e| e.0)?;
     drop(l);
     f.unmark().map_err(|e| e.0)?;

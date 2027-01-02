@@ -441,7 +441,7 @@ function gateway(S) {
     if (sz === 'desktop') {   // never asked (set up before this question existed): it is asked on its own, before setup goes
       await page.click('.wc-skip'); await page.waitForTimeout(300); ok(!(await page.isVisible('#welcome')), `${sz}: asked before, Skip setup asks nothing`);
       await page.click('#railManage'); await page.waitForSelector('#mdIcons .toggle'); const sw = page.locator('#mdIcons .toggle');
-      ok(await sw.nth(0).locator('input').isChecked() && !(await sw.nth(1).locator('input').isChecked()), `${sz}: Manage says which icons are there`);
+      ok(await sw.nth(0).locator('input').isChecked() && !(await sw.nth(1).locator('input').isChecked()), `${sz}: Settings says which icons are there`);
       await sw.nth(1).click(); await page.waitForTimeout(200); ok(JSON.stringify(sent('/gw/shortcuts').pop()) === '{"start":true}' && S.icons.desktop, `${sz}: and changes one at once`);
       S.noIcon = true; await sw.nth(0).click(); await page.waitForTimeout(300); ok(await sw.nth(0).locator('input').isChecked() && /could not be changed/.test(await page.textContent('.toasts')), `${sz}: one that can't be changed says why and stays on`); S.noIcon = false;
       if (process.env.SHOTS) { await sw.nth(0).scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.SHOTS, `${sz}-manage-icons.png`) }); }
@@ -450,7 +450,7 @@ function gateway(S) {
       ok(/How do you want to open/.test(await page.textContent('#wcTitle')) && /Northstar on this computer/.test(await page.textContent('#welcome')) && sent('/gw/shortcuts').length === was, `${sz}: skipped before the question, it is asked on its own, and says when the name is taken`);
       await page.waitForTimeout(400); await shot('6-skip'); await page.click('#wcOpen'); await page.waitForTimeout(500); ok(!(await page.isVisible('#welcome')) && S.icons.desktop && S.icons.start, `${sz}: then Northstar opens, with both icons made`);
       await page.click('#railManage'); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle');
-    } else { await page.click('.wc-skip'); await page.waitForTimeout(300); await page.click('#railManage'); await page.waitForTimeout(300); ok(!(await page.isVisible('#mdIcons')), `${sz}: and Manage shows no icon switches on a phone`); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle'); }
+    } else { await page.click('.wc-skip'); await page.waitForTimeout(300); await page.click('#railManage'); await page.waitForTimeout(300); ok(!(await page.isVisible('#mdIcons')), `${sz}: and Settings shows no icon switches on a phone`); await page.click('#mdSetup'); await page.waitForSelector('#wcTitle'); }
     await page.click('.wc-skip'); await page.waitForTimeout(300); ok(!(await page.isVisible('#welcome')) && !(await page.$eval('.shell', n => n.inert)), `${sz}: Skip setup closes it`);
     S.broken = true; await page.evaluate(() => Setup.open()); await page.waitForTimeout(300);
     ok(/could not start: test failure/.test(await page.textContent('#welcome')), `${sz}: a failed check says so`);
