@@ -82,10 +82,8 @@ pub fn plain(t: &str, or: &str) -> (String, String) {
     if raw { (or.into(), t.trim().into()) } else { (t.trim().into(), String::new()) }
 }
 /// Who asks, what for, and what they sent along.
-#[allow(dead_code)] // the first sections need no query
 pub struct Ask<'a> { pub who: &'a Caller, pub post: bool, /// Below /api/v1/manage/, in small letters.
-    pub path: &'a str, pub query: &'a str, pub body: Map<String, Value> }
-#[allow(dead_code)]
+    pub path: &'a str, pub body: Map<String, Value> }
 impl Ask<'_> {
     pub fn text(&self, k: &str) -> &str { self.body.get(k).and_then(Value::as_str).unwrap_or_default() }
     pub fn yes(&self, k: &str) -> bool { self.body.get(k) == Some(&Value::Bool(true)) }
@@ -94,7 +92,6 @@ impl Ask<'_> {
 pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Response<Body> {
     let post = match *req.method() { Method::GET => false, Method::POST => true, _ => return files::problem(405, "method") };
     let path = req.uri().path().to_ascii_lowercase();
-    let query = req.uri().query().unwrap_or_default().to_string();
     let path = path.strip_prefix("/api/v1/manage").unwrap_or_default().trim_start_matches('/');
     // What changes something. Which of it is for this computer alone, each section says itself.
     if post && !own(door, who) { return files::problem(403, "Only the owner of this PC can change this, on the PC or on a device with the same Tailscale account."); }
@@ -106,7 +103,7 @@ pub async fn serve(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respon
         let b = b.to_bytes();
         if b.is_empty() { Map::new() } else { match serde_json::from_slice(&b) { Ok(Value::Object(m)) => m, _ => return files::problem(400, "That request can't be read.") } }
     } else { Map::new() };
-    let ask = Ask { who, post, path, query: &query, body };
+    let ask = Ask { who, post, path, body };
     let (section, _) = path.split_once('/').unwrap_or((path, ""));
     let r = match section {
         "" if !post => Ok(first(door, who)),
