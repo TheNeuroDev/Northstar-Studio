@@ -82,10 +82,10 @@ try {
     $w = New-Object Net.WebClient; $w.Headers['Origin'] = $b; $w.Headers['Content-Type'] = 'application/json'; [void]$w.UploadString("$b/gw/chats/save", '{"id":"c_made0002","title":"Two","updated":9,"messages":[{"id":"a","role":"user","text":"written with the new one"}]}'); $w.Dispose()
 
     'a broken one'; Put-Release 'v9.0.1' { param($d) [IO.File]::WriteAllText("$d\gw\http.ps1", 'throw "made up trouble"') }
-    $h = Update-Northstar; Say ($h.how -eq 'back' -and $h.why -match 'the version from before is back') 'it comes back by itself' ($h | ConvertTo-Json -Compress)
+    $h = Update-Northstar; Say ($h.how -eq 'back' -and $h.why -match 'The previous one was restored') 'it comes back by itself' ($h | ConvertTo-Json -Compress)
     Say ([IO.File]::ReadAllText("$root\gw\http.ps1") -match 'made up nine') 'with the files that worked'; Whole 'a broken one:'
 
-    foreach ($w in @('program', 'not the file that its makers put there'), @('key', "isn't signed with Northstar's key")) {
+    foreach ($w in @('program', 'does not match the published one'), @('key', "is not signed with the Northstar key")) {
         "a wrong one: $($w[0])"; if (Test-Path "$site\github.com") { Remove-Item "$site\github.com" -Recurse -Force }; if (Test-Path "$dir\pack\v9.0.2") { Remove-Item "$dir\pack\v9.0.2" -Recurse -Force }
         Put-Release 'v9.0.2' { param($d) Put-File "$d\web\wrong.js" '1' } $w[0]
         $h = Update-Northstar; Say ($h.how -eq 'failed' -and $h.why -match $w[1] -and $h.why -match 'Nothing was changed' -and -not (Test-Path "$root\web\wrong.js")) 'nothing of it is used' ($h | ConvertTo-Json -Compress); Whole "a wrong one ($($w[0])):"

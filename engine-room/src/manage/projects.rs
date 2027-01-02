@@ -167,7 +167,7 @@ fn release(p: &Project, card: &Card, r: &Value) -> Option<Offer> {
 }
 /// GitHub counts the questions of a whole network. Nothing here has a key for more.
 pub fn sentence(f: &Fail) -> String {
-    if f.say.starts_with("api.github.com") && (f.code == "login" || f.say.contains("too busy")) { return "GitHub has answered too many questions from your network. Try again in an hour.".into(); }
+    if f.say.starts_with("api.github.com") && (f.code == "login" || f.say.contains("too busy")) { return "GitHub's request limit for this network is reached. Try again in an hour.".into(); }
     if f.again { return format!("{} Nothing was changed.", f.say); }
     f.say.clone()
 }

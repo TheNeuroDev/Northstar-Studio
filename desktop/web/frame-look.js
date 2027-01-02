@@ -75,7 +75,7 @@ const head = (name, note) => { const h = el('div', 'set-head'); h.append(el('b',
 function colors() {
   const s = el('section'), row = el('div', 'hues'), note = el('p', 'note huenote'), own = el('label', 'hue custom'), input = el('input'); let before = '';
   row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-label', 'Theme color'); note.setAttribute('role', 'status'); s.dataset.name = 'Theme color';
-  const tell = text => { if (note.textContent !== text) room(win.body, () => { note.textContent = text; }); if (text) come(note); };
+  const tell = text => { if (note.textContent !== text) room(s.parentElement || s, () => { note.textContent = text; }); if (text) come(note); };
   const marks = (e, is) => { e.setAttribute('role', 'radio'); now.push(() => e.setAttribute('aria-checked', is())); };
   for (const [c, name] of HUES) { const b = button('hue', '', () => { const was = color(); tell(''); if (c === was) return; wear(c); save(c, was); }); b.style.setProperty('--c', c); b.setAttribute('aria-label', name); b.title = name; marks(b, () => color() === c); row.append(b); }
   input.type = 'color'; input.setAttribute('aria-label', 'Custom color'); own.title = 'Custom color'; marks(own, () => !HUES.some(h => h[0] === color())); own.append(input); row.append(own);
@@ -99,18 +99,20 @@ function worlds() {
   for (const [l, is, press] of [['Keep this environment', () => !!own.keep, () => keep({ keep: sky.number() })], ['Take me somewhere new', () => !own.keep, () => { sky.another(); keep({ keep: 0 }); }]]) { const b = button('', l, press); now.push(() => b.setAttribute('aria-pressed', is())); two.append(b); }
   arrows(two, () => [...two.children]); s.append(head('Environment', 'Each start of Northstar draws a new environment'), row, two); return s;
 }
-{
+// The same controls twice: in this window, which the page of before opens, and in Settings, Appearance (manage-look.js). A new one goes in here.
+export function controls() {
   const l = [
     colors(), clear(), worlds(),
     choice('Text size', null, [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], () => own.text, text => keep({ text })),
     choice('Motion', () => 'Calm keeps fades over a static sky. Off disables all motion.' + (own.motion ? '' : ' Follows this device\'s setting until changed.'), [['full', 'Full'], ['calm', 'Calm'], ['off', 'Off']], motion, m => keep({ motion: m })),
     toggle('Hints', 'One per section, on first visit', () => own.hints, on => keep({ hints: on, seen: on ? [] : own.seen })),
   ];
-  const s = el('section'); s.append(el('h3', null, 'Preview of the new look'),
+  const s = el('section'); s.append(el('h3', null, 'Compatibility'),
     toggle('Studio and Code as separate pages', 'For devices where typing or scrolling inside them fails', () => own.full, full => keep({ full })),
     button('row', 'Return to the previous look on this device', leave));
-  win.body.replaceChildren(...l, s);
+  now.forEach(f => f()); return [...l, s];
 }
+win.body.replaceChildren(...controls());
 
 /* ---------------- hints ---------------- */
 // One per section, once, and never two at a time. One press closes it, one switch ends them all.

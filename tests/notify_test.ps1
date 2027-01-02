@@ -51,6 +51,12 @@ try {
     Check 'a device that signed up with the front door: it is told, with ntfy off' ($null -eq $t -and $r.path -eq '/word/ping' -and $d['type'] -eq 'codeAsk' -and $d['text'] -eq 'Code needs your OK' -and $d['detail'] -eq 'demo, edit' -and $d['view'] -eq 'code')
     $n.on = $true; Save-Notify $n; $t = Notify 'studio' 'Image finished' 'a cat' 'archive' -Told; $r = & $recv; [void]$t.Wait(5000)
     Check 'what the front door said itself goes to ntfy alone' ($r.path -eq "/$($n.topic)")
+    # The network mode: in Offline first nothing leaves for ntfy, and the setting stays.
+    [IO.File]::WriteAllText("$tmp\network.json", '{"mode":"offline","was":{}}', $Utf8)
+    Check 'Offline first: no ping, not even a test' ($null -eq (Notify 'studio' 'Image finished' 'a cat' 'archive') -and $null -eq (Notify 'test' 'Test' $null $null -Force) -and (Get-Notify).on)
+    $script:Body = @{}; [void](Handle-Notify $null 'POST' '/gw/notify/test'); Check 'and the page is told why' ($script:Sent.code -eq 409)
+    [IO.File]::WriteAllText("$tmp\network.json", '{"mode":"connected"}', $Utf8); $t = Notify 'studio' 'Image finished' 'a cat' 'archive' -Told; $r = & $recv; [void]$t.Wait(5000)
+    Check 'Connected again: it is sent' ($r.path -eq "/$($n.topic)")
     $EngineRoom = ''
     $n.on = $false; Save-Notify $n; $NotifyOc.since = 0; $NotifyOc.next = [datetime]::MinValue; Tick-Notify; Check 'what ended while nobody wanted to know is no news later' ((NowMs) - $NotifyOc.since -lt 5000)
     $n.on = $true

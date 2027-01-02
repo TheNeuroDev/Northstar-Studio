@@ -14,44 +14,46 @@ function bullets(name) {
   return { h, ul, set: i => l.set(i) };
 }
 function make(body, m) {
-  const none = gap(body, 'What gets removed'), here = m.info.here, gone = bullets('What gets removed'), stay = bullets('What stays on your PC'), where = el('div', 'un-where'), act = el('div', 'un-act'), says = el('div', 'un-says'); says.setAttribute('role', 'status');
+  const none = gap(body, 'The uninstall details'), here = m.info.here, gone = bullets('Removed'), stay = bullets('Kept on this PC'), where = el('div', 'un-where'), act = el('div', 'un-act'), says = el('div', 'un-says'); says.setAttribute('role', 'status');
   let data = null, models = false, at = '', poll = 0, seen = false, asked = false;
   body.classList.add('un');
 
   // The box for the models, with what they take. Only where the button is.
-  const box = button('tick-row', '', () => { models = !models; box.setAttribute('aria-checked', models); draw(); }), tick = el('i', 'tick'), bt = el('span'), bs = el('small'); tick.append(icon(TICK)); bt.append(el('b', null, 'Also delete my models'), bs); box.append(tick, bt); box.setAttribute('role', 'checkbox'); box.setAttribute('aria-checked', 'false');
+  const box = button('tick-row', '', () => { models = !models; box.setAttribute('aria-checked', models); draw(); }), tick = el('i', 'tick'), bt = el('span'), bs = el('small'); tick.append(icon(TICK)); bt.append(el('b', null, 'Also delete models'), bs); box.append(tick, bt); box.setAttribute('role', 'checkbox'); box.setAttribute('aria-checked', 'false');
   const card = el('div', 'card'); card.append(box);
   // Where your things are: one folder for all that lies in it, and a line for each that doesn't.
   const home = copy(''), more = el('div', 'un-more'), others = list(more, k => k.path, k => { const row = el('div'), t = el('small', null, k.name); row.append(t, copy(k.path)); return { row }; });
   const show = button('btn', 'Open my files', async () => { show.disabled = true; try { await post('uninstall/open'); } catch (e) { wrong(e); } show.disabled = false; }, FOLDER);
-  where.append(el('h3', null, 'Where your files are'), home, more);
+  where.append(el('h3', null, 'File location'), home, more);
 
-  const before = note(''), go = twice('Uninstall Northstar', D.trash, start, { again: 'Press again to uninstall', cls: 'btn', busy: 'Opening its window' }), row = el('div', 'mg-acts'); row.append(go); if (here) row.prepend(show);
-  if (here) act.append(before, row); else act.append(note('You can only do this at the computer Northstar is on. Open Northstar there, go to Settings, and the button is in this place.'));
+  const before = note(''), go = twice('Uninstall Northstar', D.trash, start, { again: 'Press again to uninstall', cls: 'btn', busy: 'Opening the uninstaller' }), row = el('div', 'mg-acts'); row.append(go); if (here) row.prepend(show);
+  if (here) act.append(before, row); else act.append(note('Uninstalling is available only on the PC that runs Northstar.'));
   body.append(gone.h, gone.ul, stay.h, stay.ul, ...(here ? [card] : []), where, act, says);
 
   async function start() {
-    let r; asked = true; try { r = await post('uninstall', { models }, { ms: 70000 }); } finally { asked = false; }
-    if (r.started) setTimeout(() => follow(live.manage.uninstall || { state: 'asking' })); else byHand(r.command);   // once the button is itself again
+    // The word counts once and for a minute: no single request uninstalls.
+    let r; asked = true; try { const { word } = await ask('uninstall'); r = await post('uninstall', { models, word }, { ms: 70000 }); } finally { asked = false; }
+    if (r.started) setTimeout(() => follow(live.manage.uninstall || { state: 'waiting' })); else byHand(r.command);   // once the button is itself again
   }
   function say(...l) { const was = [...says.children]; for (const w of was) leave(w); for (const n of l) { says.append(n); come(n); } }
   // Windows gave no window: the way without one.
   function byHand(line) {
-    const b = el('div', 'card pad'), ol = el('ol', 'un-steps'); for (const t of ['Press the Windows key and type: PowerShell', 'Press the right mouse button on Windows PowerShell and choose "Run as administrator".', 'Press Yes, paste this line, and press Enter.']) ol.append(el('li', null, t));
-    b.append(el('b', null, 'The uninstaller\'s window could not be opened from here. You can start it yourself:'), ol, copy(line), note('Nothing has been removed yet.')); say(b); at = 'hand';
+    const b = el('div', 'card pad'), ol = el('ol', 'un-steps'); for (const t of ['Press the Windows key and type PowerShell.', 'Right-click Windows PowerShell and select "Run as administrator".', 'Select Yes, paste this line and press Enter.']) ol.append(el('li', null, t));
+    b.append(el('b', null, 'The uninstaller could not be opened. Start it manually:'), ol, copy(line), note('Nothing has been removed yet.')); say(b); at = 'hand';
   }
   // What the window shows, for as long as somebody answers here.
   let line = null;
-  const goes = () => { const steps = el('ul', 'un-done'); line = list(steps, p => p.key, () => { const row = el('li'), i = el('i'), t = el('span'), s = el('span', 'sr-only'); i.append(icon(TICK)); row.append(i, t, s); return { row, set(p) { row.dataset.is = p.is || ''; t.textContent = p.text; s.textContent = { now: ': going on', done: ': done', part: ': not all of it' }[p.is] || ''; } }; }); return steps; };
+  const goes = () => { const steps = el('ul', 'un-done'); line = list(steps, p => p.key, () => { const row = el('li'), i = el('i'), t = el('span'), s = el('span', 'sr-only'); i.append(icon(TICK)); row.append(i, t, s); return { row, set(p) { row.dataset.is = p.is || ''; t.textContent = p.text; s.textContent = { now: ': in progress', done: ': done', part: ': incomplete' }[p.is] || ''; } }; }); return steps; };
   function follow(now) {
     const to = now ? now.state : ''; if (to === 'end') return;
     if (to === 'running' && at === to) line.set(now.parts || []);
     if (to === at || (!to && at === 'hand')) return; const was = at; at = to;
     go.disabled = box.disabled = !!to && to !== 'no'; root(to === 'running');
-    if (to === 'asking') say(note('A window has opened on this computer, and Windows asks for your permission. If you don\'t see the question, look for a flashing shield in the taskbar.'));
-    else if (to === 'running') say(el('b', null, 'Northstar is being removed. A window on this computer shows how it goes.'), goes());
-    else if (to === 'no') say(note('Nothing was changed: Windows did not get your permission. In its window you can try again.'));
-    else if (was === 'running') say(note('The uninstaller has stopped before it was done. Its window says why.')); else if (was === 'asking') say(note('Its window was closed. Nothing was changed.'));
+    if (to === 'waiting') say(note('The uninstaller is open on this PC. Uninstalling starts in a few seconds unless it is canceled there.'));
+    else if (to === 'asking') say(note('Windows is asking for administrator permission. If the prompt is hidden, select the flashing shield in the taskbar.'));
+    else if (to === 'running') say(el('b', null, 'Uninstalling. Progress is shown in a separate window.'), goes());
+    else if (to === 'no') say(note('Nothing was changed. Retry in the uninstaller window, or close it.'));
+    else if (was === 'running') say(note('The uninstaller stopped before completion. Its window shows the reason.')); else if (was === 'asking' || was === 'waiting') say(note('The uninstaller was closed. Nothing was changed.'));
     if (to === 'running') line.set(now.parts || []);
   }
   // From here on a page that gets no answer is as it should be (frame-say.js), and this browser keeps no copy of the page to open.
@@ -62,10 +64,11 @@ function make(body, m) {
   function draw() {
     if (!data) return; const mo = data.models, n = { key: 'models', text: 'Your models', bytes: mo.bytes, more: '' }, del = models && mo.any, base = data.home + (/^\w:/.test(data.home) ? '\\' : '/');
     gone.set([...data.removed, ...(del ? [n] : [])]); stay.set([...data.stays, ...(mo.any && !del ? [n] : [])]);
-    card.hidden = !mo.any; words(bs, del ? 'They are deleted for good. You would have to download them again.' : mo.bytes == null ? 'They stay unless you tick this.' : `${size(mo.bytes)}. They stay unless you tick this.`);
-    home.set(data.home); others.set([...data.keep, ...(del ? [] : mo.keep)].filter(k => k.path !== data.home && !k.path.startsWith(base)));
-    if (!data.can) { row.hidden = true; words(before, 'The uninstaller is missing from Northstar\'s folder. Use the install line again, then come back here.'); }
-    else { row.hidden = false; words(before, data.needs_admin ? 'A window opens that shows how it goes. Before it starts, Windows asks for your permission and calls the program "Windows PowerShell", because that is what the uninstaller runs in. Press Yes there.' : 'A window opens that shows how it goes, and says when it is done.'); }
+    card.hidden = !mo.any; words(bs, del ? 'Deleted permanently. They would need to be downloaded again.' : mo.bytes == null ? 'Kept unless selected.' : `${size(mo.bytes)}. Kept unless selected.`);
+    where.hidden = !data.home;   // another account's device isn't told any folder
+    home.set(data.home); others.set([...data.keep, ...(del ? [] : mo.keep)].filter(k => k.path && k.path !== data.home && !k.path.startsWith(base)));
+    if (!data.can) { row.hidden = true; words(before, 'The uninstaller is missing. Run the install line again, then return here.'); }
+    else { row.hidden = false; words(before, data.needs_admin ? 'Progress is shown in a separate window, which can cancel it for a few seconds. Windows then asks for permission for "Windows PowerShell", which runs the uninstaller. Select Yes.' : 'Progress is shown in a separate window, which can cancel it for a few seconds.'); }
   }
   async function load() {
     clearTimeout(poll); let d; try { d = await ask('uninstall'); } catch (e) { if (!data) { for (const n of [...body.children]) n.hidden = true; none.fail(e, load); } return; }

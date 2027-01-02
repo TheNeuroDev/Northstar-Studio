@@ -50,7 +50,7 @@ function Ask($url, [int]$sec = 5) { try { return [string](Invoke-WebRequest -Use
 function Running-Door($base = $Live) { $v = Ask "$base/api/v1/version"; if ($v) { try { return ($v | ConvertFrom-Json) } catch {} }; return $null }
 # The sign-in (Manage > Sign-in): the old gateway knows none, so there is no way back to it while that is on. The same look as in gw\door.ps1.
 function Test-LoginOn { return [bool]((Test-Path -LiteralPath "$Root\secrets\login-in-use") -or (Test-Path -LiteralPath "$Root\secrets\login.json")) }
-function Assert-NoLogin([string]$what) { if (Test-LoginOn) { throw "Northstar's sign-in is on, and $what. Nothing was changed. Turn the sign-in off first: Settings > Sign-in. If you can't sign in any more, stop Northstar and run: northstar.exe login off --root `"$Root`"" } }
+function Assert-NoLogin([string]$what) { if (Test-LoginOn) { throw "App lock is on, and $what. Nothing was changed. Turn it off first: Settings > App lock. If you can't sign in any more, stop Northstar and run: northstar.exe login off --root `"$Root`"" } }
 function Get-Choice($what) { try { return [string]([IO.File]::ReadAllText($Choice) | ConvertFrom-Json).$what } catch { return '' } }
 $Parts = 'door', 'data', 'engines', 'downloads', 'frame', 'manage'   # each stands on those before it, so 'old' for one of them is 'old' for Manage
 function Set-Choice($word, $what = 'door') { $c = [ordered]@{}; foreach ($k in $Parts) { $c[$k] = Get-Choice $k; if (-not $c[$k]) { $c[$k] = 'old' } }; $c[$what] = $word; if ($word -eq 'old') { $c['manage'] = 'old' }; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
@@ -280,7 +280,7 @@ switch ($Do) {
             if ($page -notmatch "data-frame=`"$w`"" -or ($w -eq 'new' -and $page -notmatch 'id="sections"')) { Set-Choice 'old' 'frame'; throw "the page did not come as it should, so today's look stays. Is northstar.exe older than the page? (engine-room.ps1 get, then new)" }
         }
         switch ($w) {
-            'new' { 'The new look is on. Open Northstar again to see it. The way back: engine-room.ps1 frame-old, or for one device: Settings > Look and comfort.' }
+            'new' { 'The new look is on. Open Northstar again to see it. The way back: engine-room.ps1 frame-old, or for one device: Settings > Appearance.' }
             'try' { 'Today''s look stays. On the device that should try the new one: open Northstar again, Settings > Try the new look on this device.' }
             default { 'Today''s look is back for every device. Open Northstar again to see it.' }
         }

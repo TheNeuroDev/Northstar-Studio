@@ -122,7 +122,7 @@ pub fn framed(mut r: Response<Body>) -> Response<Body> {
 pub fn who(settings: &settings::Settings, trace: &platform::Trace, rules: &access::Rules, req: &Request) -> Result<Caller, access::Refused> {
     let headers = req.headers();
     let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
-    let ask = Ask { method: req.method().as_str(), path: req.uri().path(), host: h("host").unwrap_or_default(), origin: headers.get("origin").map(|v| v.to_str().unwrap_or("?")), authorization: h("authorization"), forwarded_for: h("x-forwarded-for"), login: h("tailscale-user-login"), site: h("sec-fetch-site"), mode: h("sec-fetch-mode"), dest: h("sec-fetch-dest") };
+    let ask = Ask { method: req.method().as_str(), path: req.uri().path(), host: h("host").unwrap_or_default(), origin: headers.get("origin").map(|v| v.to_str().unwrap_or("?")), authorization: h("authorization"), forwarded_for: h("x-forwarded-for"), login: h("tailscale-user-login"), site: h("sec-fetch-site"), mode: h("sec-fetch-mode"), dest: h("sec-fetch-dest"), referer: h("referer"), agent: h("user-agent") };
     access::decide(&ask, trace, rules, |ip| settings.is_here(ip))
 }
 async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut login::Seat) -> Response<Body> {
@@ -155,13 +155,13 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
             path = p;
         }
     } else if path == "/api/v1/live" { *seat = door.login.unseated(); }
-    if let Caller::Tailnet { .. } = who { manage::remote::came(door, req.headers()); }
+    if let Caller::Tailnet { .. } = who { manage::remote::came(door, &who, req.headers()); }
     if door.data.is_none() && door.wanted && door.login.on() && data::routes::named(&path) {
         finish(req.into_body()).await;
         return files::answer(StatusCode::LOCKED, &[(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], serde_json::json!({ "error": "Your chats, notes and the gallery can't be opened right now. Nothing is lost: they are still in Northstar's store.", "details": data::OFF.get() }).to_string());
     }
     let owner = who.owns(&rules);
-    if !owner && access::owners_only(method.as_str(), &path) { finish(req.into_body()).await; return files::problem(403, "Only the owner of this PC can change models, downloads and features."); }
+    if !owner && access::owners_only(method.as_str(), &path) { finish(req.into_body()).await; return files::problem(403, "Only the owner of this PC can change settings, models and downloads."); }
     if !who.here() && path.eq_ignore_ascii_case("/gw/models/engine-delete") { finish(req.into_body()).await; return files::problem(403, "Engine files can only be deleted on the PC itself."); }
     if let Some(d) = data::routes::mine(door, &path) { return data::routes::serve(door, d, &who, req).await; }
     if let Some(f) = fetch::routes::mine(door, &path) { return fetch::routes::serve(door, f, owner, req).await; }
@@ -170,8 +170,8 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
     if let Some(e) = engines::routes::mine(door, &path) { return engines::routes::serve(door, e, &who, req).await; }
     if manage::mine(door, &path) { return manage::serve(door, &who, req).await; }
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
+    if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers(), (!owner).then(|| manage::clean::tops(door))); }
     if path == "/api/v1/network" { return network::serve(door, owner, req).await; }
-    if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers(), owner); }
     if path == "/api/v1/frame" && method == Method::POST {
         use http_body_util::Limited;
         return match Limited::new(req.into_body(), 4096).collect().await { Ok(b) => page::choose(door, &b.to_bytes()), Err(_) => files::problem(400, "use: new or old") };
@@ -180,7 +180,10 @@ async fn handle(door: &Arc<Door>, conn: &Conn, mut req: Request, seat: &mut logi
     if path == "/gw/whoami" { return whoami(&who, &rules); }
     if let Some(r) = page::serve(door, &method, &path, req.uri().query(), req.headers()).await { return r; }
     if let Some(r) = page::made(door, &method, &path, req.headers()).await { return r; }
-    door.pass(req, &who).await
+    let was = if method == Method::POST { network::before(&door.settings.root, &path) } else { None };
+    let r = door.pass(req, &who).await;
+    if let Some(w) = was { network::after(&door.settings.root, w); }
+    r
 }
 /// Takes in what a refused caller is still sending, at most 1 MB and one second. Closing the connection on it instead makes
 /// Windows throw away the refusal too: the caller then sees a broken connection and no reason.

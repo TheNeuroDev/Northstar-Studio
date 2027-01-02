@@ -53,9 +53,15 @@ function Push-On {
     try { return [IO.File]::ReadAllText("$Root\manage\push.json", $Utf8).Contains('"endpoint"') } catch { return $false }
 }
 
+# The network mode Offline first (engine-room\src\network.rs): nothing goes to ntfy then, and the setting itself stays as it is.
+function Test-OfflineFirst {
+    try { return ([string]($Json.DeserializeObject([IO.File]::ReadAllText("$LlmCfgDir\network.json", $Utf8)))['mode'] -eq 'offline') } catch { return $false }
+}
+
 # One ping. $short = what happened, always sent; $detail = prompt, project or title, left out when 'details' is off
 # (ntfy's server sees what is sent). Returns the send task, or $null when this ping type is off. -Told: the front door knows it already.
 function Notify($type, $short, $detail, $view, [switch]$Force, [switch]$Told) {
+    if (Test-OfflineFirst) { return $null }
     $n = Get-Notify
     if (-not $Force -and -not $Told -and (Push-On)) {
         try { [void]$NotifyHttp.PostAsync("$EngineRoom/ping", (New-Object System.Net.Http.StringContent($Json.Serialize(@{ type = [string]$type; text = [string]$short; detail = [string]$detail; view = [string]$view }), $Utf8, 'application/json'))) } catch {}
@@ -206,6 +212,7 @@ function Handle-Notify($ctx, $m, $path) {
         }
         '/gw/notify/newtopic' { $n.topic = New-NotifyTopic; Save-Notify $n; Log 'notify: new topic' }
         '/gw/notify/test' {
+            if (Test-OfflineFirst) { Send-Json $ctx 409 @{ error = 'Notifications are unavailable in Offline first.' }; return $true }
             $t = Notify 'test' 'Test ping. Pings from Northstar will look like this.' $null $null -Force
             if (-not $t) { Send-Json $ctx 502 @{ error = 'Not sent: the ping could not be started.' }; return $true }
             # The answer comes when the ping task ends (Park): the main loop never waits on ntfy.

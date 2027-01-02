@@ -21,23 +21,23 @@ pub struct Feature {
 const MB: u64 = 1_000_000;
 /// In the order of the page.
 pub const ALL: [Feature; 7] = [
-    Feature { key: "llm", name: "Chat", about: if MAKES_PARTS { "Answers you with a model that runs on your computer. Code and 3D models need it too." } else { "Answers you with a model that runs on your computer. Code needs it too." }, by: ("llama.cpp", "https://github.com/ggml-org/llama.cpp"), get: 795 * MB, keep: 1_500 * MB, dirs: &["llama.cpp", "llama.cpp-vulkan"], shows: "llama-server" },
-    Feature { key: "code", name: "Code", about: "Lets your model write and run code in your projects.", by: ("OpenCode", "https://github.com/anomalyco/opencode"), get: 172 * MB, keep: 300 * MB, dirs: &["tools/opencode"], shows: "opencode" },
-    Feature { key: "image", name: "Image and video", about: "Makes, changes and enlarges pictures, and makes short videos.", by: ("stable-diffusion.cpp", "https://github.com/leejet/stable-diffusion.cpp"), get: 983 * MB, keep: 1_300 * MB, dirs: &["sd", "sd-vulkan"], shows: "sd-server" },
-    Feature { key: "voice", name: "Voice", about: "Reads text aloud in a voice you give it, and talks with you in Chat.", by: ("Chatterbox", "https://github.com/resemble-ai/chatterbox"), get: 3_708 * MB, keep: 6_700 * MB, dirs: &["audio/voice", "audio/speech", "audio/stt", "audio/tts"], shows: "" },
-    Feature { key: "music", name: "Music", about: "Makes songs from a description.", by: ("ACE-Step 1.5", "https://github.com/ace-step/ACE-Step-1.5"), get: 4_190 * MB, keep: 7_000 * MB, dirs: &["audio/ace-step"], shows: "" },
-    Feature { key: "clip", name: "Clip", about: "Cuts short clips with captions out of a long video.", by: ("AutoClip", "https://github.com/artbyjazi/autoclip"), get: 3_395 * MB, keep: 4_800 * MB, dirs: &["clip"], shows: "" },
-    Feature { key: "cad", name: "3D models", about: "Designs parts that you can print.", by: ("CadQuery", "https://github.com/CadQuery/cadquery"), get: 350 * MB, keep: 1_200 * MB, dirs: &["cad"], shows: "" },
+    Feature { key: "llm", name: "Chat", about: if MAKES_PARTS { "Local language models for chat. Required by Code and 3D models." } else { "Local language models for chat. Required by Code." }, by: ("llama.cpp", "https://github.com/ggml-org/llama.cpp"), get: 795 * MB, keep: 1_500 * MB, dirs: &["llama.cpp", "llama.cpp-vulkan"], shows: "llama-server" },
+    Feature { key: "code", name: "Code", about: "Coding agent that writes and runs code in your projects.", by: ("OpenCode", "https://github.com/anomalyco/opencode"), get: 172 * MB, keep: 300 * MB, dirs: &["tools/opencode"], shows: "opencode" },
+    Feature { key: "image", name: "Image and video", about: "Image generation, editing and upscaling, and short videos.", by: ("stable-diffusion.cpp", "https://github.com/leejet/stable-diffusion.cpp"), get: 983 * MB, keep: 1_300 * MB, dirs: &["sd", "sd-vulkan"], shows: "sd-server" },
+    Feature { key: "voice", name: "Voice", about: "Text to speech with cloned voices, and voice chat.", by: ("Chatterbox", "https://github.com/resemble-ai/chatterbox"), get: 3_708 * MB, keep: 6_700 * MB, dirs: &["audio/voice", "audio/speech", "audio/stt", "audio/tts"], shows: "" },
+    Feature { key: "music", name: "Music", about: "Song generation from a description.", by: ("ACE-Step 1.5", "https://github.com/ace-step/ACE-Step-1.5"), get: 4_190 * MB, keep: 7_000 * MB, dirs: &["audio/ace-step"], shows: "" },
+    Feature { key: "clip", name: "Clip", about: "Short captioned clips from long videos.", by: ("AutoClip", "https://github.com/artbyjazi/autoclip"), get: 3_395 * MB, keep: 4_800 * MB, dirs: &["clip"], shows: "" },
+    Feature { key: "cad", name: "3D models", about: "Printable 3D parts from a description.", by: ("CadQuery", "https://github.com/CadQuery/cadquery"), get: 350 * MB, keep: 1_200 * MB, dirs: &["cad"], shows: "" },
 ];
 /// Is making 3D parts offered? Not in the public 1.0 (decided by the owner on 2026-12-31): a part is made by running a small program that the
 /// model writes, and nobody has walled that in well enough for a computer we don't know. Who has it already keeps it, can use it and can remove
 /// it; the 3D viewer, storage and uninstall don't ask here. Set it to true and the feature is back: list, add and words.
 const MAKES_PARTS: bool = false;
-const NO_PARTS: &str = "Making 3D parts is not in this version of Northstar. You can still open and look at 3D files.";
+const NO_PARTS: &str = "3D part generation is not included in this version. 3D files can still be opened.";
 fn offered(key: &str) -> bool { MAKES_PARTS || key != "cad" }
 fn feature(key: &str) -> Option<&'static Feature> { ALL.iter().find(|f| f.key == key) }
-const CODE_STAYS: &str = "Code made a Windows account for its agent, so it goes only when you uninstall Northstar.";
-const FROM_AFAR: &str = "A feature can only be removed at the computer that runs Northstar.";
+const CODE_STAYS: &str = "Code uses a separate Windows account for its agent. It is removed only when Northstar is uninstalled.";
+const FROM_AFAR: &str = "Features can be removed only on the PC that runs Northstar.";
 
 /// What goes on with the features.
 #[derive(Default)]
@@ -73,7 +73,7 @@ fn pending(status: &Value) -> Vec<Value> {
         if !matches!(state, "waiting" | "running" | "failed") { return None; }
         let failed = state == "failed";
         let line = json::text(p.get("again")) == "line";
-        let (error, details) = if failed { plain(json::text(p.get("error")), "It could not be set up.") } else { Default::default() };
+        let (error, details) = if failed { plain(json::text(p.get("error")), "Installation failed.") } else { Default::default() };
         let n = |k: &str| json::number(p.get(k)).unwrap_or(0.0).max(0.0) as u64;
         Some(json!({ "key": key, "state": state, "text": step(json::text(p.get("text"))), "done": n("done"), "total": n("total"), "error": error, "details": details, "again": failed && !line, "line": line }))
     }).collect()
@@ -94,7 +94,7 @@ pub fn heard(door: &Arc<Door>, status: &Value) {
 pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
     if ask.path != "parts" { return Err(no(404, "not found")); }
     if !ask.post { return Ok(list(door, here(ask.who)).await); }
-    let Some(f) = feature(ask.text("key")) else { return Err(no(400, "Northstar has no such feature.")) };
+    let Some(f) = feature(ask.text("key")) else { return Err(no(400, "Unknown feature.")) };
     match ask.text("do") { "add" => add(door, f, true).await, "skip" => add(door, f, false).await, "remove" => remove(door, f, ask.who).await, _ => Err(no(400, "use: add, skip or remove")) }
 }
 
@@ -117,7 +117,7 @@ async fn list(door: &Arc<Door>, at_home: bool) -> Value {
             show(root, card.as_ref(), ram, f, check, state, at_home, d.manage.sizes.part(f.key))
         }).filter(there).collect();
         let busy = states.iter().find(|s| s.get("state").is_some_and(|s| s == "running")).map_or("", |s| json::text(s.get("key")));
-        json!({ "parts": parts, "free": platform::space(root).map_or(0, |s| s.1), "busy": busy })
+        json!({ "parts": parts, "free": platform::space(root).map(|s| s.1), "busy": busy })
     }).await.unwrap_or_default()
 }
 /// Its program is on the disk. The gateway's own look counts first (it knows whether Code's wall holds), but not for the build for AMD
@@ -140,7 +140,7 @@ fn show(root: &Path, card: Option<&Card>, ram: u64, f: &Feature, check: Option<&
     let model = match check.and_then(|c| c.get("model_ok")) { Some(Value::Bool(true)) => "has", Some(Value::Bool(false)) => "needs", _ => "none" };
     // Chat may run a llama.cpp from somewhere else: that one isn't Northstar's to take away.
     let ours = f.dirs.iter().any(|d| root.join(d).is_dir());
-    let stays = if !is { "" } else if f.key == "code" { CODE_STAYS } else if !ours { "Its program is not in Northstar's folder, so Northstar leaves it alone." } else if !at_home { FROM_AFAR } else { "" };
+    let stays = if !is { "" } else if f.key == "code" { CODE_STAYS } else if !ours { "Its program is outside the Northstar folder and is not managed here." } else if !at_home { FROM_AFAR } else { "" };
     let mut state = state.and_then(Value::as_object).cloned();
     if let Some(s) = &mut state { s.remove("key"); if !offered(f.key) { s.insert("again".into(), false.into()); } }
     let line = json::yes(check.and_then(|c| c.get("line")));
@@ -155,7 +155,7 @@ fn show(root: &Path, card: Option<&Card>, ram: u64, f: &Feature, check: Option<&
 fn suits(card: &Card, ram: u64, key: &str) -> (&'static str, &'static str) {
     let gb = |n: f64| (n * GB as f64) as u64;
     let feature = match key { "llm" | "code" | "cad" => "chat", k => k };
-    let Some(room) = Room::of(card, ram, feature) else { return ("no", "It doesn't run on an AMD graphics card yet.") };
+    let Some(room) = Room::of(card, ram, feature) else { return ("no", "Not supported on AMD GPUs yet.") };
     if room.card == 0 && card.vendor == Vendor::Nvidia { return ("", ""); } // a card whose size nobody knows
     let runs = match key {
         "image" => fit::picture(room, Stages { text: gb(2.4), main: gb(4.0), vae: gb(0.3), all: gb(6.7) }, gb(1.5)),
@@ -165,31 +165,31 @@ fn suits(card: &Card, ram: u64, key: &str) -> (&'static str, &'static str) {
         _ => fit::together(room, gb(2.5), gb(1.0)),
     }.runs;
     (runs.word(), match (runs, room.card) {
-        (Runs::Well, _) => "Your graphics card has room for it.",
-        (Runs::Slowly, 0) if card.vendor == Vendor::Amd => "It can't use your graphics card yet, so the processor does the work.",
-        (Runs::Slowly, 0) => "There is no graphics card for it, so the processor does the work.",
-        (Runs::Slowly, _) => "Your graphics card is small for it, so it takes longer.",
-        (Runs::No, _) => "This computer has too little memory for it.",
+        (Runs::Well, _) => "Fits in VRAM.",
+        (Runs::Slowly, 0) if card.vendor == Vendor::Amd => "Runs on the CPU. This GPU is not supported yet.",
+        (Runs::Slowly, 0) => "Runs on the CPU. No supported GPU was found.",
+        (Runs::Slowly, _) => "Exceeds available VRAM, so it runs slower.",
+        (Runs::No, _) => "Not enough memory.",
     })
 }
 
 /* ---- adding ---- */
 async fn add(door: &Arc<Door>, f: &'static Feature, wanted: bool) -> Said {
     if wanted && !offered(f.key) { return Err(no(409, NO_PARTS)); }
-    if door.manage.parts.goes(f.key) { return Err(no(409, format!("{} is just being removed. Wait until that is done.", f.name))); }
+    if door.manage.parts.goes(f.key) { return Err(no(409, format!("{} is being removed. Wait for it to finish.", f.name))); }
     let had = door.manage.parts.going.lock().is_ok_and(|mut g| g.remove(f.key).is_some()); // words about a removal that went wrong: read
     if had { say(door); if !wanted { return Ok(json!({ "ok": true })); } }
     let r = tokio::time::timeout(Duration::from_secs(30), door.order("/gw/install", &json!({ "key": f.key, "do": if wanted { "add" } else { "skip" } }))).await.ok().flatten();
-    let v = told(r, "This version of Northstar can't add features from here yet. Paste the install line from Northstar's page on GitHub once more: it adds them.")?;
+    let v = told(r, "This version cannot install features from here. Run the install line from the GitHub page again to add them.")?;
     heard(door, &v);
     Ok(json!({ "ok": true }))
 }
 /// The gateway's answer. An older one doesn't know the address: `older` says what to do then.
 fn told(r: Option<(u16, Value)>, older: &str) -> Said {
-    let Some((code, v)) = r else { return Err(no(503, "The part of Northstar that does this doesn't answer right now. Try again in a moment.")) };
+    let Some((code, v)) = r else { return Err(no(503, "The installer service is not responding. Try again in a moment.")) };
     if code < 300 { return Ok(v); }
     if matches!(code, 404 | 405) { return Err(no(409, older)); }
-    let (t, details) = plain(json::text(v.get("error")), "That didn't work. Nothing was changed.");
+    let (t, details) = plain(json::text(v.get("error")), "The action failed. Nothing was changed.");
     if !details.is_empty() { log::line(&format!("features: {details}")); }
     Err(no(code, t))
 }
@@ -202,9 +202,9 @@ fn refused(f: &Feature, who: &Caller) -> Option<super::No> {
 }
 async fn remove(door: &Arc<Door>, f: &'static Feature, who: &Caller) -> Said {
     if let Some(n) = refused(f, who) { return Err(n); }
-    if door.manage.parts.goes(f.key) { return Err(no(409, format!("{} is being removed already.", f.name))); }
+    if door.manage.parts.goes(f.key) { return Err(no(409, format!("{} is already being removed.", f.name))); }
     if let Some(s) = quick(door, "/gw/status").await { heard(door, &s); }
-    if door.manage.parts.now().iter().any(|p| p.get("key").is_some_and(|k| k == f.key) && p.get("state").is_some_and(|s| s != "failed")) { return Err(no(409, format!("{} is still being installed. Let that finish, then remove it.", f.name))); }
+    if door.manage.parts.now().iter().any(|p| p.get("key").is_some_and(|k| k == f.key) && p.get("state").is_some_and(|s| s != "failed")) { return Err(no(409, format!("{} is still being installed. Remove it after the installation finishes.", f.name))); }
     door.manage.parts.going(f.key, Some(String::new()));
     say(door);
     if let Err(t) = let_go(door, f).await { door.manage.parts.going(f.key, None); say(door); return Err(no(409, t)); }
@@ -214,7 +214,7 @@ async fn remove(door: &Arc<Door>, f: &'static Feature, who: &Caller) -> Said {
     let work = tokio::spawn(async move {
         let root = d.settings.root.clone();
         let own = f.key == "llm" || (f.key == "image" && root.join("sd-vulkan").is_dir());
-        let r = if own { tokio::task::spawn_blocking(move || away(&root, f)).await.unwrap_or_else(|e| Err(e.to_string())).map_err(|t| no(409, t)) } else { told(d.order("/gw/setup/remove", &json!({ "key": f.key, "models": "stay" })).await, "This version of Northstar can't remove features from here.").map(|_| ()) };
+        let r = if own { tokio::task::spawn_blocking(move || away(&root, f)).await.unwrap_or_else(|e| Err(e.to_string())).map_err(|t| no(409, t)) } else { told(d.order("/gw/setup/remove", &json!({ "key": f.key, "models": "stay" })).await, "This version cannot remove features from here.").map(|_| ()) };
         if r.is_ok() { log::line(&format!("feature removed: {}", f.name)); d.tell("/gw/inside/models", &json!({})).await; }
         d.manage.parts.going(f.key, r.as_ref().err().filter(|_| after.load(SeqCst)).map(|e| e.1.clone()));
         say(&d);
@@ -223,7 +223,7 @@ async fn remove(door: &Arc<Door>, f: &'static Feature, who: &Caller) -> Said {
     });
     let abort = tokio::time::sleep(Duration::from_secs(12));
     tokio::select! {
-        r = work => r.unwrap_or_else(|_| Err(no(500, "That didn't work. Try again."))).map(|()| json!({ "ok": true })),
+        r = work => r.unwrap_or_else(|_| Err(no(500, "The action failed. Try again."))).map(|()| json!({ "ok": true })),
         () = abort => { late.store(true, SeqCst); Ok(json!({ "ok": true, "going": true })) }
     }
 }
@@ -232,15 +232,15 @@ async fn let_go(door: &Door, f: &Feature) -> Result<(), String> {
     let Some(e) = &door.engines else { return Ok(()) };
     let mine = |n: &Need| match f.key { "llm" => n.talks(), "image" => matches!(n, Need::Image(_)), "voice" => matches!(n, Need::Voice | Need::Talk), "music" => *n == Need::Music, _ => false };
     let s = e.now();
-    if s.line.iter().any(|j| j.need().is_some_and(|n| mine(&n))) || s.working.as_ref().is_some_and(|w| mine(&w.1)) { return Err(format!("Something is being made with {}, or waits for its turn. Let it finish or take it off the list, then try again.", f.name)); }
-    if f.key == "llm" && (e.talks.now() > 0 || !s.holds.is_empty()) { return Err("Chat's model is working right now. Wait until it is done, then try again.".into()); }
+    if s.line.iter().any(|j| j.need().is_some_and(|n| mine(&n))) || s.working.as_ref().is_some_and(|w| mine(&w.1)) { return Err(format!("{} has running or queued jobs. Let them finish or remove them, then try again.", f.name)); }
+    if f.key == "llm" && (e.talks.now() > 0 || !s.holds.is_empty()) { return Err("The chat model is in use. Try again when it is idle.".into()); }
     let loaded = || { let s = e.now(); s.loaded.as_ref().is_some_and(&mine) || s.to.as_ref().is_some_and(|t| mine(&t.0)) || (s.stage == Stage::Stopping) };
     if !loaded() && !s.wish.as_ref().is_some_and(&mine) { return Ok(()); }
-    if e.free(false, None).await == FreeSay::Busy { return Err(format!("{} is working right now. Wait until it is done, then try again.", f.name)); }
+    if e.free(false, None).await == FreeSay::Busy { return Err(format!("{} is in use. Try again when it is idle.", f.name)); }
     let end = Instant::now() + Duration::from_secs(45);
     while loaded() && Instant::now() < end { tokio::time::sleep(Duration::from_millis(100)).await; }
     if !s.stopped { e.send(Msg::Look); } // giving the card back also stops the waiting list: what waits there has nothing to do with this
-    if loaded() { return Err(format!("{} could not be taken off the graphics card. Free it at the top of the page, then try again.", f.name)); }
+    if loaded() { return Err(format!("{} could not be unloaded. Free the GPU under Status, then try again.", f.name)); }
     Ok(())
 }
 const GOING: &str = ".removing-";
@@ -254,7 +254,7 @@ fn away(root: &Path, f: &Feature) -> Result<(), String> {
 }
 fn aside(dirs: &[PathBuf], name: &str, id: &str) -> Result<Vec<PathBuf>, String> {
     let there: Vec<&PathBuf> = dirs.iter().filter(|d| std::fs::symlink_metadata(d).is_ok()).collect();
-    for d in &there { if std::fs::symlink_metadata(d).is_ok_and(|m| platform::is_link(&m)) { return Err(format!("{} is a link to another place, so it can only be removed outside Northstar.", d.display())); } }
+    for d in &there { if std::fs::symlink_metadata(d).is_ok_and(|m| platform::is_link(&m)) { return Err(format!("{} links to another location and can be removed only outside Northstar.", d.display())); } }
     let mut moved: Vec<(&PathBuf, PathBuf)> = Vec::new();
     for d in there {
         let mut to = d.clone().into_os_string();
@@ -263,7 +263,7 @@ fn aside(dirs: &[PathBuf], name: &str, id: &str) -> Result<Vec<PathBuf>, String>
         if let Err(e) = std::fs::rename(d, &to) {
             log::line(&format!("{}: {e}", d.display()));
             for (d, to) in moved { if let Err(e) = std::fs::rename(&to, d) { log::line(&format!("{} could not be put back: {e}", d.display())); } }
-            return Err(format!("A file of {name} is in use, so nothing was removed. Close what uses it, then try again."));
+            return Err(format!("A file of {name} is in use. Nothing was removed. Close the program that uses it, then try again."));
         }
         moved.push((d, to));
     }
@@ -317,7 +317,7 @@ mod tests {
         let l = pending(&s);
         assert_eq!(l.iter().map(|p| json::text(p.get("key"))).collect::<Vec<_>>(), ["voice", "llm", "clip", "code"]);
         assert_eq!((&l[0]["text"], &l[0]["done"], &l[0]["again"], &l[1]["text"]), (&json!("torch"), &json!(5), &json!(false), &json!("downloading it")));
-        assert_eq!((&l[2]["error"], &l[2]["again"], &l[2]["line"]), (&json!("It could not be set up."), &json!(true), &json!(false)), "raw words are details: review problem 180");
+        assert_eq!((&l[2]["error"], &l[2]["again"], &l[2]["line"]), (&json!("Installation failed."), &json!(true), &json!(false)), "raw words are details: review problem 180");
         assert!(l[2]["details"].as_str().unwrap().contains("nope"));
         assert_eq!((&l[3]["error"], &l[3]["again"], &l[3]["line"]), (&json!("Code makes a Windows account."), &json!(false), &json!(true)));
         assert!(installs(&s) && !installs(&json!({ "install": null })) && !installs(&json!({ "install": { "parts": [{ "state": "failed" }] } })) && pending(&json!({})).is_empty());
@@ -327,7 +327,7 @@ mod tests {
         assert_eq!(told(Some((404, json!({ "error": "not found" }))), "older").unwrap_err(), (409, "older".into()));
         assert_eq!(told(None, "older").unwrap_err().0, 503);
         assert_eq!(told(Some((409, json!({ "error": "This drive is full." }))), "").unwrap_err(), (409, "This drive is full.".into()));
-        assert_eq!(told(Some((500, json!({ "error": "You cannot call a method on a null-valued expression" }))), "").unwrap_err().1, "That didn't work. Nothing was changed.");
+        assert_eq!(told(Some((500, json!({ "error": "You cannot call a method on a null-valued expression" }))), "").unwrap_err().1, "The action failed. Nothing was changed.");
         // Without a word from it Northstar looks itself.
         let h = home();
         let root = h.0.join("Engine");
@@ -352,7 +352,7 @@ mod tests {
         let left = || { let mut l: Vec<String> = data::list(&root).unwrap().iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).filter(|n| n != "config").collect(); l.sort(); l };
         // The second one can't be moved (here: something lies in its way. On Windows also while a program has a file of it open).
         h.write("Engine/b.removing-22222222/z", "z");
-        assert!(aside(&dirs, "Chat", "22222222").unwrap_err().contains("nothing was removed"));
+        assert!(aside(&dirs, "Chat", "22222222").unwrap_err().contains("Nothing was removed"));
         assert!(h.read("Engine/a/x.dll") == "x" && h.read("Engine/b/y.dll") == "y", "the first one is back");
         let moved = aside(&dirs, "Chat", "33333333").unwrap();
         assert!(moved.len() == 2 && moved.iter().all(|p| p.is_dir()) && left() == ["a.removing-33333333", "b.removing-22222222", "b.removing-33333333"], "{:?}", left());
@@ -371,7 +371,7 @@ mod tests {
         let root = h.0.join("Engine");
         h.write("Else/llama-server", "x");
         std::os::unix::fs::symlink(h.0.join("Else"), root.join("llama.cpp")).unwrap();
-        assert!(away(&root, &ALL[0]).unwrap_err().contains("is a link"));
+        assert!(away(&root, &ALL[0]).unwrap_err().contains("links to another location"));
         assert!(h.0.join("Else/llama-server").exists() && root.join("llama.cpp").exists() && !root.join("install").exists());
     }
 }

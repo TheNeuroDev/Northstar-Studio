@@ -134,7 +134,7 @@ async fn nothing_goes_online_without_a_press_and_a_good_update_stays() {
     assert_eq!(i["state"], "done", "{i}\n{}", m.log());
     let v = m.see().await;
     assert_eq!((v["on"].as_array().unwrap().len(), &v["news"], &v["history"][0]["how"]), (1, &json!(0), &json!("done")), "{v:#}");
-    assert!(v["history"][0]["details"].as_str().unwrap().contains("not who made it") && v["on"][0]["details"] == "", "what it was checked with stands in the details, and nowhere else: {v:#}");
+    assert!(v["history"][0]["details"].as_str().unwrap().contains("not its author") && v["on"][0]["details"] == "", "what it was checked with stands in the details, and nowhere else: {v:#}");
     assert!(m.chat(1).await[0].contains("chat.gguf"), "it was tried with the Chat model");
     let i = m.item("llm").await;
     assert_eq!((&i["now"], &i["before"], &i["offers"]), (&json!("b200"), &json!("b100"), &json!([])));
@@ -159,7 +159,7 @@ async fn a_broken_update_comes_back_by_itself() {
     assert_eq!(m.does(json!({ "do": "all" })).await.0, 409, "Update All leaves what nobody tested");
     assert_eq!(m.does(json!({ "do": "update", "key": "llm", "version": "b200" })).await.0, 200);
     let i = m.over("llm").await;
-    assert_eq!((&i["state"], &i["why"]), (&json!("back"), &json!("It didn't work here, so the version from before is back.")), "{i}\n{}", m.log());
+    assert_eq!((&i["state"], &i["why"]), (&json!("back"), &json!("The new version failed on this PC. The previous one was restored.")), "{i}\n{}", m.log());
     assert!(i["details"].as_str().unwrap().contains("made up trouble"), "{i}");
     m.until("Chat is loaded again", |_| m.starts().len() >= 2).await;
     m.whole("b100", "a broken one").await;
@@ -174,7 +174,7 @@ async fn a_broken_update_comes_back_by_itself() {
     m.check().await;
     m.does(json!({ "do": "update", "key": "llm" })).await;
     let i = m.over("llm").await;
-    assert_eq!((&i["state"], i["why"].as_str().unwrap().contains("doesn't start on this computer")), (&json!("failed"), true), "{i}");
+    assert_eq!((&i["state"], i["why"].as_str().unwrap().contains("does not start on this PC")), (&json!("failed"), true), "{i}");
     m.whole("b100", "one that doesn't start").await;
 }
 #[tokio::test(flavor = "multi_thread")]
@@ -183,7 +183,7 @@ async fn what_arrives_wrong_is_not_used() {
     m.world("b200", &json!({ "version": "200" }), true);
     m.check().await;
     let at = "/github.com/ggml-org/llama.cpp/releases/download/b200/llama-b200-bin-win-cuda-12.4-x64.zip";
-    for (what, change) in [("not the file", (|f: &mut Made| f.body[1000] ^= 1) as fn(&mut Made)), ("", |f: &mut Made| f.body.extend([0; 100])), ("connection", |f: &mut Made| { f.body.truncate(f.body.len() - 100); f.cut = Some(50_000); })] {
+    for (what, change) in [("does not match", (|f: &mut Made| f.body[1000] ^= 1) as fn(&mut Made)), ("", |f: &mut Made| f.body.extend([0; 100])), ("connection", |f: &mut Made| { f.body.truncate(f.body.len() - 100); f.cut = Some(50_000); })] {
         m.site.change(at, change);
         m.does(json!({ "do": "update", "key": "llm" })).await;
         let i = m.over("llm").await;
@@ -197,7 +197,7 @@ async fn what_arrives_wrong_is_not_used() {
     m.check().await;
     let n = m.site.asked(at).len();
     m.does(json!({ "do": "update", "key": "llm" })).await;
-    assert!(m.over("llm").await["why"].as_str().unwrap().contains("no checksum") && m.site.asked(at).len() == n);
+    assert!(m.over("llm").await["why"].as_str().unwrap().contains("No checksum") && m.site.asked(at).len() == n);
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn killed_at_every_step_an_engine_is_there_and_works() {
@@ -238,7 +238,7 @@ async fn an_engine_in_use_is_waited_for() {
     assert_eq!(c, 202, "{j}");
     m.until("it is being made", |_| m.r.log().iter().any(|l| l.contains("speaks"))).await;
     m.does(json!({ "do": "update", "key": "llm" })).await;
-    m.until("it waits", |v| v["on"][0]["state"] == "waiting" && v["on"][0]["text"].as_str().unwrap().contains("until nothing is being made")).await;
+    m.until("it waits", |v| v["on"][0]["state"] == "waiting" && v["on"][0]["text"].as_str().unwrap().contains("for running jobs")).await;
     assert_eq!(m.item("llm").await["now"], "b100");
     // It can be called off while it waits, and asked for again.
     assert_eq!(m.does(json!({ "do": "stop", "key": "llm" })).await.0, 200);
@@ -261,7 +261,7 @@ async fn no_way_out_and_too_many_questions() {
     for r in ["ggml-org/llama.cpp", "leejet/stable-diffusion.cpp", "ace-step/ACE-Step-1.5", "TheNeuroDev/Northstar-Studio"] { m.site.change(&format!("/api.github.com/repos/{r}/releases?per_page=30"), |f| f.code = 403); }
     assert_eq!(m.does(json!({ "do": "check" })).await.0, 200);
     let v = m.until("the second look", |v| v["checking"] == false && v["trouble"] != "").await;
-    assert_eq!(v["trouble"], "GitHub has answered too many questions from your network. Try again in an hour.");
+    assert_eq!(v["trouble"], "GitHub's request limit for this network is reached. Try again in an hour.");
     assert_eq!(m.item("llm").await["offers"][0]["version"], "b200", "what was known stays");
     assert_eq!(m.site.asked.lock().unwrap()[n..].iter().filter(|a| a.starts_with("/api.github.com")).count(), 1, "after a no it asks no further questions");
 }
@@ -436,7 +436,7 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         publish(&m, release(&tmp, "v9.0.0", Some(&format!("[ \"$1\" = version ] && echo '{}' && exit 0\nexit 1", says.trim())), &[], &json!({})));
         assert_eq!(press(&m).await, 200);
         let h = ended(&m, 1).await;
-        assert!(h["how"] == "back" && h["why"] == "It didn't work here, so the version from before is back.", "{h}\n{}", m.log());
+        assert!(h["how"] == "back" && h["why"] == "The new version failed on this PC. The previous one was restored.", "{h}\n{}", m.log());
         assert_eq!(state(&m), before, "{}", m.log());
         // The next one works. What older versions had goes without a list too: the new one knows it.
         publish(&m, release(&tmp, "v9.0.1", None, &[], &json!({})));
@@ -463,17 +463,17 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         assert_eq!(was, 0, "and nothing of them was fetched");
         let mut n = 0;
         for (what, says, r) in [
-            ("a changed program", "not the file that its makers put there", one(&|r| { let i = r.exe.len() - 2; r.exe[i] ^= 1; })),
-            ("a changed list", "isn't signed with Northstar's key", one(&|r| { r.sign = Some(signed(&r.list)); r.exe.push(b'\n'); r.list["files"][0] = json!({ "name": "northstar-windows-x64.exe", "bytes": r.exe.len(), "sha256": sha(&r.exe) }); })),
-            ("an empty signature", "isn't signed with Northstar's key", one(&|r| r.sign = Some(Vec::new()))),
-            ("another key", "isn't signed with Northstar's key", one(&|r| r.by = 1)),
-            ("the list of another version", "the one of another version", one(&|r| r.list["tag"] = json!("v8.0.0"))),
-            ("a list from before this program was built", "isn't newer than the one that is here", one(&|r| r.list["date"] = json!("2020-01-01T00:00:00Z"))),
-            ("a program of another version", "says that it is another version", release(&tmp, "v9.0.0", None, &[], &json!({ "says": "8.0.0 (aaaaaaa)" }))),
-            ("a program of another commit", "says that it is another version", release(&tmp, "v9.0.0", None, &[], &json!({ "says": "9.0.0 (bbbbbbb)" }))),
-            ("one that can't place its files", "can't be used", release(&tmp, "v9.0.0", None, &[], &json!({ "fail": "made up trouble" }))),
-            ("one that wants a setting of yours", "can't be used", release(&tmp, "v9.0.0", None, &[("config/mine.json", "not yours")], &json!({ "any": true }))),
-            ("a cut download", "connection dropped", one(&|_| {})),
+            ("a changed program", "does not match the published one", one(&|r| { let i = r.exe.len() - 2; r.exe[i] ^= 1; })),
+            ("a changed list", "is not signed with the Northstar key", one(&|r| { r.sign = Some(signed(&r.list)); r.exe.push(b'\n'); r.list["files"][0] = json!({ "name": "northstar-windows-x64.exe", "bytes": r.exe.len(), "sha256": sha(&r.exe) }); })),
+            ("an empty signature", "is not signed with the Northstar key", one(&|r| r.sign = Some(Vec::new()))),
+            ("another key", "is not signed with the Northstar key", one(&|r| r.by = 1)),
+            ("the list of another version", "belongs to another version", one(&|r| r.list["tag"] = json!("v8.0.0"))),
+            ("a list from before this program was built", "is not newer than the installed one", one(&|r| r.list["date"] = json!("2020-01-01T00:00:00Z"))),
+            ("a program of another version", "reports a different version", release(&tmp, "v9.0.0", None, &[], &json!({ "says": "8.0.0 (aaaaaaa)" }))),
+            ("a program of another commit", "reports a different version", release(&tmp, "v9.0.0", None, &[], &json!({ "says": "9.0.0 (bbbbbbb)" }))),
+            ("one that can't place its files", "is not usable", release(&tmp, "v9.0.0", None, &[], &json!({ "fail": "made up trouble" }))),
+            ("one that wants a setting of yours", "is not usable", release(&tmp, "v9.0.0", None, &[("config/mine.json", "not yours")], &json!({ "any": true }))),
+            ("a cut download", "connection was lost", one(&|_| {})),
         ] {
             publish(&m, r);
             if what == "a cut download" { m.site.change(&exe, |f| f.cut = Some(f.body.len() / 2)); }
@@ -500,9 +500,9 @@ printf '#!/bin/sh\n[ "$1" = -c ] && [ ! -e "%s/bad-import" ]\n' "$NORTHSTAR_ROOT
         let v = m.check().await;
         let i = m.item("northstar").await;
         assert_eq!((&i["newest"], &i["newer"], &i["offers"], &v["news"]), (&json!("v9.0.0"), &json!(true), &json!([]), &json!(2)), "{i}");
-        assert_eq!(i["hold"], "Version 9.0.0 is there, but it can't be put in from here yet: paste the install line from Northstar's page on GitHub once more, and everything of yours stays.");
+        assert_eq!(i["hold"], "Version 9.0.0 is available but can't be installed from here yet. Run the install line from the GitHub page again; existing data is kept.");
         let (c, a) = m.does(json!({ "do": "update", "key": "northstar" })).await;
-        assert!(c == 409 && a["error"].as_str().unwrap().contains("paste the install line"), "{c} {a}");
+        assert!(c == 409 && a["error"].as_str().unwrap().contains("Run the install line"), "{c} {a}");
         // What Northstar uses is updated as before.
         assert_eq!(m.does(json!({ "do": "all" })).await.0, 200);
         assert_eq!(m.over("llm").await["state"], "done", "{}", m.log());

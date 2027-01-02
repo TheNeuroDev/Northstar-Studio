@@ -41,6 +41,60 @@ try {
     $rest = $src; foreach ($t in $out) { $rest = $rest.Replace($t, '') }; $rest = ($rest -split "`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
     Check (@($out).Count -eq 2 -and $rest -notmatch 'Remove-Item(?!Property)|rmdir|::Delete\(|\brd /s|\bdel ') 'every delete goes through Remove-Ours or Remove-Empty' ([regex]::Match($rest, '.*(Remove-Item(?!Property)|rmdir|::Delete\().*').Value)
 
+    '== it reads Northstar''s folder and runs nothing in it (independent check, M4)'
+    $run = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.CommandAst] -and $x.InvocationOperator -ne 'Unknown' -and $x.CommandElements[0].Extent.Text -notmatch '^(icacls\.exe|\$ts|netsh|\$drop|"\$env:SystemRoot\\System32\\cmd\.exe")$' }, $true) | ForEach-Object { $_.Extent.Text })
+    Check (-not $run.Count) 'only Windows'' own programs and Tailscale are started, and no script' ($run -join ' | ')
+    Check ($src -notmatch 'Import-Module|Invoke-Expression|\biex\b|\.ps1"?\s*\}' ) 'no other way to run one'
+    $same = { param($other, $from) $t = [IO.File]::ReadAllText("$repo\desktop\tools\$other").Replace("`r`n", "`n"); $t = $t.Substring($t.IndexOf($from)).TrimEnd(); $src.Replace("`r`n", "`n").Contains($t) }
+    Check ((& $same 'person.ps1' 'function Get-Person') -and (& $same 'agent-lsa.ps1' 'Add-Type -TypeDefinition')) 'its own copies of the helpers are the same as theirs'
+    $w = Get-Person ''; Check ($w.sid -match '^S-1-5-' -and $w.profile) 'the helper works' ($w | ConvertTo-Json -Compress)
+
+    '== where yours are (independent check, M1 and M3)'
+    $r = "$tmp\p\Engine"; $p = Get-Places $r; Check ($p.code -eq "$tmp\p\Code" -and $p.studio -eq "$tmp\p\Studio" -and $p.chats -eq "$tmp\p\Chats" -and $p.data -eq "$tmp\p\Data") 'without paths.json: beside the engine folder, never another Northstar''s' ($p | ConvertTo-Json -Compress)
+    $p = Get-Places 'Q:\AI'; Check ($p.code -eq 'Q:\Northstar\Code' -and $p.data -eq 'Q:\Northstar\Data') 'at the top of a drive: in Northstar there' ($p | ConvertTo-Json -Compress)
+    [void](Put 'p\Engine\config\paths.json' '{"studio":" E:\\Pics ","chats":"F:\\Chats","code":""}'); $p = Get-Places $r; Check ($p.studio -eq 'E:\Pics' -and $p.data -eq 'F:\Northstar Data' -and $p.code -eq "$tmp\p\Code") 'with it: as it says' ($p | ConvertTo-Json -Compress)
+    foreach ($t in '{ "code": "C:\\ns-end", broken', '', '[]', 'null', '"C:\\x"') { [void](Put 'p\Engine\config\paths.json' $t); Check ($null -eq (Get-Places $r @{ paths = @{ code = 'C:\x' } })) "it can't be read ($t): no guess" }
+    [IO.File]::Delete("$r\config\paths.json"); $note = $Ser.DeserializeObject('{"engine":"x","paths":{"studio":"E:\\Pics","chats":"F:\\C","code":"G:\\C","data":"H:\\D"}}'); $p = Get-Places $r $note
+    Check ($p.studio -eq 'E:\Pics' -and $p.data -eq 'H:\D' -and $p.code -eq 'G:\C') 'the file is gone half way: what was written down' ($p | ConvertTo-Json -Compress)
+    $l = @(Get-AgentPlaces @{ denied = @("$env:SystemDrive\."); granted = @(@{ path = "$env:SystemDrive/" }); refused = @(); seen = @("$env:SystemDrive\x\..") } @("$tmp\p\..\p")); Check ($l -contains "$env:SystemDrive\" -and $l -contains "$tmp\p" -and -not @($l | Where-Object { $_ -match '\.$|/' }).Count) 'every way to write the top of a drive is the top of a drive' ($l -join ', ')
+
+    '== only what the set-up has locked gets its usual rights again (independent check, M1)'
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $agentSid = 'S-1-5-21-1111111111-2222222222-3333333333-1098'
+    function Ruled([string]$name, [string[]]$who, [switch]$Open) {
+        $d = "$tmp\$name"; New-Item -ItemType Directory -Force $d | Out-Null; $a = New-Object Security.AccessControl.DirectorySecurity; if (-not $Open) { $a.SetAccessRuleProtection($true, $false) }
+        foreach ($s in $who) { $sid, $type = $s -split '='; $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($sid)), $(if ($type -eq 'read') { 'ReadAndExecute' } else { 'FullControl' }), 'ContainerInherit, ObjectInherit', 'None', $(if ($type -eq 'deny') { 'Deny' } else { 'Allow' })))) }
+        [IO.Directory]::SetAccessControl($d, $a); return $d
+    }
+    $three = 'S-1-5-18', 'S-1-5-32-544', $me
+    Check ((Test-Locked (Ruled 'l1' $three) $me) -and (Test-Locked (Ruled 'l2' ($three + "$agentSid=read")) $me $agentSid)) 'the set-up''s lock is known, with or without the agent''s rule'
+    $no = @((Ruled 'n1' ($three + "$agentSid=read")), (Ruled 'n2' ($three + 'S-1-5-32-546=deny')), (Ruled 'n3' ($three + 'S-1-5-32-545=read')), (Ruled 'n4' @('S-1-5-18', $me)), (Ruled 'n5' $three -Open), "$env:SystemDrive\.", $env:SystemDrive, "$tmp\nowhere") | Where-Object { Test-Locked $_ $me }; Check (-not @($no).Count) 'rules of somebody''s own, and the top of a drive, are not it' ($no -join ', ')
+    Again; $d = Ruled 'l3' $three; [void]$Fixed.Add($d); Check (-not (Test-Locked $d $me)) 'and never Windows'' or the account''s own folders'; Remove-Empty $d; Check (Test-Path $d) 'which stay when they are empty too'; $Fixed.Clear()
+    $d = Ruled 'l4' $three; [IO.File]::WriteAllText("$d\own.txt", 'x'); $a = Get-Acl "$d\own.txt"; $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-546')), 'Read', 'Deny'))); [IO.File]::SetAccessControl("$d\own.txt", $a)
+    [void](Open-Locked $d); $a = Get-Acl $d; Check (-not $a.AreAccessRulesProtected -and -not @($a.Access | Where-Object { -not $_.IsInherited }).Count -and @((Get-Acl "$d\own.txt").Access | Where-Object { $_.AccessControlType -eq 'Deny' }).Count -eq 1) 'opened again it has the rules of the folder above, and a file in it keeps its own' (($a.Access | ForEach-Object { "$($_.IdentityReference) $($_.IsInherited)" }) -join ', ')
+
+    '== "delete my files": what the lists know (independent check, M2)'
+    $s = "$tmp\u\Studio"; foreach ($f in '2026-12\a.png', '2026-12\b.step', '2026-12\b.glb', '.thumbs\2026-12\a.png.jpg', '.trash\2026-12_old.png', '.trash\somebody.png', '2026-12\holiday.jpg', 'fresh.wav', 'my own.txt') { [void](Put "u\Studio\$f") }; Junction "$s\there" "$tmp\else"
+    [void](Put 'u\Studio\gallery.jsonl' ('{"id":"1","file":"2026-12/a.png","thumb":".thumbs/2026-12/a.png.jpg"}' + "`r`nbroken {`r`n" + '{"id":"2","file":"2026-12/b.step","mesh":null,"files":{"glb":"2026-12/b.glb","step":"2026-12/b.step"}}' + "`r`n" + '{"id":"3","file":"../../else/b.txt","thumb":"C:/Windows/win.ini","mesh":"there/b.txt"}'))
+    [void](Put 'u\Studio\gallery-new.jsonl' '{"id":"4","file":"fresh.wav"}'); [void](Put 'u\Studio\deleted.jsonl' '{"at":1,"entry":{"id":"5","file":"2026-12/old.png"},"moved":[{"rel":"2026-12/old.png","trash":"2026-12_old.png"},{"rel":"x","trash":"../my own.txt"}]}')
+    Again; Remove-Known 'studio' $s 'Studio'; Show-Rest 'studio' $s 'Studio' @(); $l = @(Get-Files $s | ForEach-Object { $_.Substring($s.Length + 1) } | Sort-Object)
+    Check (($l -join '|') -eq ((@('.trash\somebody.png', '2026-12\holiday.jpg', 'my own.txt', 'there') | Sort-Object) -join '|')) 'Studio: what the lists name goes, everything else stays, a link too' ($l -join ', ')
+    Check ((Text 'else\b.txt') -eq 'x' -and -not $Left.Count -and -not (Test-Path "$s\.thumbs")) 'nothing outside it, nothing behind a link, and the empty folders are gone' ($Left | ConvertTo-Json -Compress)
+    Check ($Kept.Count -eq 1 -and $Kept[0].path -eq $s -and $Kept[0].name -match '^4 files in the Studio folder that Northstar did not create') 'and the last words name what stayed' ($Kept | ConvertTo-Json -Compress)
+    $f = Put 'u\Held\a.png'; [void](Put 'u\Held\b.png'); [void](Put 'u\Held\gallery.jsonl' ('{"file":"a.png"}' + "`n" + '{"file":"b.png"}')); $h = [IO.File]::Open($f, 'Open', 'Read', 'Read')
+    try { Again; Remove-Known 'studio' "$tmp\u\Held" 'Studio'; Show-Rest 'studio' "$tmp\u\Held" 'Studio' @(); Check ($Left.Count -eq 1 -and $Left[0].path -eq $f -and -not $Kept.Count -and -not (Test-Path "$tmp\u\Held\b.png") -and (Test-Path "$tmp\u\Held\gallery.jsonl")) 'a picture in use: it is named, and the list that knows it stays for the next time' (($Left + $Kept) | ConvertTo-Json -Compress) } finally { $h.Dispose() }
+    Again; Remove-Known 'studio' "$tmp\u\Held" 'Studio'; Check (-not (Test-Path "$tmp\u\Held") -and -not $Left.Count) 'and then both go'
+    foreach ($f in @('c_made0001.json', '{"id":"c_made0001","messages":[]}'), @('c_letters.json', '{"to":"my aunt"}'), @('c_x.json', '{"id":"c_x"}'), @('memory.json', '{"enabled":true,"auto":true,"items":[]}'), @('.trash\c_gone0001.json', '{"messages":[],"id": "c_gone0001"}'), @('tax.json', '{}')) { [void](Put "u\Chats\$($f[0])" $f[1]) }
+    Again; Remove-Known 'chats' "$tmp\u\Chats" 'Chats'; $l = @(Get-Files "$tmp\u\Chats" | ForEach-Object { Split-Path $_ -Leaf } | Sort-Object); Check (($l -join '|') -eq 'c_letters.json|c_x.json|tax.json') 'Chats: the chats and the notes' ($l -join ', ')
+    $h = 'ab' + ('0' * 62); foreach ($f in 'northstar.db', 'northstar.db-wal', 'northstar.key', 'in-use', 'key-in-use', "attachments\ab\$h", 'backups\northstar-1767000000000.db', 'backups\northstar.key', 'northstar.damaged-1767000000000.db', 'northstar-newer-1767000000000.db', 'unreadable\0123456789ab-c_x.json', 'reports\import-1767000000000.txt', 'before\1767000000000\Chats\c_made0001.json', 'before\1767000000000-way-back\config\a.json') { [void](Put "u\Data\$f") }; $theirs = 'attachments\my.png', 'backups\phone.zip', 'before\old\a.txt', 'northstar map.pdf', 'notes.txt'; foreach ($f in $theirs) { [void](Put "u\Data\$f") }
+    Again; Remove-Known 'data' "$tmp\u\Data" 'Data'; $l = @(Get-Files "$tmp\u\Data" | ForEach-Object { $_.Substring("$tmp\u\Data\".Length) } | Sort-Object); Check (($l -join '|') -eq (($theirs | Sort-Object) -join '|')) 'Data: the store''s own files' ($l -join ', ')
+    [void](Put 'u\Chats2\c_made0001.json' '{"id":"c_made0001"}'); Again; Remove-Known 'chats' "$tmp\u\Chats2" 'Chats'; Show-Rest 'chats' "$tmp\u\Chats2" 'Chats' @(); Check (-not (Test-Path "$tmp\u\Chats2") -and -not $Kept.Count) 'with nothing else in it the folder is gone'
+
+    '== the note of a removal that has begun (independent check, H4)'
+    $NoteIn = 'CurrentUser'; $NoteKey = "SOFTWARE\ns-un-$(Get-Random)\Uninstall"; $p = [ordered]@{ code = 'C:\a b\Code'; studio = (Join-Path 'C:\a b' 'Studio'); chats = 'C:\a b\Chats'; data = 'C:\a b\Data' }
+    Check (-not @(Get-Notes).Count) 'none at first'; Save-Note 'C:\a b\Engine' 'C:\a b\Engine' $p @{ sid = 'S-1-5-21-1'; denied = @('D:\'); granted = @(@{ path = 'E:\x'; write = $true }) }; Save-Note 'D:\Other\Engine' 'D:\Other\Engine' $p $null
+    $n = @(Get-Notes | Where-Object { $_['engine'] -eq 'C:\a b\Engine' })[0]; Check (@(Get-Notes).Count -eq 2 -and $n['paths']['studio'] -eq 'C:\a b\Studio' -and $n['agent']['sid'] -eq 'S-1-5-21-1' -and @($n['agent']['granted'])[0]['path'] -eq 'E:\x' -and $n['agent'].ContainsKey('denied')) 'what was written down comes back whole, one for each folder' ($n | ConvertTo-Json -Compress -Depth 6)
+    Clear-Note 'c:\A B\engine'; Check (@(Get-Notes).Count -eq 1) 'one is taken away'; Clear-Note 'D:\Other\Engine'; $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey((Split-Path $NoteKey)); Check (-not @(Get-Notes).Count -and -not $k) 'and with the last one the key is gone'
+
     '== what is yours is moved out (review problem 6)'
     [void](Put 'Northstar\Engine\audio\voices\me.wav' 'my voice'); [void](Put 'Northstar\Engine\config\skills\mine\SKILL.md' 'my skill'); [void](Put 'Northstar\Engine\config\agent-profile.md' 'about me')
     Again; foreach ($x in @('audio\voices', 'voices-kept'), @('config\skills', 'code-skills-kept'), @('config\agent-profile.md', 'agent-profile-kept.md')) { Hold-On "$eng\$($x[0])"; Keep-It "$eng\$($x[0])" "$tmp\Northstar\$($x[1])" "the $($x[1])" }
@@ -83,9 +137,11 @@ try {
     $r = Read-State (Read-Open $State); Check ($r.is['files'] -eq 'part' -and @($r.end.kept).Count -eq 1 -and @($r.end.left)[0].why -eq 'another program is still using it' -and $r.end.home -eq 'C:\a b') 'what the uninstaller writes is what the window reads' ([IO.File]::ReadAllText($State)); $State = ''
     foreach ($at in 'ask', 'no', 'run', 'good', 'part', 'stopped') { $w = Get-Words $at $r.end $false ''; if (-not $w.title -or -not $w.text -or "$($w.title) $($w.text)" -cmatch 'REMOVE|plan|\.ps1') { Check $false "words for $at" "$($w.title) $($w.text)" } }
     Check ((Get-Words 'good' $r.end $false '').title -eq 'Northstar is uninstalled') 'it ends with "Northstar is uninstalled" (review problem 364)'
+    Check ((Get-Words 'good' ('{"end":"good","found":false,"kept":[]}' | ConvertFrom-Json) $false '').title -eq 'No Northstar was found') 'but not when there was none (independent check, H4)'
+    Check ((Get-Left 8 $false) -eq 'Uninstalling starts in 8 seconds. Your files and models are kept.' -and (Get-Left 1 $true) -match 'in 1 second\. Models are deleted permanently' -and (Get-Words 'wait' $null $true '').title) 'it counts down, and says what goes (independent check, M5)'
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
     $x = [regex]::Match([IO.File]::ReadAllText("$repo\desktop\tools\uninstall-window.ps1"), "(?s)\`$xaml = @'\r?\n(.*?)\r?\n'@").Groups[1].Value
-    if ([Threading.Thread]::CurrentThread.ApartmentState -eq 'STA') { $v = [Windows.Markup.XamlReader]::Parse($x); Check (@('title', 'text', 'steps', 'list', 'buttons', 'again', 'files', 'shut' | Where-Object { -not $v.FindName($_) }).Count -eq 0) 'the window can be made, with all its parts' } else { '  skip the window itself: this thread can''t have one' }
+    if ([Threading.Thread]::CurrentThread.ApartmentState -eq 'STA') { $v = [Windows.Markup.XamlReader]::Parse($x); Check (@('title', 'text', 'steps', 'list', 'buttons', 'again', 'cancel', 'files', 'shut' | Where-Object { -not $v.FindName($_) }).Count -eq 0) 'the window can be made, with all its parts' } else { '  skip the window itself: this thread can''t have one' }
 } catch { "  FAIL it stopped: $_ $($_.ScriptStackTrace)"; $script:bad++ }
 finally { & "$env:SystemRoot\System32\cmd.exe" /d /c rmdir /s /q "`"\\?\$tmp`"" 2>$null }
 if ($bad) { "$bad failed"; exit 1 }

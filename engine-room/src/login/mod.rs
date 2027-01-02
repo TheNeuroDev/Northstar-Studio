@@ -350,7 +350,7 @@ impl Login {
         ((0..FRESH).contains(&(now() - q.at)) && fits(&q.what) && q.who == who_key(at.who) && Some(&q.name) == passkey::name_of(&at.host).as_ref()).then_some(q)
     }
     async fn passkey_is(self: &Arc<Self>, at: &At<'_>, v: &Value, what: What) -> Result<String, No> {
-        let old = || no(403, "That took too long. Try again.");
+        let old = || no(403, "The request timed out. Try again.");
         let _one = self.changing.lock().await;
         let q = self.answered(at, v, |w| *w == what).ok_or_else(old)?;
         let mut k = self.keys().ok_or_else(old)?;
@@ -403,7 +403,6 @@ impl Login {
     async fn public(self: &Arc<Self>, at: &At<'_>, post: bool, path: &str, b: &Value) -> Result<Said, No> {
         if !post { if self.state().broken { let _ = self.beside(|l| l.look()).await; } let mut v = self.looks(at, false); put(&mut v, "wait", (self.left(&whose(at)) + 999) / 1000); return if path.is_empty() || path == "state" { Ok(v.into()) } else { Err(no(404, "not found")) }; }
         if path == "here" { return if !self.on() { Ok(json!({ "on": false }).into()) } else if self.used(at.who, &at.cookies).await { Ok(json!({ "on": true, "after": self.state().idle() / MINUTE, "raw": self.raw(&at.cookies) }).into()) } else { Err(No { code: 401, say: FIRST.into(), more: Value::Null }) }; }
-        if path == "out" { let n = self.sign_out(|d| at.cookies.iter().any(|(_, h)| *h == d.hash)).await?; return Ok(Said { value: json!({ "ok": true, "out": n }), cookie: Some(cookie("", at.https(), 0)), forget: true }); }
         if !self.on() { return Err(no(409, "The sign-in is off. Open Northstar.")); }
         match path {
             "in" => {
@@ -454,7 +453,7 @@ impl At<'_> {
     fn https(&self) -> bool { self.origin.starts_with("https://") }
     fn paper(&self) -> bool { self.places.as_ref().is_some_and(|p| p.data.is_dir() && data::key::recovery(p).is_ok_and(|r| r != "none")) }
 }
-pub const NO_COPY: &str = "The sign-in is on, so no test copy of Northstar runs beside it: that would be a second door without a lock. Turn the sign-in off first (Settings > Sign-in).";
+pub const NO_COPY: &str = "App lock is on, so no test copy of Northstar can run beside it: it would be reachable without the lock. Turn off App lock first (Settings > App lock).";
 /// On the disk, for who doesn't run this program: a test copy, and the same look in gw\door.ps1 and scripts\engine-room.ps1.
 pub fn is_on(root: &Path) -> bool { let f = Files::of(root); f.keys().exists() || f.in_use().exists() }
 

@@ -62,3 +62,33 @@ fn all_or_nothing() {
     h.write("Engine/config/network.json", "{broken");
     assert!(!offline(r) && switch(r, true) == Err("The mode setting"));
 }
+#[test]
+fn settings_switches_each_come_back_as_they_were() {
+    let h = home(); let r = &h.0.join("Engine"); let set = |n: &str, v: Value| { std::fs::create_dir_all(r.join("config")).unwrap(); std::fs::write(r.join("config").join(n), v.to_string()).unwrap(); };
+    assert!(keys(&now(r, None)).is_empty(), "no Code and no phone here: no row");
+    std::fs::create_dir_all(r.join("tools/opencode")).unwrap(); std::fs::create_dir_all(r.join("manage")).unwrap();
+    assert_eq!(keys(&now(r, None)), ["code_web on off", "code_pages on off"], "Code's are on where nothing is written down");
+    set("code-settings.json", json!({ "websearch": false, "webfetch": true, "bash": "ask" }));
+    updates::set_auto(r, true).unwrap();
+    std::fs::write(r.join("manage/push.json"), json!({ "devices": [{ "id": "a", "endpoint": "https://web.push.apple.com/x" }] }).to_string()).unwrap();
+    assert_eq!(keys(&now(r, None)), ["code_pages on off", "updates on off", "phone on unavailable"]);
+    switch(r, true).unwrap(); settle(r);
+    assert!(!code(r, "webfetch") && !updates::auto(r) && push::devices(r), "the devices stay signed up");
+    assert_eq!(keys(&now(r, None)), ["code_pages off on", "updates off on", "phone unavailable on"]);
+    switch(r, false).unwrap();
+    assert!(!code(r, "websearch") && code(r, "webfetch") && updates::auto(r) && !offline(r), "the search in Code was off before, and stays off");
+    assert_eq!(config::change(r, "code-settings.json", |c| { assert_eq!(c.get("bash"), Some(&json!("ask"))); Ok(()) }), Ok(()), "the rest of the file is as it was");
+    // Today's pings count as phone notifications too, without any device here.
+    std::fs::remove_file(r.join("manage/push.json")).unwrap(); set("notify.json", json!({ "on": true }));
+    assert_eq!(keys(&now(r, None)).last().unwrap(), "phone on unavailable");
+}
+#[test]
+fn what_the_gateway_was_told_counts_as_chosen() {
+    let h = home(); let r = &h.0.join("Engine"); std::fs::create_dir_all(r.join("tools/opencode")).unwrap();
+    assert!(before(r, "/gw/code/settings").is_none(), "in Connected nothing is remembered");
+    switch(r, true).unwrap();
+    let w = before(r, "/gw/code/settings").unwrap(); set_code(r, "websearch", true).unwrap(); after(r, w);
+    let w = before(r, "/gw/code/settings").unwrap(); set_code(r, "websearch", false).unwrap(); after(r, w);
+    switch(r, false).unwrap();
+    assert!(!code(r, "websearch") && code(r, "webfetch"), "turned off by hand in Offline first: it stays off");
+}

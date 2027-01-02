@@ -1,7 +1,8 @@
 // Manage sheet (rail > Manage, web/models.js): your files, and models: use, rename, delete, download, upload.
 // Fake gateway that keeps state, no desktop.   node tests\models_e2e.js   (NODE_PATH=%TEMP%\northstar-e2e\node_modules)
 // Runs at desktop and phone size. Checks what each tap sends and what the sheet shows after it.
-// Also Manage > Uninstall Northstar: the plan first, REMOVE to confirm, and only the command when not on the PC itself.
+// Also Settings > Uninstall Northstar: the plan first, REMOVE to confirm, only the command when not on the PC itself, and over to the new
+// Settings when that one is on.
 let pw; try { pw = require('playwright-core'); } catch { pw = require('playwright'); }
 const { chromium, devices } = pw;
 const fs = require('fs'), path = require('path');
@@ -52,6 +53,7 @@ function gateway(S) {
     if (p === '/gw/use') { S.sent.push({ p, body: JSON.parse(r.postData() || '{}') }); return json({ ok: true, switching: true }, 202); }
     if (p === '/gw/uninstall') {
       const cmd = 'powershell -ExecutionPolicy Bypass -File "C:\\E\\tools\\uninstall.ps1"';
+      if (m === 'GET' && S.un.moved) return json({ here: S.un.here, admin: S.un.admin, command: cmd, plan: '', moved: true });
       if (m === 'GET') return json({ here: S.un.here, admin: S.un.admin, command: cmd, plan: 'Northstar uninstall: plan\n  scheduled tasks   Northstar Gateway\nNothing changed (plan only).' });
       const body = JSON.parse(r.postData() || '{}'); S.sent.push({ p, body });
       if (body.confirm !== 'REMOVE') return json({ error: 'Type REMOVE to confirm.' }, 400);
@@ -253,13 +255,13 @@ function gateway(S) {
     ok(!(await page.locator('#modelsSheet').evaluate(d => d.open)) && await page.locator('#uninstallSheet').evaluate(d => d.open), `${sz}: the button opens the uninstall sheet`);
     const over2 = await page.evaluate(() => { const s = document.querySelector('#uninstallSheet'); return s.scrollWidth - s.clientWidth; });
     ok(over2 <= 1, `${sz}: the uninstall sheet doesn't stick out sideways (${over2}px)`);
-    ok(/Northstar Gateway/.test(await page.textContent('#unPlan')) && await page.isDisabled('#unYes') && !(await page.isChecked('#unDelete')), `${sz}: it shows the plan first; Uninstall is off and files are kept by default`);
+    ok(/Northstar Gateway/.test(await page.textContent('#unPlan')) && await page.isDisabled('#unYes') && !(await page.locator('#uninstallSheet input[type=checkbox]').count()) && /Your files are kept/.test(await page.textContent('#unLead')) && await page.locator('#unNew').isHidden(), `${sz}: it shows the plan first; Uninstall is off, files are kept, and there is no switch to delete them`);
     await page.fill('#unConfirm', 'remove');
     ok(await page.isDisabled('#unYes'), `${sz}: lower-case remove doesn't arm it`);
     await page.fill('#unConfirm', 'REMOVE');
     ok(!(await page.isDisabled('#unYes')), `${sz}: REMOVE arms it`);
     await page.click('#unYes'); await page.waitForTimeout(400);
-    ok(last().p === '/gw/uninstall' && last().body.confirm === 'REMOVE' && last().body.deleteMyFiles === false && /being removed/.test(await page.textContent('#unLead')) && await page.locator('#unDo').isHidden(), `${sz}: it sends REMOVE and keep-my-files, then says it's being removed`);
+    ok(last().p === '/gw/uninstall' && last().body.confirm === 'REMOVE' && !('deleteMyFiles' in last().body) && /being removed/.test(await page.textContent('#unLead')) && await page.locator('#unDo').isHidden(), `${sz}: it sends REMOVE and nothing about your files, then says it's being removed`);
     await page.click('#uninstallSheet [data-close]');
     S.un.here = false; S.sent.length = 0;
     await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unCmdRow:not([hidden])');
@@ -269,6 +271,10 @@ function gateway(S) {
     await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unCmdRow:not([hidden])');
     ok(await page.locator('#unDo').isHidden() && /administrator/.test(await page.textContent('#unLead')), `${sz}: without admin rights it shows the command instead`);
     await page.click('#uninstallSheet [data-close]');
+    S.un.admin = true; S.un.moved = true; S.sent.length = 0;
+    await page.click('#railManage'); await page.click('#mdUninstall'); await page.waitForSelector('#unOpen:visible');
+    ok(/new Settings/.test(await page.textContent('#unLead')) && await page.locator('#unDo').isHidden() && await page.locator('#unCmdRow').isHidden() && !S.sent.length, `${sz}: with the new Settings on it only leads there`);
+    await page.click('#uninstallSheet [data-close]'); S.un.moved = false;
     ok(!errs.length, `${sz}: no script errors${errs.length ? ': ' + errs.join(' | ') : ''}`);
     await ctx.close();
   }

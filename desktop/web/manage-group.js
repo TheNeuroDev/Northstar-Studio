@@ -71,13 +71,13 @@ export function models(d) {
 }
 // The models by use, each once: one that Chat and Code share stands under "Chat and Code". What nothing uses comes last.
 export function groups(d) {
-  const all = new Map(); for (const m of models(d)) { const k = m.uses.join('+'); if (!all.has(k)) all.set(k, { id: k || 'none', title: both(m.uses) || 'Not used', uses: m.uses, items: [] }); all.get(k).items.push(m); }
+  const all = new Map(); for (const m of models(d)) { const k = m.uses.join('+'); if (!all.has(k)) all.set(k, { id: k || 'none', title: both(m.uses) || 'Unused', uses: m.uses, items: [] }); all.get(k).items.push(m); }
   const at = g => g.uses.length ? (USES.indexOf(g.uses[0]) + 1 || 98) + g.uses.length / 10 : 99;
   for (const g of all.values()) g.bytes = [...new Set(g.items.flatMap(m => m.files))].reduce((a, f) => a + (f.bytes || 0), 0) + g.items.reduce((a, m) => a + (m.kind === 'engine' ? m.bytes : 0), 0);
   return [...all.values()].sort((a, b) => at(a) - at(b));
 }
 // The answer to a delete that a setting stands against, in words for the button.
-export function held(used) { const l = uses((used || []).flatMap(u => u.used || [])); return `${both(l) || 'Something'} ${l.length > 1 ? 'use' : 'uses'} it. Press again`; }
+export function held(used) { const l = uses((used || []).flatMap(u => u.used || [])); return `${both(l) || 'Something'} ${l.length > 1 ? 'use' : 'uses'} it. Press again to delete`; }
 
 // What somebody pasted: { file } for a file, { repo } for a model's page on Hugging Face, { page } for another address, or null.
 export function pasted(t) {

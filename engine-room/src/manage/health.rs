@@ -31,7 +31,7 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
     }
     let old = tokio::time::timeout(Duration::from_secs(5), door.ask("/gw/whoami")).await.ok().flatten().is_some();
     let mine = own(door, ask.who);
-    let lines = tokio::task::spawn_blocking(move || look(&d, old, mine)).await.map_err(|_| no(500, "Northstar could not look after itself just now. Try again."))?;
+    let lines = tokio::task::spawn_blocking(move || look(&d, old, mine)).await.map_err(|_| no(500, "The status check failed. Try again."))?;
     let root = &door.settings.root;
     // Whichever came last: an update writes the first, the installer the second.
     let updated = ["DEPLOYED.txt", "VERSION"].iter().filter_map(|f| std::fs::metadata(root.join(f)).and_then(|m| m.modified()).ok()).map(data::ms).max();
@@ -41,47 +41,54 @@ pub async fn answer(door: &Arc<Door>, ask: &Ask<'_>) -> Said {
 fn look(door: &Door, old: bool, mine: bool) -> Vec<Line> {
     let root = &door.settings.root;
     let mut l = room(&storage::disks(door).iter().map(|d| (d.name.as_str(), d.free)).collect::<Vec<_>>());
-    if let Some(d) = &door.data { l.push(match d.counts() { Ok(c) => store(&c), Err(e) => line("bad", "Your chats and the gallery's list can't be read right now. Start Northstar again; if this stays, report it.", e.0) }); }
+    if let Some(d) = &door.data { l.push(match d.counts() { Ok(c) => store(&c), Err(e) => line("bad", "Chats and the gallery index can't be read. Restart Northstar. Report the problem if it persists.", e.0) }); }
     if let Some(e) = &door.engines {
         let s = e.now();
         l.push(match (&s.trouble, s.stage) {
-            (_, Stage::Stuck) => line("look", "The AI engine that is loaded doesn't answer. Free the graphics card at the top of the page, then use it again.", ""),
-            (Some(t), _) if t.at.elapsed() < Duration::from_secs(86_400) => { let (text, more) = plain(&t.why, "An AI engine could not be used last time."); line("look", text, more) }
-            _ => line("good", "The AI engines are in order.", ""),
+            (_, Stage::Stuck) => line("look", "The loaded AI engine is not responding. Free the GPU under Status, then use it again.", ""),
+            (Some(t), _) if t.at.elapsed() < Duration::from_secs(86_400) => { let (text, more) = plain(&t.why, "The last attempt to load an AI engine failed."); line("look", text, more) }
+            _ => line("good", "AI engines operational.", ""),
         });
     }
-    l.push(if old { line("good", "All parts of Northstar answer.", "") } else { line("bad", "A part of Northstar doesn't answer. It is started again by itself, so look once more in a minute.", "") });
+    l.push(if old { line("good", "All services responding.", "") } else { line("bad", "A Northstar service is not responding. It restarts automatically; check again in a minute.", "") });
     if mine {
         let all = std::iter::once(root.clone()).chain(door.data.iter().flat_map(|d| [&d.places.data, &d.places.chats, &d.places.studio, &d.places.pictures]).cloned());
         l.extend(open(all.collect(), platform::others_may_write));
     }
-    let wrong = logs::wrong(root, now() - 86_400_000);
-    // What it was is for the owner alone, like the logs themselves.
-    l.push(if wrong.len() > MANY { line("look", format!("Something went wrong {} times in the last day. If Northstar works as it should, there is nothing to do.", wrong.len()), if mine { "Logs, further down, says what it was.".to_string() } else { String::new() }) } else { line("good", "Hardly anything went wrong in the last day.", "") });
+    let (wrong, unread) = logs::wrong(root, now() - 86_400_000);
+    l.push(errors(wrong.len(), &unread, mine));
     let left = strays(&platform::programs(), root);
     if !left.is_empty() { l.push(line("look", format!("{} of Northstar's helper programs still {} from a job that is over. Restarting the computer ends {}.", left.len(), if left.len() == 1 { "runs" } else { "run" }, if left.len() == 1 { "it" } else { "them" }), left.join("\n"))); }
     l
+}
+/// `n`: lines in the logs of the last day that say that something went wrong. What it was is for the owner alone, like the logs themselves.
+fn errors(n: usize, unread: &[&str], mine: bool) -> Line {
+    let more = |t: String| if mine { t } else { String::new() };
+    if !unread.is_empty() { return line("look", "The diagnostic log can't be read, so recent errors are unknown.", more(format!("Not readable: {}", unread.join(", ")))); }
+    if n > MANY { return line("look", format!("{n} errors in the last day. No action is required while Northstar works normally."), more("Details are in the diagnostic log under Advanced.".into())); }
+    line("good", match n { 0 => "No errors in the last day.".into(), 1 => "1 error in the last day.".into(), n => format!("{n} errors in the last day.") }, "")
 }
 /// Folders that other accounts of this computer may change. Who can change a program there has it run as you.
 fn open(all: Vec<PathBuf>, may: impl Fn(&Path) -> bool) -> Option<Line> {
     let mut l: Vec<PathBuf> = Vec::new();
     for p in all { if !l.iter().any(|o| p.starts_with(o)) && p.is_dir() && may(&p) { l.push(p); } }
     let which = match l.len() { 0 => return None, 1 => "this folder", _ => "each of these folders" };
-    Some(line("look", "Other accounts on this computer can change Northstar's files.", format!("In Windows, right-click {which}, choose Properties, Security and Advanced, turn off inheritance and remove \"Users\", \"Authenticated Users\" and \"Everyone\":\n{}", l.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"))))
+    Some(line("look", "Other accounts on this PC can modify the Northstar files.", format!("In Windows, right-click {which}, choose Properties, Security and Advanced, turn off inheritance and remove \"Users\", \"Authenticated Users\" and \"Everyone\":\n{}", l.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"))))
 }
 fn room(disks: &[(&str, u64)]) -> Vec<Line> {
     let low: Vec<Line> = disks.iter().filter(|(_, free)| *free < LITTLE).map(|(name, free)| {
         let has = if *free < GB { "less than 1 GB".to_string() } else { format!("only {} GB", free / GB) };
-        if *free < FULL { line("bad", format!("{name} has {has} left. Northstar can't save anything new when it is full. Free some space."), "") } else { line("look", format!("{name} has {has} left. A model can take more than that."), "") }
+        if *free < FULL { line("bad", format!("{name} has {has} left. Nothing can be saved once it is full. Free up space."), "") } else { line("look", format!("{name} has {has} left. A single model can exceed that."), "") }
     }).collect();
-    if low.is_empty() { vec![line("good", if disks.len() > 1 { "There is enough room on every disk." } else { "There is enough room on the disk." }, "")] } else { low }
+    if low.is_empty() { vec![line("good", if disks.len() > 1 { "Sufficient space on every drive." } else { "Sufficient disk space." }, "")] } else { low }
 }
-/// The store: what it has to tell, and whether there is a way in when this computer's own is lost (that comes with the encrypted store).
+/// The store: that it answers, what it has to tell, and whether there is a way in when this computer's own is lost (that comes with the encrypted store).
 fn store(c: &Value) -> Line {
     let told: Vec<&str> = c.get("notices").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-    if !told.is_empty() { return line("look", "Northstar has something to tell you about your saved chats and pictures.", told.join("\n")); }
-    if matches!(c.get("recovery").and_then(Value::as_str), Some("none" | "unchecked")) { return line("look", "There is no checked recovery code for your data yet. Without one it can't be opened when Windows forgets its key.", ""); }
-    line("good", "Your chats, memory and the gallery's list are safe.", "")
+    if !told.is_empty() { return line("look", "There is a notice about your saved chats and images.", told.join("\n")); }
+    if matches!(c.get("recovery").and_then(Value::as_str), Some("none" | "unchecked")) { return line("look", "No verified recovery code exists. Without one, the data cannot be opened if Windows loses its key.", ""); }
+    // No more than what was done: the database was opened and its entries counted. The pictures beside it were not looked at.
+    line("good", "Chats, memory and the gallery index can be read.", "")
 }
 /// Helpers out of Northstar's own folder whose job is gone. The same program from anywhere else is somebody else's (review problem 226).
 fn strays(all: &[Program], root: &Path) -> Vec<String> {
@@ -141,7 +148,7 @@ mod tests {
         let all = || ["Engine", "Engine/data", "Chats", "Studio", "Studio", "none"].iter().map(|d| h.0.join(d)).collect::<Vec<_>>();
         assert_eq!(open(all(), |_| false), None);
         let l = open(all(), |p| !p.ends_with("Chats")).unwrap();
-        assert_eq!((l.is, l.text.as_str(), l.more.lines().skip(1).map(PathBuf::from).collect::<Vec<_>>()), ("look", "Other accounts on this computer can change Northstar's files.", vec![h.0.join("Engine"), h.0.join("Studio")]), "each once, and not what lies inside another");
+        assert_eq!((l.is, l.text.as_str(), l.more.lines().skip(1).map(PathBuf::from).collect::<Vec<_>>()), ("look", "Other accounts on this PC can modify the Northstar files.", vec![h.0.join("Engine"), h.0.join("Studio")]), "each once, and not what lies inside another");
         assert!(l.more.contains("each of these folders") && open(all(), |p| p.ends_with("Chats")).unwrap().more.contains("right-click this folder"));
     }
     #[test]
@@ -149,6 +156,12 @@ mod tests {
         let p = |pid, parent, path: &str| Program { pid, parent, name: path.rsplit('\\').next().unwrap_or_default().into(), path: path.into() };
         let all = [p(1, 0, "C:\\Northstar\\Engine\\tools\\ffmpeg\\bin\\ffmpeg.exe"), p(2, 0, "C:\\Program Files\\obs\\ffmpeg.exe"), p(3, 9, "C:\\Northstar\\Engine\\clip\\.venv\\Scripts\\yt-dlp.exe"), p(4, 5, "c:\\northstar\\engine\\tools\\ffmpeg\\bin\\ffmpeg.exe"), p(5, 0, "C:\\Northstar\\Engine\\clip\\.venv\\Scripts\\python.exe"), p(6, 0, "C:\\Northstar\\Engine2\\ffmpeg.exe"), p(7, 0, "")];
         assert_eq!(strays(&all, Path::new("C:\\Northstar\\Engine")), ["ffmpeg.exe (1)", "yt-dlp.exe (3)"], "not another program's, and not one whose job still runs");
+    }
+    #[test]
+    fn errors_are_counted_or_said_to_be_unknown() {
+        assert_eq!([0, 1, 20, 21].map(|n| { let l = errors(n, &[], true); (l.is, l.text.split(" in ").next().unwrap().to_string(), !l.more.is_empty()) }), [("good", "No errors".to_string(), false), ("good", "1 error".into(), false), ("good", "20 errors".into(), false), ("look", "21 errors".into(), true)]);
+        let l = errors(0, &["gateway.log"], true);
+        assert!(l.is == "look" && l.text.contains("unknown") && l.more.contains("gateway.log") && errors(0, &["gateway.log"], false).more.is_empty());
     }
     #[test]
     fn what_the_store_has_to_say() {

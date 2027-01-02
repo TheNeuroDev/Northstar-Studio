@@ -6,7 +6,7 @@
 use super::{Ask, Said, no, projects::{self, Found, How, Offer, Project, Tested}, renew, signed, swap::{self, Place, Swap, point}, unzip::Zip};
 use crate::{Door, data::{chats::write_whole, now}, engines::{Engines, Need, Stage, keeper::{By, FreeSay, Msg, UPDATE, UseSay}, run, spec}, fetch::net::Net, log, platform};
 use serde_json::{Map, Value, json};
-use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}, time::{Duration, Instant}};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
@@ -24,29 +24,36 @@ impl Item {
 #[derive(Default)]
 struct Run { on: Vec<Item>, checking: bool, works: bool }
 #[derive(Default)]
-pub struct Updates { /// manage\updates.json: { auto, checked, tried, trouble, found, list, history }.
-    kept: Mutex<Option<Map<String, Value>>>, run: Mutex<Run>, /// What each part said its version is, and the file it said that of.
+pub struct Updates { run: Mutex<Run>, /// What each part said its version is, and the file it said that of.
     said: Mutex<HashMap<&'static str, (String, String)>>, told: Mutex<Option<Instant>> }
 
 /* ---------------- what is kept ---------------- */
+/// manage\updates.json: { auto, checked, tried, trouble, found, list, history }. One for each Northstar, and not in `Updates`: the network
+/// mode turns the daily look off and on too, and knows only the folder.
+static KEPT: LazyLock<Mutex<HashMap<PathBuf, Map<String, Value>>>> = LazyLock::new(Mutex::default);
+fn kept<T>(root: &Path, f: impl FnOnce(&mut Map<String, Value>) -> T) -> T {
+    let mut k = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(k.entry(root.to_path_buf()).or_insert_with(|| read(&file(root, "updates.json"))))
+}
+/// "Automatic checks": once a day, by itself.
+pub fn auto(root: &Path) -> bool { kept(root, |m| m.get("auto") == Some(&Value::Bool(true))) }
+pub fn set_auto(root: &Path, on: bool) -> Result<(), String> {
+    kept(root, |m| { let was = m.insert("auto".into(), on.into()); write_whole(&file(root, "updates.json"), Value::Object(m.clone()).to_string().as_bytes()).map_err(|e| { match was { Some(w) => m.insert("auto".into(), w), None => m.remove("auto") }; e.to_string() }) })
+}
 fn file(root: &Path, name: &str) -> PathBuf { swap::dir(root).join(name) }
 fn read(p: &Path) -> Map<String, Value> { std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
 fn save(p: &Path, m: &Map<String, Value>) { if let Err(e) = write_whole(p, Value::Object(m.clone()).to_string().as_bytes()) { log::line(&format!("the updates: {e}")); } }
 /// This version was tried here and didn't work (not: it was cut off). Update All and the dot leave it out, and it can still be tried by hand.
 fn was_bad(m: &Map<String, Value>, key: &str, version: &str) -> bool { m.get("history").and_then(Value::as_array).into_iter().flatten().any(|h| { let t = |k: &str| h.get(k).and_then(Value::as_str).unwrap_or_default(); t("key") == key && t("to") == version && t("how") == "back" && !t("details").is_empty() }) }
 impl Updates {
-    fn kept<T>(&self, root: &Path, f: impl FnOnce(&mut Map<String, Value>) -> T) -> T {
-        let mut k = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        f(k.get_or_insert_with(|| read(&file(root, "updates.json"))))
-    }
-    fn keep<T>(&self, root: &Path, f: impl FnOnce(&mut Map<String, Value>) -> T) -> T { self.kept(root, |m| { let r = f(m); save(&file(root, "updates.json"), m); r }) }
+    fn keep<T>(&self, root: &Path, f: impl FnOnce(&mut Map<String, Value>) -> T) -> T { kept(root, |m| { let r = f(m); save(&file(root, "updates.json"), m); r }) }
     fn run<T>(&self, f: impl FnOnce(&mut Run) -> T) -> T { f(&mut self.run.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) }
-    fn found(&self, root: &Path, key: &str) -> Found { self.kept(root, |m| m.get("found").and_then(|f| f.get(key)).map(Found::read).unwrap_or_default()) }
+    fn found(&self, root: &Path, key: &str) -> Found { kept(root, |m| m.get("found").and_then(|f| f.get(key)).map(Found::read).unwrap_or_default()) }
     /// For the quiet dot: tested versions that are there to be had. An untested one of a project that brings out several a day would never let it go out.
     /// Northstar's own counts while it is newer than this one, also when only the install line can put it in.
     pub fn news(&self, root: &Path) -> usize {
         let here = format!("v{}", crate::VERSION);
-        self.kept(root, |m| m.get("found").and_then(Value::as_object).into_iter().flatten().filter(|(k, f)| {
+        kept(root, |m| m.get("found").and_then(Value::as_object).into_iter().flatten().filter(|(k, f)| {
             let (f, own) = (Found::read(f), *k == "northstar");
             if own && signed::keys().is_empty() { return projects::newer(&f.newest, &here); }
             f.offers.iter().any(|o| o.tested && !was_bad(m, k, &o.version) && (!own || projects::newer(&o.version, &here)))
@@ -105,7 +112,7 @@ async fn list(door: &Arc<Door>, e: &Engines) -> Value {
     let root = &door.settings.root;
     let l = here(door, e).await;
     let u = &door.manage.updates;
-    let (marks, kept) = (marks(root), u.kept(root, |m| m.clone()));
+    let (marks, kept) = (marks(root), kept(root, |m| m.clone()));
     let tested = Tested { ours: Tested::shipped(root), newest: kept.get("list").cloned().unwrap_or_default() };
     let items: Vec<Value> = l.into_iter().map(|(p, now)| {
         let mut f = u.found(root, p.key);
@@ -115,7 +122,7 @@ async fn list(door: &Arc<Door>, e: &Engines) -> Value {
         if line { f.offers.clear(); }
         // What is offered was worked out at the last look. Meanwhile it may be here.
         let offers: Vec<Value> = f.offers.iter().filter(|o| now.is_empty() || projects::newer(&o.version, &now)).map(|o| json!({ "version": o.version, "tested": o.tested, "page": o.page, "date": o.date, "bytes": o.bytes(), "bad": was_bad(&kept, p.key, &o.version) })).collect();
-        let hold = match p.how { How::Shown => "Its new versions come with an update of Northstar, because the wall around its agent is tested with one exact version.".into(), How::Own => if line && newer { signed::by_line(&f.newest) } else { String::new() }, _ => tested.hold(p.key) };
+        let hold = match p.how { How::Shown => "Updated together with Northstar, because the agent's sandbox is tested with one exact version.".into(), How::Own => if line && newer { signed::by_line(&f.newest) } else { String::new() }, _ => tested.hold(p.key) };
         json!({ "key": p.key, "name": p.name, "by": p.by, "page": format!("https://github.com/{}", p.repo), "now": now, "offers": offers, "newest": f.newest, "newer": newer, "hold": hold, "trouble": f.trouble,
             "before": if before(root, &e.card, p) { if p.how == How::Own { renew::before(root).unwrap_or_default() } else { let b = word(&marks, p.key, "before"); if b.is_empty() { "?".into() } else { b } } } else { String::new() } })
     }).collect();
@@ -134,33 +141,33 @@ pub async fn answer(door: &Arc<Door>, a: &Ask<'_>) -> Said {
     let one = || projects::of(a.text("key")).ok_or_else(|| no(400, "Which one?"));
     match a.text("do") {
         "check" => { if start_check(door) { let (d, e, n) = (door.clone(), e.clone(), f.net.clone()); tokio::spawn(async move { check(&d, &e, &n).await; }); } }
-        "auto" => { let on = a.yes("on"); u.keep(root, |m| m.insert("auto".into(), on.into())); }
+        "auto" => { let on = a.yes("on"); set_auto(root, on).and_then(|()| crate::network::touched(root, "updates")).map_err(|_| no(500, "The setting could not be saved."))?; }
         "update" => {
             let p = one()?;
             if p.how == How::Own && signed::keys().is_empty() { return Err(no(409, signed::by_line(""))); }
             let l = u.found(root, p.key).offers;
-            let o = match a.text("version") { "" => l.first(), v => l.iter().find(|o| o.version == v) }.cloned().ok_or_else(|| no(409, "That version isn't there any more. Press \"Check for updates\" first."))?;
+            let o = match a.text("version") { "" => l.first(), v => l.iter().find(|o| o.version == v) }.cloned().ok_or_else(|| no(409, "That version is no longer available. Check for updates first."))?;
             add(door, p, Do::Update(Box::new(o)))?;
         }
-        "all" => { let mut n = 0; for p in &projects::ALL { if let Some(o) = u.found(root, p.key).offers.into_iter().find(|o| o.tested && !u.kept(root, |m| was_bad(m, p.key, &o.version))) && add(door, p, Do::Update(Box::new(o))).is_ok() { n += 1; } } if n == 0 { return Err(no(409, "There is nothing to update.")); } }
-        "back" => { let p = one()?; if !before(root, &e.card, p) { return Err(no(409, "The version before isn't there any more.")); } add(door, p, Do::Back)?; }
+        "all" => { let mut n = 0; for p in &projects::ALL { if let Some(o) = u.found(root, p.key).offers.into_iter().find(|o| o.tested && !kept(root, |m| was_bad(m, p.key, &o.version))) && add(door, p, Do::Update(Box::new(o))).is_ok() { n += 1; } } if n == 0 { return Err(no(409, "No updates are available.")); } }
+        "back" => { let p = one()?; if !before(root, &e.card, p) { return Err(no(409, "The previous version is no longer available.")); } add(door, p, Do::Back)?; }
         "stop" => {
             let k = one()?.key;
             let was = u.run(|r| r.on.iter().find(|i| i.p.key == k && !i.over()).map(|i| { if matches!(i.state, "waiting" | "getting") { i.stop.cancel(); } i.stop.is_cancelled() }));
-            match was { Some(true) => {} Some(false) => return Err(no(409, "It is being put in right now, which can't be stopped half way. If it doesn't work, the version from before comes back by itself.")), None => return Err(no(409, "It is over already.")) }
+            match was { Some(true) => {} Some(false) => return Err(no(409, "The installation can't be interrupted. If it fails, the previous version is restored automatically.")), None => return Err(no(409, "It has already finished.")) }
         }
         _ => return Err(no(400, "check, update, all, back, stop or auto?")),
     }
     Ok(list(door, e).await)
 }
 fn add(door: &Arc<Door>, p: &'static Project, what: Do) -> Result<(), super::No> {
-    if p.how == How::Shown { return Err(no(409, "That one comes with an update of Northstar.")); }
-    if !cfg!(windows) && !cfg!(debug_assertions) { return Err(no(409, "Updates from here come with the Mac version.")); }
+    if p.how == How::Shown { return Err(no(409, "This component is updated together with Northstar.")); }
+    if !cfg!(windows) && !cfg!(debug_assertions) { return Err(no(409, "Updates from here are not available on Mac yet.")); }
     let start = door.manage.updates.run(|r| {
-        if r.on.iter().any(|i| i.p.key == p.key && !i.over()) { return Err(no(409, "That one is being updated already.")); }
+        if r.on.iter().any(|i| i.p.key == p.key && !i.over()) { return Err(no(409, "This component is already being updated.")); }
         if !r.works { r.on.clear(); }
         r.on.retain(|i| i.p.key != p.key);
-        r.on.push(Item { p, what, state: "waiting", text: "Waiting its turn".into(), done: 0, total: 0, why: String::new(), details: String::new(), stop: CancellationToken::new() });
+        r.on.push(Item { p, what, state: "waiting", text: "Queued".into(), done: 0, total: 0, why: String::new(), details: String::new(), stop: CancellationToken::new() });
         Ok(!std::mem::replace(&mut r.works, true))
     })?;
     tell(door, true);
@@ -211,7 +218,7 @@ async fn work(door: &Arc<Door>) {
             match (&i.p.how, &i.what) {
                 (How::Own, w) => renew::hand_over(door, e, &f.net, if let Do::Update(o) = w { Some(o) } else { None }, &i.stop).await.map_err(|(why, d)| if i.stop.is_cancelled() { End::Stopped } else { End::Failed(why, d) }),
                 (How::Python { .. } | How::Program { .. }, w) => change(door, (e, &f.net), i.p, w, (&from, &to), &i.stop).await,
-                (How::Shown, _) => Err(failed("That one comes with an update of Northstar.", "")),
+                (How::Shown, _) => Err(failed("This component is updated together with Northstar.", "")),
             }
         };
         let end = match r { Ok(()) => End::Done, Err(e) => e };
@@ -231,9 +238,9 @@ async fn work(door: &Arc<Door>) {
 /// What it was checked with before it was tried. Only Northstar itself is signed by who made it (signed.rs); the rest says so in its details.
 fn proof(p: &Project) -> &'static str {
     match p.how {
-        How::Program { .. } => "It was checked with the checksum that GitHub gives for it. That shows that it arrived whole, not who made it: it has no signature that Northstar can check.",
-        How::Python { dist: "", .. } => "Its source came from GitHub over a secure connection. Northstar has no checksum and no signature to check it with.",
-        How::Python { .. } => "It came from pypi.org over a secure connection. Northstar has no checksum and no signature to check it with.",
+        How::Program { .. } => "Verified against the checksum published on GitHub. This confirms an intact download, not its author; no verifiable signature is available.",
+        How::Python { dist: "", .. } => "Source downloaded from GitHub over HTTPS. No checksum or signature is available to verify it.",
+        How::Python { .. } => "Downloaded from pypi.org over HTTPS. No checksum or signature is available to verify it.",
         _ => "",
     }
 }
@@ -242,7 +249,7 @@ fn proof(p: &Project) -> &'static str {
 /// One file, with its checksum where there is one (see `proof`).
 pub async fn fetch(door: &Door, net: &Net, p: &Project, f: &projects::Part, to: &Path, stop: &CancellationToken, (before, total): (u64, u64)) -> Result<(), (String, String)> {
     let why = format!("Update of {}", p.name);
-    let e = |x: std::io::Error| ("There is no room for the update, or its folder can't be written.".to_string(), format!("{}: {x}", to.display()));
+    let e = |x: std::io::Error| ("Not enough disk space for the update, or its folder is not writable.".to_string(), format!("{}: {x}", to.display()));
     if let Some(d) = to.parent() { tokio::fs::create_dir_all(d).await.map_err(e)?; }
     let net_no = |f: crate::fetch::net::Fail| (projects::sentence(&f), String::new());
     let mut o = tokio::select! { o = net.open(&f.url, None, &why) => o.map_err(net_no)?, () = stop.cancelled() => return Err((String::new(), String::new())) };
@@ -251,15 +258,15 @@ pub async fn fetch(door: &Door, net: &Net, p: &Project, f: &projects::Part, to: 
     loop {
         let b = tokio::select! { b = tokio::time::timeout(Duration::from_secs(60), o.body.chunk()) => b, () = stop.cancelled() => return Err((String::new(), String::new())) };
         match b {
-            Ok(Ok(Some(b))) => { had += b.len() as u64; if had > if f.bytes > 0 { f.bytes } else { 2 << 30 } { return Err(("What arrives is bigger than it should be, so it was thrown away. Nothing was changed.".into(), format!("{}: more than {} bytes", f.name, f.bytes))); } sha2::Digest::update(&mut sum, &b); out.write_all(&b).await.map_err(e)?; set(door, p.key, |i| { i.done = before + had; i.total = total; }); }
+            Ok(Ok(Some(b))) => { had += b.len() as u64; if had > if f.bytes > 0 { f.bytes } else { 2 << 30 } { return Err(("The download exceeds its expected size and was discarded. Nothing was changed.".into(), format!("{}: more than {} bytes", f.name, f.bytes))); } sha2::Digest::update(&mut sum, &b); out.write_all(&b).await.map_err(e)?; set(door, p.key, |i| { i.done = before + had; i.total = total; }); }
             Ok(Ok(None)) => break,
-            Ok(Err(x)) => return Err(("The connection dropped while the update was being fetched. Nothing was changed. Try again.".into(), crate::fetch::net::chain(&x))),
-            Err(_) => return Err(("The connection stopped while the update was being fetched. Nothing was changed. Try again.".into(), String::new())),
+            Ok(Err(x)) => return Err(("The connection was lost during the download. Nothing was changed. Try again.".into(), crate::fetch::net::chain(&x))),
+            Err(_) => return Err(("The download stalled. Nothing was changed. Try again.".into(), String::new())),
         }
     }
     out.sync_all().await.map_err(e)?;
     let got: String = sha2::Digest::finalize(sum).iter().map(|b| format!("{b:02x}")).collect();
-    if !f.sha.is_empty() && got != f.sha { return Err(("What arrived is not the file that its makers put there, so it was thrown away. Nothing was changed.".into(), format!("{}: {got} instead of {} ({had} bytes)", f.name, f.sha))); }
+    if !f.sha.is_empty() && got != f.sha { return Err(("The downloaded file does not match the published one and was discarded. Nothing was changed.".into(), format!("{}: {got} instead of {} ({had} bytes)", f.name, f.sha))); }
     Ok(())
 }
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> { tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())? }
@@ -284,7 +291,7 @@ pub async fn card(door: &Door, e: &Arc<Engines>, key: &str, stop: &CancellationT
             }
             e.send(Msg::Release(UPDATE.into()));
         }
-        if begun.elapsed() > Duration::from_secs(1) { state(door, key, "waiting", "Waiting until nothing is being made or answered"); }
+        if begun.elapsed() > Duration::from_secs(1) { state(door, key, "waiting", "Waiting for running jobs to finish"); }
         tokio::select! { () = tokio::time::sleep(Duration::from_millis(500)) => {} () = stop.cancelled() => {} }
     }
 }
@@ -328,37 +335,37 @@ async fn change(door: &Arc<Door>, (e, net): (&Arc<Engines>, &Net), p: &'static P
     let mut l = match what {
         Do::Back => { let mut l = places(&root, &e.card, p, None).unwrap_or_default(); for x in &mut l { x.new = Some(format!("{}.before", x.at)); } l }
         Do::Update(o) => {
-            if !projects::plain(&o.version) { return Err(failed("That version has a name that Northstar can't use.", &o.version)); }
+            if !projects::plain(&o.version) { return Err(failed("The name of that version is not supported.", &o.version)); }
             let l = places(&root, &e.card, p, Some(&o.version)).unwrap_or_default();
-            state(door, key, "getting", "Fetching it");
+            state(door, key, "getting", "Downloading");
             if python { get_python(door, net, p, o, stop).await } else { get_program(door, net, p, o, &l, stop).await }.map_err(ends)?;
             l
         }
     };
-    if l.is_empty() { return Err(failed("That part can't be updated from here.", "")); }
+    if l.is_empty() { return Err(failed("This component can't be updated from here.", "")); }
     // Was there something to try it with before? If not even the old one could load a model, that says nothing about the new one.
     let tries = tried_with(&root, e, p);
-    state(door, key, "waiting", "Ready. It is put in as soon as nothing is being made or answered");
-    let card = card(door, e, key, stop).await.map_err(|t| if stop.is_cancelled() { End::Stopped } else { failed("Nothing was changed, because the engine that is loaded could not be ended.", t) })?;
-    state(door, key, "trying", "Putting it in");
+    state(door, key, "waiting", "Ready. Installs when running jobs finish");
+    let card = card(door, e, key, stop).await.map_err(|t| if stop.is_cancelled() { End::Stopped } else { failed("The loaded engine could not be stopped. Nothing was changed.", t) })?;
+    state(door, key, "trying", "Installing");
     if let Do::Update(_) = what { for x in &mut l { if x.new.as_ref().is_some_and(|n| !root.join(n).is_dir()) { x.new = None; } } }
     let s = Swap::new(key, from, to, l);
     let (r, mut s) = { let (r, mut s) = (root.clone(), s); tokio::task::spawn_blocking(move || { let g = s.go(&r); (g, s) }).await.unwrap_or_else(|x| (Err(x.to_string()), Swap::new(key, from, to, Vec::new()))) };
-    if let Err(t) = r { card.give_back().await; return Err(failed("Its folder is in use by another program, so nothing was changed. Close what uses it, or restart the computer, and try again.", t)); }
+    if let Err(t) = r { card.give_back().await; return Err(failed("The folder is in use by another program. Nothing was changed. Close that program or restart the PC, then try again.", t)); }
     let good = async {
         if python { if let Do::Update(o) = what { put_python(door, p, o).await?; } let r = root.clone(); s = { let mut s = s.clone(); blocking(move || { s.carry(&r)?; Ok(s) }).await? }; }
-        state(door, key, "trying", "Trying it");
+        state(door, key, "trying", "Testing");
         works(door, e, p, what, to, tries.as_ref(), &card).await
     }.await;
     point("tried");
     let bad = good.err();
-    if bad.is_some() { state(door, key, "trying", "It doesn't work here: putting the version from before back"); card.off().await; } // nothing of it may run while its folder moves
+    if bad.is_some() { state(door, key, "trying", "The new version failed on this PC. Restoring the previous one"); card.off().await; } // nothing of it may run while its folder moves
     let r = { let (r, bad) = (root.clone(), bad.is_some()); blocking(move || if bad { s.back(&r) } else { s.keep(&r) }).await };
     if let Ok(mut l) = door.manage.updates.said.lock() { l.remove(key); }
     let r = match (bad, r) {
         (None, r) => { if let Err(t) = r { log::line(&format!("tidying up after the update of {key}: {t}")); } mark(&root, &e.card, p, to, from); Ok(()) }
-        (Some(t), Ok(())) => Err(End::Back("It didn't work here, so the version from before is back.".into(), t)),
-        (Some(t), Err(b)) => Err(failed("It didn't work here, and the version from before could not be put back yet. Restart Northstar: it does that at its start.", format!("{t}\n{b}"))),
+        (Some(t), Ok(())) => Err(End::Back("The new version failed on this PC. The previous one was restored.".into(), t)),
+        (Some(t), Err(b)) => Err(failed("The new version failed on this PC, and the previous one could not be restored yet. Restart Northstar to complete the restore.", format!("{t}\n{b}"))),
     };
     card.give_back().await;
     r
@@ -379,7 +386,7 @@ fn tried_with(root: &Path, e: &Engines, p: &Project) -> Option<Need> {
 /// Is it what it should be, does it start, and does it load a model?
 async fn works(door: &Door, e: &Arc<Engines>, p: &'static Project, what: &Do, to: &str, tries: Option<&Need>, card: &Card) -> Result<(), String> {
     let root = &door.settings.root;
-    projects::probe(root, &e.card, p).ok_or("Its program is not there after the update.")?;
+    projects::probe(root, &e.card, p).ok_or("The program is missing after the update.")?;
     if let How::Python { venv, .. } = p.how {
         let py = root.join(venv).join(platform::PYTHON);
         let import = match p.key { "voice" => "import torch, chatterbox", "speech" => "import sherpa_onnx, soundfile", "music" => "import torch, acestep", "clip" => "import autoclip, faster_whisper", _ => "import cadquery" };
@@ -398,13 +405,13 @@ async fn quick(p: &Project, exe: &Path) -> Result<(), String> { let (ok, said) =
 async fn get_program(door: &Arc<Door>, net: &Net, p: &'static Project, o: &Offer, l: &[Place], stop: &CancellationToken) -> Result<(), (String, String)> {
     let root = door.settings.root.clone();
     let How::Program { exe, .. } = p.how else { return Err((String::new(), String::new())) };
-    if o.files.is_empty() || o.files.iter().any(|f| f.sha.is_empty()) { return Err(("Its makers give no checksum for this version, so it isn't used. Nothing was changed.".into(), o.page.clone())); }
+    if o.files.is_empty() || o.files.iter().any(|f| f.sha.is_empty()) { return Err(("No checksum is published for this version, so it was not installed. Nothing was changed.".into(), o.page.clone())); }
     let total = o.bytes();
-    if let Some((_, free)) = platform::space(&root) && free < total.saturating_mul(4) { return Err((format!("There is not enough room on this disk: {} GB are needed.", total.saturating_mul(4).div_ceil(1_000_000_000)), String::new())); }
+    if let Some((_, free)) = platform::space(&root) && free < total.saturating_mul(4) { return Err((format!("Not enough disk space: {} GB required.", total.saturating_mul(4).div_ceil(1_000_000_000)), String::new())); }
     let get = root.join("manage").join("get");
     let (mut had, mut zips) = (0, Vec::new());
     for (i, f) in o.files.iter().enumerate() { let to = get.join(format!("{}-{i}.zip", p.key)); fetch(door, net, p, f, &to, stop, (had, total)).await?; had += f.bytes; zips.push(to); }
-    state(door, p.key, "checking", "Checking it");
+    state(door, p.key, "checking", "Verifying");
     let Some(new) = l.first().and_then(|x| x.new.as_ref()).map(|n| root.join(n)) else { return Err((String::new(), String::new())) }; // it is emptied first: never the Engine folder itself
     let (n, name) = (new.clone(), projects::program(exe));
     blocking(move || {
@@ -416,8 +423,8 @@ async fn get_program(door: &Arc<Door>, net: &Net, p: &'static Project, o: &Offer
             else { let had = n.clone(); z.unpack(&n, |e| e.rsplit('/').next().filter(|f| f.to_ascii_lowercase().ends_with(".dll") && !had.join(f).exists()).map(str::to_string))?; }
         }
         Ok(())
-    }).await.map_err(|t| ("The update can't be unpacked, so nothing was changed.".to_string(), t))?;
-    if let Err(t) = quick(p, &new.join(projects::program(exe))).await { let _ = blocking(move || swap::clear(&new).map_err(|e| e.to_string())).await; return Err(("This version doesn't start on this computer, so nothing was changed.".into(), t)); }
+    }).await.map_err(|t| ("The update could not be unpacked. Nothing was changed.".to_string(), t))?;
+    if let Err(t) = quick(p, &new.join(projects::program(exe))).await { let _ = blocking(move || swap::clear(&new).map_err(|e| e.to_string())).await; return Err(("This version does not start on this PC. Nothing was changed.".into(), t)); }
     Ok(())
 }
 
@@ -453,9 +460,9 @@ async fn get_python(door: &Arc<Door>, net: &Net, p: &'static Project, o: &Offer,
             if !new.join("pyproject.toml").is_file() { return Err("there is no pyproject.toml in it".into()); }
             if old.join(".env").is_file() { std::fs::copy(old.join(".env"), new.join(".env")).map_err(|e| e.to_string())?; }
             Ok(())
-        }).await.map_err(|t| ("The update can't be unpacked, so nothing was changed.".to_string(), t))?;
+        }).await.map_err(|t| ("The update could not be unpacked. Nothing was changed.".to_string(), t))?;
     }
-    script(door, p, o, "fetch", stop).await.map_err(|t| ("The update could not be fetched, so nothing was changed. Try again.".into(), t))
+    script(door, p, o, "fetch", stop).await.map_err(|t| ("The update could not be downloaded. Nothing was changed. Try again.".into(), t))
 }
 async fn put_python(door: &Door, p: &Project, o: &Offer) -> Result<(), String> { script(door, p, o, "install", &CancellationToken::new()).await }
 
@@ -475,11 +482,11 @@ pub fn begin(door: &Arc<Door>, mended: Option<(Swap, bool)>) {
     let u = &door.manage.updates;
     if let Some((s, good)) = mended {
         if good && let (Some(p), Some(e)) = (projects::of(&s.key), &door.engines) { mark(root, &e.card, p, &s.to, &s.from); }
-        u.past(root, &s.key, (&s.from, &s.to), if good { "done" } else { "back" }, (if good { "" } else { "The computer or Northstar was switched off during the update, so the version from before is back." }, ""));
+        u.past(root, &s.key, (&s.from, &s.to), if good { "done" } else { "back" }, (if good { "" } else { "The PC or Northstar was shut down during the update. The previous version was restored." }, ""));
     }
     if renew::going(root) {
         // It is being tried right now, or how it ended is to be told.
-        if let Some(p) = projects::of("northstar") { u.run(|r| { r.works = true; r.on.push(Item { p, what: Do::Back, state: "trying", text: "Checking whether everything works".into(), done: 0, total: 0, why: String::new(), details: String::new(), stop: CancellationToken::new() }); }); }
+        if let Some(p) = projects::of("northstar") { u.run(|r| { r.works = true; r.on.push(Item { p, what: Do::Back, state: "trying", text: "Verifying the installation".into(), done: 0, total: 0, why: String::new(), details: String::new(), stop: CancellationToken::new() }); }); }
         let d = door.clone();
         tokio::spawn(async move {
             let (u, root) = (&d.manage.updates, &d.settings.root);
@@ -500,7 +507,7 @@ pub fn begin(door: &Arc<Door>, mended: Option<(Swap, bool)>) {
             let (Some(e), Some(f)) = (&door.engines, &door.fetch) else { return };
             if super::on(&door) {
                 tell(&door, false);
-                let due = door.manage.updates.kept(&door.settings.root, |m| m.get("auto") == Some(&Value::Bool(true)) && now() - m.get("tried").and_then(Value::as_i64).unwrap_or(0) > DAY);
+                let due = kept(&door.settings.root, |m| m.get("auto") == Some(&Value::Bool(true)) && now() - m.get("tried").and_then(Value::as_i64).unwrap_or(0) > DAY);
                 if due && start_check(&door) { check(&door, e, &f.net).await; }
             }
             tokio::time::sleep(Duration::from_secs(600)).await;
