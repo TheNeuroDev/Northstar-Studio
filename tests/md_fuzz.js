@@ -20,3 +20,4 @@ for (const s of samples) for (let k = 1; k <= s.length; k++) tryOne(s.slice(0, k
 let seed = 7; const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
 for (let t = 0; t < 30000 && fails < 15; t++) { let s = ''; const L = 1 + rnd(14); for (let k = 0; k < L; k++) s += chars[rnd(chars.length)]; tryOne(s); }
 console.log(fails ? `${fails} failing inputs` : 'no hangs found');
+process.exitCode = fails ? 1 : 0;
