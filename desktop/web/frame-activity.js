@@ -6,31 +6,31 @@ import { say, question } from 'say';
 import { moves } from 'look';
 
 let to = { go: () => {}, act: () => {} };
-const WHAT = { img_gen: 'Picture', vid_gen: 'Video', upscale: 'Larger picture', voice: 'Speech', music: 'Song', clip: 'Clips', cad: '3D model', mesh: '3D model' };
-const what = j => j.mode === 'edit' ? 'Edited picture' : WHAT[j.kind] || 'Job';
+const WHAT = { img_gen: 'Image', vid_gen: 'Video', upscale: 'Upscale', voice: 'Speech', music: 'Music', clip: 'Clips', cad: '3D model', mesh: '3D model' };
+const what = j => j.mode === 'edit' ? 'Image edit' : WHAT[j.kind] || 'Job';
 const ENGINE = { image: 'Studio', llm: 'Chat', code: 'Code', voice: 'Voice', music: 'Music', talk: 'Voice chat', freefall: 'Voice Control' };
-const bad = e => say(e.status ? e.message : 'Your computer didn\'t answer. Nothing was changed.', { kind: 'error', details: e.message });
+const bad = e => say(e.status ? e.message : 'No response from the computer. Nothing was changed.', { kind: 'error', details: e.message });
 
 /* ---------------- Status ---------------- */
 // One truth for the dot, the words beside it and the window: from what your computer says, never a guess.
 // downs: the downloads that are under way.
 export function stand(st, up, downs = []) {
-  if (up === false) return ['offline', 'Offline', 'Your computer doesn\'t answer'];
-  if (!st) return ['unknown', 'Connecting', 'Connecting to your computer'];
+  if (up === false) return ['offline', 'Offline', 'No connection to the computer'];
+  if (!st) return ['unknown', 'Connecting', 'Connecting to the computer'];
   const sw = st.switching, loads = sw && !['done', 'error'].includes(sw.stage), on = st.engine && st.engine !== 'off', name = ENGINE[st.engine] || 'A model';
   if (loads) return sw.engine === 'stop' ? ['busy', 'Freeing', 'Freeing the graphics card'] : ['busy', 'Loading', `Loading ${ENGINE[sw.engine] || 'a model'}`];
-  if (st.answering) return ['busy', 'Answering', `${name} is writing an answer`];
+  if (st.answering) return ['busy', 'Answering', `${name} is generating a response`];
   const now = (st.running || []).find(j => j.state !== 'waiting');
-  if (now) return ['busy', 'Working', `Making: ${what(now).toLowerCase()}`];
-  if (st.busy && !(st.running || []).length) return ['busy', 'Working', 'Your computer is working'];
+  if (now) return ['busy', 'Working', `Running: ${what(now).toLowerCase()}`];
+  if (st.busy && !(st.running || []).length) return ['busy', 'Working', 'A job is running'];
   if (on && !st.ready) return ['busy', 'Starting', `${name} is starting`];
-  if (sw && sw.stage === 'error') return ['trouble', 'Didn\'t load', `${ENGINE[sw.engine] || 'The model'} didn't load`];
+  if (sw && sw.stage === 'error') return ['trouble', 'Load failed', `${ENGINE[sw.engine] || 'The model'} failed to load`];
   if (on) return ['ready', 'Ready', `${name} is loaded and ready`];
   if (downs.length) return ['busy', 'Downloading', `Downloading ${downs[0].name || 'a model'}${downs.length > 1 ? ` and ${downs.length - 1} more` : ''}`];
-  return ['idle', 'Idle', 'Nothing is loaded. The graphics card is free'];
+  return ['idle', 'Idle', 'No model is loaded. The graphics card is free'];
 }
 // Clips and 3D models can't go back into the line: whoever takes the graphics card from them ends them for good. What would be lost, in words.
-const GONE = { update: 'an update of one of Northstar\'s parts', clip: 'the clips being made', mesh: 'the 3D model being made', cad: 'the 3D model being made' };
+const GONE = { update: 'the update of a component', clip: 'the current clips', mesh: 'the current 3D model', cad: 'the current 3D model' };
 const lost = () => { const st = live.status || {}, h = st.queue && (st.holds || [])[0]; return h ? GONE[h] || 'the work of another program' : ''; };
 const GB = b => (b / 2 ** 30).toFixed(b >= 10 * 2 ** 30 ? 0 : 1);
 const status = sheet('status', 'Status', 'side');
@@ -78,7 +78,7 @@ async function free() {
     try { await get('/gw/unload', { body: { force: false } }); }
     catch (e) {
       if (e.status !== 409) throw e;
-      if (!await question('Stop what is running?', !(live.status || {}).queue ? 'Something still uses the graphics card. What is being made or written ends here, for good.' : lost() ? `This stops ${lost()} for good. An answer that is being written ends too.` : 'Something still uses the graphics card. A job that is being made goes back into the line. An answer that is being written ends here.', 'Stop and free it', 'Leave it', { danger: true })) return;
+      if (!await question('Stop all running work?', !(live.status || {}).queue ? 'The graphics card is in use. The current job and response are cancelled and cannot be resumed.' : lost() ? `This cancels ${lost()}, which cannot be resumed. A response in progress also ends.` : 'The graphics card is in use. The current job returns to the queue. A response in progress ends.', 'Stop and free', 'Cancel', { danger: true })) return;
       await get('/gw/unload', { body: { force: true } });
     }
     live.soon();
@@ -106,11 +106,10 @@ function draws(box, nodes) {
 const act = sheet('activity', 'Activity', 'side');
 const seen = new Set(), first = new Set();   // what you have seen of what is ready. Not by time: two clocks may differ
 const see = l => { for (const x of [...l.done, ...l.downDone]) seen.add(x.id); };
-// How far a job is, 0 to 1, or null when its engine doesn't say.
+// How far a job is, 0 to 1, by the steps that its engine has counted, or null when it doesn't say (then the bar moves without a number).
 export function far(j) {
   const p = j.progress && (j.progress.progress || j.progress); if (!p || typeof p !== 'object') return null;
-  if (p.stage === 'vae_decode' || p.stage === 'encoding') return .95;
-  return p.stage === 'sampling' && p.total ? .05 + .87 * (p.completed || 0) / p.total : null;
+  return p.stage === 'sampling' && p.total ? Math.min(1, (p.completed || 0) / p.total) : null;
 }
 export function lists() {
   const line = live.jobs.jobs || [], known = new Set(line.map(j => j.id));
@@ -133,20 +132,20 @@ function drawActivity() {
   if (counts) { if (count.hidden || count.inert) { count.hidden = count.inert = false; come(count, { from: 'scale(.3)' }); } } else if (!count.hidden && !count.inert) { count.inert = true; leave(count, () => { count.hidden = true; count.inert = false; }); }
   if (counts) count.className = 'count' + (wrong ? ' wrong' : !l.wait.length && news ? ' news' : '');
   if (counts) count.textContent = wrong ? '!' : l.wait.length || news;
-  const words = [on && `${l.now.length ? what(l.now[0]) : 'Download'} under way${f == null ? '' : `, ${Math.round(f * 100)} percent`}`, l.wait.length && `${l.wait.length} waiting`, wrong && `${wrong} didn't work`, news && `${news} ready`].filter(Boolean).join(', ');
+  const words = [on && `${l.now.length ? what(l.now[0]) : 'Download'} under way${f == null ? '' : `, ${Math.round(f * 100)} percent`}`, l.wait.length && `${l.wait.length} waiting`, wrong && `${wrong} failed`, news && `${news} completed`].filter(Boolean).join(', ');
   b.setAttribute('aria-label', 'Activity' + (words ? ': ' + words : '')); b.title = words || 'Activity';
   if (act.d.open) keep(act.body, draw(l));
 }
 function draw(l) {
   const out = [], group = (name, rows, end) => { if (!rows.length) return; const s = el('section'), h = row(el('div', 'group-head'), 'group ' + name.split(',')[0]); h.append(el('h3', null, name)); if (end) h.append(end); s.append(h, ...rows); out.push(s); };
-  if (l.stopped && l.wait.length) { const s = row(el('div', 'stand'), 'stopped'); s.append(el('b', null, 'The list waits for you.'), button('small main', 'Go on', () => press('/api/v1/jobs/go-on'))); out.push(s); }
-  group('Now', l.now.map(job));
-  group(l.wait.length > 1 ? `Next, ${l.wait.length} waiting` : 'Next', l.wait.map(job));
+  if (l.stopped && l.wait.length) { const s = row(el('div', 'stand'), 'stopped'); s.append(el('b', null, 'The queue is paused.'), button('small main', 'Resume', () => press('/api/v1/jobs/go-on'))); out.push(s); }
+  group('Running', l.now.map(job));
+  group(l.wait.length > 1 ? `Queue, ${l.wait.length} waiting` : 'Queue', l.wait.map(job));
   group('Downloads', [...l.down, ...l.downBad, ...l.downDone].map(download), l.downDone.length ? button('small', 'Clear finished', () => press('/api/v1/downloads/clear')) : null);
-  group('Didn\'t work', l.failed.map(job), button('small', 'Clear', () => press('/api/v1/jobs/clear')));
-  group('Ready', l.done.slice(0, 6).map(job));
-  if (!out.length) out.push(row(el('p', 'empty', 'Nothing is being made or downloaded. What you start shows here, and it goes on when you close the page.'), 'empty'));
-  const p = row(button('row', 'Phone pings', () => { act.close(); to.act('pings'); }, '<path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/>'), 'pings'); p.append(chev()); out.push(p);
+  group('Failed', l.failed.map(job), button('small', 'Clear', () => press('/api/v1/jobs/clear')));
+  group('Completed', l.done.slice(0, 6).map(job));
+  if (!out.length) out.push(row(el('p', 'empty', 'No jobs or downloads. They appear here and continue when this page is closed.'), 'empty'));
+  const p = row(button('row', 'Phone notifications', () => { act.close(); to.act('pings'); }, '<path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/>'), 'pings'); p.append(chev()); out.push(p);
   return out;
 }
 async function press(url, body = {}) { try { await get(url, { body }); live.soon(); } catch (e) { if (e.status !== 404) bad(e); live.soon(); } }
@@ -158,14 +157,14 @@ function named(row, of) { for (const b of row.querySelectorAll('button')) b.setA
 const long = s => s < 50 ? 'less than a minute' : s < 5400 ? `about ${Math.round(s / 60) || 1} minute${Math.round(s / 60) > 1 ? 's' : ''}` : `about ${Math.round(s / 3600)} hours`;
 function job(j) {
   const r = row(el('div', 'job'), 'job ' + j.id), t = el('div', 'job-t'), title = j.title || (j.body && j.body.prompt) || '';
-  const f = far(j), began = j.started || j.asked, run = began && f > .12 ? (Date.now() - began) / 1000 : 0;
-  const line = { waiting: 'Waiting', loading: 'Loading its model', running: f == null ? (typeof j.progress?.text === 'string' && j.progress.text) || 'Being made' : `${Math.round(f * 100)}%${run > 5 ? ', ' + long(run * (1 - f) / f) + ' left, based on your compute' : ''}`, saving: 'Saving', done: 'Ready', failed: j.why || 'It didn\'t work.', stopped: 'Stopped' }[j.state] || '';
+  const f = far(j), left = f != null && j.progress.left, stage = (j.progress?.progress || j.progress)?.stage;   // left: what the program measured on this very job (engines/work.rs), never worked out here
+  const line = { waiting: 'Queued', loading: 'Loading the model', running: f == null ? (typeof j.progress?.text === 'string' && j.progress.text) || { vae_decode: 'Decoding', encoding: 'Encoding' }[stage] || 'In progress' : `${Math.round(f * 100)}%${left > 0 ? ', ' + long(left) + ' left' : ''}`, saving: 'Saving', done: 'Completed', failed: j.why || 'No reason was reported.', stopped: 'Stopped' }[j.state] || '';
   t.append(el('b', null, what(j) + (j.agent ? ', for Code' : '')), ...(title ? [el('span', 'job-of', title)] : []), el('small', null, line));
   if (['running', 'loading', 'saving'].includes(j.state)) t.append(bar(j.state === 'saving' ? 1 : j.state === 'loading' ? null : f));
   r.append(t);
   const at = '/api/v1/jobs/' + encodeURIComponent(j.id);
-  if (j.state === 'waiting' && !j.old) r.append(key(button('small', 'Run now', async () => { if (!lost() || await question('Run this one now?', `It stops ${lost()} for good.`, 'Run now', 'Leave it', { danger: true })) press(at + '/now'); }), 'now' + j.id));
-  if (['waiting', 'running', 'loading'].includes(j.state)) r.append(sign(j.state === 'waiting' ? 'Take it off the list' : 'Stop', 'stop' + j.id, async () => { if (j.state === 'waiting' || !GONE[j.kind] || await question(`Stop ${GONE[j.kind]}?`, 'What is done of it so far is lost.', 'Stop it', 'Let it run', { danger: true })) j.old ? stopOld(j) : press(at + '/stop'); }, cross));
+  if (j.state === 'waiting' && !j.old) r.append(key(button('small', 'Run now', async () => { if (!lost() || await question('Run this job now?', `This cancels ${lost()}, which cannot be resumed.`, 'Run now', 'Cancel', { danger: true })) press(at + '/now'); }), 'now' + j.id));
+  if (['waiting', 'running', 'loading'].includes(j.state)) r.append(sign(j.state === 'waiting' ? 'Remove from the queue' : 'Stop', 'stop' + j.id, async () => { if (j.state === 'waiting' || !GONE[j.kind] || await question(`Stop ${GONE[j.kind]}?`, 'Its progress is lost.', 'Stop', 'Cancel', { danger: true })) j.old ? stopOld(j) : press(at + '/stop'); }, cross));
   if (j.state === 'failed' && !j.old) r.append(key(button('small', 'Try again', () => press(at + '/again')), 'again' + j.id));
   if (j.state === 'done') r.append(key(button('small', 'Show', () => { act.close(); to.go('gallery'); }), 'show' + j.id));
   return named(r, what(j) + (title ? ', ' + title.slice(0, 80) : ''));
@@ -177,14 +176,14 @@ function bar(f) { const b = el('div', 'meter' + (f == null ? ' turns' : '')), i 
 function download(d) {
   const r = row(el('div', 'job'), 'down ' + d.id), t = el('div', 'job-t'), f = d.bytes ? (d.have || 0) / d.bytes : null, at = '/api/v1/downloads/' + encodeURIComponent(d.id), can = d.can || [];
   const size = d.bytes ? `${GB(d.have || 0)} of ${GB(d.bytes)} GB` : '';
-  const line = d.trying ? `${d.trying.why} It goes on by itself.` : { waiting: 'Waiting', looking: 'Looking at its size', getting: [size, d.speed && `${(d.speed / 2 ** 20).toFixed(1)} MB a second`, d.left && long(d.left) + ' left'].filter(Boolean).join(', '), checking: 'Checking that it arrived whole', finishing: 'Setting it up', done: 'Ready to use', paused: 'Paused' + (size ? ', ' + size : ''), failed: d.why || 'It didn\'t work.' }[d.state] || '';
+  const line = d.trying ? `${d.trying.why} Retries automatically.` : { waiting: 'Queued', looking: 'Checking the size', getting: [size, d.speed && `${(d.speed / 2 ** 20).toFixed(1)} MB/s`, d.left && long(d.left) + ' left'].filter(Boolean).join(', '), checking: 'Verifying the download', finishing: 'Installing', done: 'Ready', paused: 'Paused' + (size ? ', ' + size : ''), failed: d.why || 'No reason was reported.' }[d.state] || '';
   t.append(el('b', null, d.name || 'Download'), el('small', null, line));
   if (['getting', 'looking', 'checking', 'finishing', 'paused'].includes(d.state)) t.append(bar(d.state === 'looking' ? null : ['checking', 'finishing'].includes(d.state) ? 1 : f));
   r.append(t);
   if (can.includes('pause')) r.append(sign('Pause', 'pause' + d.id, () => press(at + '/pause'), '<path d="M9 6v12M15 6v12"/>'));
-  if (can.includes('go-on')) r.append(key(button('small', d.state === 'failed' ? 'Try again' : 'Go on', () => press(at + '/go-on')), 'on' + d.id));
-  if (can.includes('stop')) r.append(sign('Stop and delete what arrived', 'stop' + d.id, async () => { if (await question('Stop this download?', 'What has arrived so far is deleted.', 'Stop it', 'Keep it', { danger: true })) press(at + '/stop'); }, cross));
-  else if (can.includes('clear')) r.append(sign('Take it off the list', 'clear' + d.id, () => press(at + '/clear'), cross));
+  if (can.includes('go-on')) r.append(key(button('small', d.state === 'failed' ? 'Try again' : 'Resume', () => press(at + '/go-on')), 'on' + d.id));
+  if (can.includes('stop')) r.append(sign('Cancel and delete the partial file', 'stop' + d.id, async () => { if (await question('Cancel this download?', 'The partial file is deleted.', 'Cancel download', 'Keep downloading', { danger: true })) press(at + '/stop'); }, cross));
+  else if (can.includes('clear')) r.append(sign('Remove from the list', 'clear' + d.id, () => press(at + '/clear'), cross));
   return named(r, d.name || 'Download');
 }
 

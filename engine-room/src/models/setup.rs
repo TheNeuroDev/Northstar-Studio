@@ -11,7 +11,7 @@ pub fn carry_out(root: &Path, then: &Value) -> Result<(), String> {
         "upscale" => { let name = named(then, "name", 200)?; change(root, "models.json", |c| { part(c, "ui").insert("upscaler".into(), name.into()); Ok(()) }) }
         "sound" if json::text(then.get("feature")) == "music" => music(root, then),
         "sound" => voice(root, then),
-        d => Err(format!("Northstar doesn't know how to set up \"{}\". A newer version does.", d.chars().take(40).collect::<String>())),
+        d => Err(format!("Setup is not supported for \"{}\". Update Northstar.", d.chars().take(40).collect::<String>())),
     }
 }
 /// An object inside another one, made when it isn't there (or is something else).
@@ -20,15 +20,15 @@ fn part<'a>(m: &'a mut Map<String, Value>, k: &str) -> &'a mut Map<String, Value
     if !v.is_object() { *v = json!({}); }
     match v { Value::Object(o) => o, _ => Box::leak(Box::default()) } // the second never happens: it was just made one
 }
-fn named<'a>(then: &'a Value, k: &str, most: usize) -> Result<&'a str, String> { Some(json::text(then.get(k))).filter(|t| !t.is_empty() && t.len() <= most && !t.chars().any(char::is_control)).ok_or_else(|| format!("What to set up is not whole ({k}). Pick the model again.")) }
+fn named<'a>(then: &'a Value, k: &str, most: usize) -> Result<&'a str, String> { Some(json::text(then.get(k))).filter(|t| !t.is_empty() && t.len() <= most && !t.chars().any(char::is_control)).ok_or_else(|| format!("Incomplete model data ({k}). Select the model again.")) }
 /// A name that goes into ACE-Step's own settings file: nothing in it may end the line.
-fn word<'a>(then: &'a Value, k: &str, empty: bool) -> Result<&'a str, String> { let t = json::text(then.get(k)); if (empty || !t.is_empty()) && t.len() <= 80 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) && !t.contains("..") { Ok(t) } else { Err(format!("What to set up is not whole ({k}). Pick the model again.")) } }
+fn word<'a>(then: &'a Value, k: &str, empty: bool) -> Result<&'a str, String> { let t = json::text(then.get(k)); if (empty || !t.is_empty()) && t.len() <= 80 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) && !t.contains("..") { Ok(t) } else { Err(format!("Incomplete model data ({k}). Select the model again.")) } }
 
 /// A picture, edit or video model: its profile in models.json, its row in the page's list, its steps and its guidance.
 fn picture(root: &Path, then: &Value) -> Result<(), String> {
     let feature = json::text(then.get("feature"));
     let (label, recipe, key) = (named(then, "label", 300)?, named(then, "recipe", 80)?, named(then, "key", 300)?);
-    let models = then.get("models").and_then(Value::as_object).filter(|m| !m.is_empty() && m.values().all(|v| place(root, "image", json::text(Some(v))).is_some())).ok_or("What to set up is not whole (models). Pick the model again.")?;
+    let models = then.get("models").and_then(Value::as_object).filter(|m| !m.is_empty() && m.values().all(|v| place(root, "image", json::text(Some(v))).is_some())).ok_or("Incomplete model data (models). Select the model again.")?;
     let steps: Vec<i64> = then.get("steps").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).collect();
     let cfg = then.get("cfg").filter(|c| c.as_f64().is_some_and(|n| (0.0..=100.0).contains(&n)));
     change(root, "models.json", |c| {
@@ -89,7 +89,7 @@ fn music(root: &Path, then: &Value) -> Result<(), String> {
 }
 /// Changes some KEY=value lines of a file and keeps every other one.
 fn env(p: &Path, keys: &[(&str, &str)]) -> Result<(), String> {
-    let before = read_file(p).map_err(|e| format!("ACE-Step's settings (.env) can't be read right now ({e})."))?;
+    let before = read_file(p).map_err(|e| format!("The ACE-Step settings (.env) could not be read ({e})."))?;
     let text = before.as_deref().map(|b| String::from_utf8_lossy(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b)).into_owned()).unwrap_or_default();
     let of = |l: &str| l.split_once('=').and_then(|(k, _)| keys.iter().find(|(n, _)| *n == k.trim())).copied();
     let mut done: Vec<&str> = Vec::new();
@@ -98,7 +98,7 @@ fn env(p: &Path, keys: &[(&str, &str)]) -> Result<(), String> {
     out.extend(keys.iter().filter(|(k, _)| !done.contains(k)).map(|(k, v)| format!("{k}={v}")));
     let new = out.join("\r\n") + "\r\n";
     if before.as_deref() == Some(new.as_bytes()) { return Ok(()); }
-    write_whole(p, new.as_bytes()).map_err(|e| format!("ACE-Step's settings (.env) can't be written: {e}"))
+    write_whole(p, new.as_bytes()).map_err(|e| format!("The ACE-Step settings (.env) could not be written: {e}"))
 }
 /// config\voice.json is what voice_server.py reads.
 fn voice(root: &Path, then: &Value) -> Result<(), String> {
