@@ -14,12 +14,13 @@ on:
 permissions:
   contents: read
 
-# One run at a time per branch: a newer push, or a run started by hand on the branch, replaces the one before it. A run on
-# main is never replaced: every commit there keeps its own result. A pull request from another repository has its own group,
-# so a stranger's branch name can't stop a run here.
+# One run at a time per branch: a newer push, or a run started by hand on the branch, replaces the one before it. On main a
+# run that has begun is never stopped: the next one waits for it, and of those waiting only the newest is kept (a stack
+# merged in one go is many pushes within a minute). A pull request from another repository has its own group, so a
+# stranger's branch name can't stop a run here.
 concurrency:
-  group: engine-room-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.head.repo.full_name == github.repository && format('refs/heads/{0}', github.head_ref) || github.ref }}
-  cancel-in-progress: true
+  group: engine-room-${{ github.event.pull_request.head.repo.full_name == github.repository && format('refs/heads/{0}', github.head_ref) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 defaults:
   run:
