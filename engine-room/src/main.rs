@@ -97,6 +97,7 @@ async fn enter(State(door): State<Arc<Door>>, ConnectInfo(conn): ConnectInfo<Con
     // No other site may show these pages in a frame (a hidden Delete), and links out carry no address of this computer.
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
+    if !h.contains_key(header::CONTENT_SECURITY_POLICY) && h.get(header::CONTENT_TYPE).and_then(|k| k.to_str().ok()).is_some_and(page::is_page) { h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(page::NO_PAGE)); }
     r
 }
 async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
@@ -128,6 +129,10 @@ async fn handle(door: &Arc<Door>, conn: &Conn, req: Request) -> Response<Body> {
     if path.to_ascii_lowercase().starts_with("/gw/inside/") { return files::problem(404, "not found"); } // only this program itself says something there
     if path == "/api/v1/network" { return network::serve(door, owner, req).await; }
     if path == "/api/v1/live" && method == Method::GET { return door.live.answer(req.headers(), owner); }
+    if path == "/api/v1/frame" && method == Method::POST {
+        use http_body_util::Limited;
+        return match Limited::new(req.into_body(), 4096).collect().await { Ok(b) => page::choose(door, &b.to_bytes()), Err(_) => files::problem(400, "use: new or old") };
+    }
     if path.starts_with("/api/v1/") { return own(door, &method, &path); }
     if path == "/gw/whoami" { return whoami(&who, &rules); }
     if let Some(r) = page::serve(door, &method, &path, req.uri().query(), req.headers()).await { return r; }

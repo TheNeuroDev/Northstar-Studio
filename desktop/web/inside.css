@@ -1,0 +1,48 @@
+/* Northstar page: what changes while it stands inside the new frame (inside.js puts "inside" on <html>). Last in index.html. Map: AGENTS.md "Code map". */
+/* The frame has the bars, the stars and the space around the screen's edges. */
+html.inside { --safe-t: 0px; --safe-r: 0px; --safe-b: 0px; --safe-l: 0px; --rail-w: 0px; --tab-h: 0px !important; --bar-b: 0px; --page-b: 0px; --top-h: 0px !important; --vv-b: 0px !important; background: transparent; }
+.inside body { background: transparent; }
+.inside :is(.ambient, .splash, #top, #siderail, #boot, .foot, .code-pane, .chat-bar, #wsTabs, #queue, body > .toasts) { display: none !important; }
+.inside .splash ~ * { visibility: visible !important; opacity: 1 !important; animation: none !important; }
+.inside .shell:has(~ .welcome:not([hidden])) { visibility: hidden !important; opacity: 0 !important; }   /* setup stands in space alone, as in today's page (setup.css) */
+.more-btn { display: none !important; }
+/* Window transparency (frame-look.js): every page is see-through by the same amount. Nothing is blurred, so the stars behind it stay stars. */
+.inside :is(.canvas, .composer, .chat-rail, .chat-main, .code-hero, .code-ws, .acard, .wc-card, .proj, .tip, .loadbar) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.inside :is(.composer, .chat-rail, .chat-main, .code-ws, .acard, .wc-card, .proj, .tip, .tips-wrap > summary) { background: rgba(15,15,21,var(--glass, .56)); }
+.inside .canvas { background: radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.045), transparent 60%), rgba(15,15,21,var(--glass, .56)); }
+.inside .code-hero { background: radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, var(--violet) 14%, transparent), transparent 60%), rgba(15,15,21,var(--glass, .56)); }
+.inside .loadbar { background: var(--surface); } .inside .filters .n { color: inherit; }
+/* What stood in space by itself gets a page too: text on a lit world has to read. */
+.inside :is(#archive, .codev > .sec-head) { position: relative; isolation: isolate; }
+.inside #archive::before, .inside .codev > .sec-head::before { content: ""; position: absolute; z-index: -1; border: 1px solid var(--line); background: rgba(15,15,21,var(--glass, .56)); }
+.inside #archive::before { inset: 20px 20px 8px; border-radius: var(--r-lg); } .inside .codev > .sec-head::before { inset: -8px -12px; border-radius: var(--r-md); }
+/* Below the bar everything starts at once: no second gap under it. */
+.inside :is(.studio, .codev) { padding-top: 0; }
+@media (min-width: 641px) { .inside :is(.studio, .codev, .chat) { padding-top: 8px; } .inside .composer { top: 8px; max-height: calc(100dvh - 16px); } }
+
+@media (max-width: 640px) {
+  /* Chat: the message box is one row of 44 until you write in it (inside.js), and "not loaded" is one line. */
+  .inside .chat-compose { padding: 4px 8px 6px; }
+  .inside .chat-box.slim { display: flex; align-items: center; border-radius: 22px; }
+  .inside .slim .chat-tools { display: contents; }
+  .inside .slim :is(#thinkBtn, #searchBtn, .model-pick, .ctx) { display: none; }
+  .inside .slim :is(.icon-btn, .send) { display: grid !important; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; flex: none; }
+  .inside .slim .icon-btn::after { display: none; }
+  .inside .slim .send { width: 36px; height: 36px; margin: 0 4px; background: var(--grad); }
+  .inside .slim #attachBtn { order: -1; }
+  .inside .slim #chatInput { order: 0; flex: 1; width: 0; height: 44px !important; min-height: 44px; padding: 10px 0; line-height: 24px; white-space: nowrap; overflow: hidden; }
+  .inside .slim .chat-tools > * { order: 1; }
+  .inside .slim .chat-tools > #attachBtn { order: -1; }
+  .inside .chat-main { border: 0; box-shadow: none; }
+  .inside #archive::before { inset: 0; border: 0; border-radius: 0; } .inside .codev > .sec-head::before { inset: -4px -6px; }
+  .inside :is(.chat-compose, .code-ws) .loadbar { flex-wrap: nowrap; padding: 0 0 0 12px; border: 0; background: transparent; }
+  .inside :is(.chat-compose, .code-ws) .loadbar .lb-text { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .inside #chatInput { font-size: 16px; }   /* smaller, and an iPhone zooms in */
+  /* The start: a word of welcome, then your chats. What Northstar is stands there only until you have some. */
+  .inside .chat-hero { padding: 12px 12px 8px; }
+  .inside :is(.hero, .chat-hero) .idea { max-width: none; }   /* one row to swipe, and every text whole */
+  .inside .chat-hero:has(.chat-recent > *) > p { display: none; }
+  .inside .code-hero .eyebrow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Manage is a section here: it fills the space between the bars. */
+  .inside #modelsSheet[open] { inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; }
+}

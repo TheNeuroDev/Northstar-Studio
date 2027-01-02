@@ -203,12 +203,16 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
 //   Entrance.start(text)  the page's scripts all run; text = what is read next      Entrance.step(p)  that much is in
 //   Entrance.wait([[text, promise], …])  the last things to read: each counts as it comes in, and the line names the first that hasn't
 //   await Entrance.ready(plain)  everything is in: ends when the page may be used. plain = without the flash (something is wrong)
+// With the new look there are two pages and one space, the frame's (frame.html). The page inside it only tells the frame how far it is,
+// and its parts come from the same star in the same moment.
 const Entrance = (() => {
+  let above = null; try { above = parent !== window && new URLSearchParams(location.search).has('inside') && parent.NorthstarFrame.entrance; } catch {}
+  if (above) { document.addEventListener('load', e => above.file(e.target), true); return above; }
   const splash = document.getElementById('splash'), line = document.getElementById('splashText'), root = document.documentElement;
   const less = matchMedia('(prefers-reduced-motion: reduce)'), motion = () => root.dataset.motion || (less.matches ? 'calm' : 'full');
   const more = document.getElementById('splashMore'), name = document.createElement('span'), num = document.createElement('span');
-  const installing = !!line.textContent, FILES = +document.currentScript.dataset.files, STALL = 3000, QUIET = 15000;   // this long with nothing coming in: the line says so; the page isn't coming
-  let sky = null, started = false, failed = false, inside = false, done = null, p = 0, now = 'Loading the interface', turned = -1e9, quiet = 0, seen = performance.now(), stalled = false;
+  let installing = !!line.textContent; const FILES = +document.currentScript.dataset.files, STALL = 3000, QUIET = 15000;   // this long with nothing coming in: the line says so; the page isn't coming
+  let sky = null, started = false, whole = false, failed = false, inside = false, done = null, p = 0, now = 'Loading the interface', turned = -1e9, quiet = 0, seen = performance.now(), stalled = false;
 
   // The line: what is waited for right now, and how much of everything is in. Both only from what really arrived, never from a clock.
   // A name fades when it changes, a number just counts. What is being installed (the gateway puts it there) stays instead: that takes longest.
@@ -221,7 +225,10 @@ const Entrance = (() => {
     };
     for (const e of list) { e.by = me; e.classList.add('turn'); } look();
   }
-  if (!installing) { num.setAttribute('aria-hidden', 'true'); line.append(name, num); name.textContent = name.to = now; num.textContent = ' · 0%'; }
+  // Words that are set at once, and nothing that was still on its way comes after them.
+  const at = (...list) => { for (const e of list) { e.by = null; e.classList.remove('turn'); } };
+  const both = () => { at(line, name, num); line.replaceChildren(name, num); name.textContent = name.to = now; num.textContent = ` · ${Math.floor(p * 100 + 1e-6)}%`; };
+  num.setAttribute('aria-hidden', 'true'); if (!installing) both();
   function step(to) {
     p = Math.max(p, to); if (sky) sky.progress(p); splash.style.setProperty('--p', p); if (!failed) num.textContent = ` · ${Math.floor(p * 100 + 1e-6)}%`;   // what still comes in later leaves the words of a failure as they are
     quiet = 0; if (stalled) { stalled = false; if (!failed) put(more, ''); if (sky) sky.retry(); }
@@ -229,36 +236,44 @@ const Entrance = (() => {
 
   // Every file of the page counts, as it comes in; what main.js reads after them is the rest.
   const have = new Set(), isFile = t => t && (t.tagName === 'SCRIPT' && t.src || t.tagName === 'LINK' && t.rel === 'stylesheet');
-  document.addEventListener('load', e => { if (started || !isFile(e.target)) return; have.add(e.target); if (FILES) step(.7 * Math.min(1, have.size / FILES)); }, true);   // on the document: a file's own load never reaches the window
+  const file = t => { if (started || !isFile(t)) return; have.add(t); if (FILES) step(.7 * Math.min(1, have.size / FILES)); };
+  document.addEventListener('load', e => file(e.target), true);   // on the document: a file's own load never reaches the window
   // The first file that isn't in yet belongs to the last data-step before it (index.html).
-  function waitsFor() { let at = ''; for (const e of document.querySelectorAll('link[rel=stylesheet], script[src]')) { at = e.dataset.step || at; if (!have.has(e)) return at; } }
+  function waitsFor() { let at = ''; for (const [d] of pages()) for (const e of d.querySelectorAll('link[rel=stylesheet], script[src]')) { at = e.dataset.step || at; if (!have.has(e)) return at; } }
   function look() {
     const t = performance.now(); quiet += Math.min(t - seen, 500); seen = t;   // a phone that was put away in between didn't wait
-    if (!started) { now = waitsFor() || now; if (quiet > QUIET) return fail(); }
+    if (!started) { now = waitsFor() || now; if (quiet > QUIET && !whole) return fail(); }
     if (!installing && t - turned > 400 && name.to !== now) { turned = t; put(name, now); }   // long enough to read: what went by faster is left out
     if (quiet < STALL) return;
     const text = `No data received for ${Math.floor(quiet / 1000)} s`;
     if (stalled) { more.to = text; if (!more.classList.contains('turn')) more.textContent = text; } else { stalled = true; put(more, text); if (sky) sky.fail(); }   // the space stands still too, until something comes
   }
-  const watch = setInterval(look, 100);
+  let watch = setInterval(look, 100);
   // A page that isn't complete never shows: it says so, and Try again asks for it once more.
   function fail() {
-    if (started || failed) return; failed = true; clearInterval(watch); if (sky) sky.fail(); const b = document.getElementById('splashAgain'); b.onclick = () => location.reload();
+    if (started || whole || failed) return; failed = true; clearInterval(watch); if (sky) sky.fail(); const b = document.getElementById('splashAgain'); b.onclick = () => location.reload();
     const first = installing ? line : name, why = `Stopped at ${Math.floor(p * 100)}% while ${now[0].toLowerCase() + now.slice(1)}. The connection to your computer was lost, or the computer is busy.`;
     unseen([first, num, more], () => { splash.classList.add('failed'); num.textContent = ''; first.textContent = first.to = "Northstar didn't load completely"; more.textContent = more.to = why; b.hidden = false; });   // the failure's words need more room
+  }
+  // The frame's own scripts run after all (frame.js): what was said about them goes again. From here on the frame itself says what is missing.
+  function here() {
+    whole = true; if (!failed) return; failed = false; splash.classList.remove('failed'); at(line, name, num, more); more.textContent = more.to = ''; document.getElementById('splashAgain').hidden = true; if (!installing) both();
+    quiet = 0; stalled = false; clearInterval(watch); watch = setInterval(look, 100); if (sky) sky.retry();
   }
   addEventListener('load', () => setTimeout(() => { if (!started) now = waitsFor() || now; fail(); }));
 
   // Every part starts smaller, along the line between its place and the star: that is what it looks like when it comes from
   // there. First the frame, then what is in it. Only what is on the screen moves.
-  const PARTS = '.siderail, .top > *, .canvas, .hero-inner > *, .stage > .meta, .stage > .strip, .composer, .arch-head, .grid, .chat-rail, .chat-main, .chat-hero > *, .chat-compose, .code-pane, .vc, .code-hero, .code-hero > *, .codev > .sec-head, .proj-grid, .tips-wrap, .boot, .foot, .welcome > *, .wc-body > *, .wc-foot';
+  const PARTS = '#sections, #bar, .own > *, .siderail, .top > *, .canvas, .hero-inner > *, .stage > .meta, .stage > .strip, .composer, .arch-head, .grid, .chat-rail, .chat-main, .chat-hero > *, .chat-compose, .code-pane, .vc, .code-hero, .code-hero > *, .codev > .sec-head, .proj-grid, .tips-wrap, .boot, .foot, .welcome > *, .wc-body > *, .wc-foot';
   const IN = 'cubic-bezier(.16, .84, .3, 1)';
+  // This page and, in the frame, the one inside it, each with its place on the screen.
+  function pages() { const f = document.getElementById('old'); let d = null; try { d = f && f.contentDocument; } catch {} if (!d || !d.body) return [[document, 0, 0]]; const r = f.getBoundingClientRect(); return [[document, 0, 0], [d, r.left, r.top]]; }
   function come(short) {
     if (motion() === 'off') return;
     const x = innerWidth / 2, y = innerHeight / 2, all = [];
-    for (const e of document.querySelectorAll(PARTS)) { const r = e.getBoundingClientRect(); if (r.width && r.height && r.top < innerHeight && r.bottom > 0 && getComputedStyle(e).visibility === 'visible') all.push([e, r]); }
+    for (const [d, dx, dy] of pages()) for (const e of d.querySelectorAll(PARTS)) { const q = e.getBoundingClientRect(), r = { left: q.left + dx, top: q.top + dy }; if (q.width && q.height && r.top < innerHeight && r.top + q.height > 0 && r.left < innerWidth && r.left + q.width > 0 && getComputedStyle(e).visibility === 'visible') all.push([e, r]); }
     if (motion() === 'calm') { for (const [e] of all) if (!e.parentElement.closest(PARTS)) e.animate({ opacity: [0, 1] }, { duration: 320, easing: 'ease-out' }); return; }
-    document.querySelector('.top').animate({ opacity: [0, 1] }, { duration: short ? 260 : 700 });   // its dark band stays where it is
+    for (const [d] of pages()) d.querySelector('.top')?.animate({ opacity: [0, 1] }, { duration: short ? 260 : 700 });   // its dark band stays where it is
     all.forEach(([e, r], n) => {
       e.style.transformOrigin = `${(x - r.left).toFixed()}px ${(y - r.top).toFixed()}px`;
       e.animate([{ opacity: 0, transform: 'scale(.55)', easing: IN }, { opacity: 1, offset: .6, easing: IN }, { transform: 'none' }], { duration: short ? 460 : 1150, delay: n * (short ? 22 : 120), fill: 'backwards' })
@@ -271,7 +286,7 @@ const Entrance = (() => {
     done();
   }
   // Panels blur what is behind them. While the sky moves there, that would be worked out again for every picture (base.css).
-  const moves = on => { document.body.classList.toggle('sky-moves', on); };
+  const moves = on => { for (const [d] of pages()) d.body.classList.toggle('sky-moves', on); };
 
   try {
     sky = Space(document.getElementById('sky'), document.getElementById('haze'), { color: root.style.getPropertyValue('--accent').trim(), on: (e, phase) => { if (e === 'arrive') arrive(phase); else moves(false); } });
@@ -283,7 +298,8 @@ const Entrance = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && sky) sky.draw(); });   // a phone may have thrown the picture away
 
   return {
-    start(text) { started = true; now = text; step(.7); }, step,
+    start(text) { here(); started = true; now = text; step(.7); }, step, file, here,
+    installs(text) { installing = true; put(line, text); },   // the frame hears it with the settings, because the page it keeps on the device says nothing of the kind
     wait(list) {
       const left = [...list], from = p, next = () => { if (left.length) now = left[0][0]; }; next();
       for (const x of list) Promise.resolve(x[1]).catch(() => {}).then(() => { left.splice(left.indexOf(x), 1); next(); if (done) return; step(from + (1 - from) * (1 - left.length / list.length)); });

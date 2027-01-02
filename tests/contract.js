@@ -30,8 +30,9 @@ const PARTS = [
     const js = [...r.text.matchAll(/(?:src|href)="\/?([a-z0-9-]+\.(?:js|css))(\?[^"]*)?"/g)].map(m => '/' + m[1] + (m[2] || ''));
     const got = await Promise.all(js.map(get)); ok(js.length > 20 && got.every(x => x.code === 200), `every script and style it names is there (${js.length})`, js.filter((_, i) => got[i].code !== 200));
     ok(got.every((x, i) => (js[i].includes('.js') ? /javascript/ : /text\/css/).test(x.h.get('content-type'))), 'each with its own content type');
-    r = await get('/gw/ui.js'); const m = /^window\.NORTHSTAR_UI = (\{.*\});$/s.exec(r.text.trim()); const ui = m && JSON.parse(m[1]);
-    ok(/javascript/.test(r.h.get('content-type')) && ui && ui.brand && ui.brand.appName === 'Northstar' && ui.setup === true && ui.startView === 'studio', '/gw/ui.js: name, start page, and the welcome screen on an empty install', ui && { brand: ui.brand, setup: ui.setup, startView: ui.startView });
+    r = await get('/gw/ui.js'); const m = /^(?:window\.NORTHSTAR_UI = )?(\{.*\});?$/s.exec(r.text.trim());   // behind the front door plain data, from the gateway alone a script
+    const ui = m && JSON.parse(m[1]);
+    ok(/javascript|json/.test(r.h.get('content-type')) && ui && ui.brand && ui.brand.appName === 'Northstar' && ui.setup === true && ui.startView === 'studio', '/gw/ui.js: name, start page, and the welcome screen on an empty install', ui && { brand: ui.brand, setup: ui.setup, startView: ui.startView });
     r = await get('/manifest.webmanifest'); ok(r.code === 200 && r.json && r.json.name === 'Northstar Studio', 'the install manifest carries the name');
     ok((await get('/icon.svg')).code === 200, 'the icon is there');
     for (const p of ['/nope', '/gateway.ps1', '/..%2fconfig%2fnorthstar.json', '/web/core.js', '/config/northstar.json']) { r = await get(p); ok(r.code >= 400 && r.code < 500, `${p} is not served`, r.code); }
@@ -71,7 +72,7 @@ const PARTS = [
     ok((await post('/gw/chats/save', big)).code === 200 && (await get('/gw/chats/c_contract0002')).json.messages[0].content.length === 6e6 + 1, 'a 6 MB chat (with pictures in it) arrives whole');
     ok((await get('/gw/chats')).json.chats[0].id === 'c_contract0002', 'the newest is first');
     for (const bad of [{ id: '../evil' }, { id: 'c_x' }, {}, 'not json', '[1]']) { r = await post('/gw/chats/save', bad); ok(r.code === 400, `refused: ${JSON.stringify(bad)}`, r.code); }
-    ok((await get('/gw/chats/c_..%2f..%2fconfig')).code === 404 && (await get('/gw/chats/c_doesnotexist')).code === 404, 'a made-up chat is a 404');
+    ok([400, 404].includes((await get('/gw/chats/c_..%2f..%2fconfig')).code) && (await get('/gw/chats/c_doesnotexist')).code === 404, 'a made-up chat is a 404');
     await post('/gw/chats/delete', { ids: [id, 'c_contract0002', '../x'] }); ok(!(await get('/gw/chats')).json.chats.length && (await get('/gw/chats/' + id)).code === 404, 'deleted chats are gone');
   }),
   part('Memory shared by Chat and Code', async () => {
@@ -88,7 +89,7 @@ const PARTS = [
   }),
   part('The archive', async () => {
     let r = (await get('/gw/gallery')).json; has(r, { items: 'array', count: 'number' }, '/gw/gallery'); ok(r.count === 0, 'starts empty');
-    for (const p of ['nope.png', '..%2f..%2fconfig%2fnorthstar.json', '%2e%2e/%2e%2e/config/northstar.json', '.trash/x.png', 'C:%5cWindows%5cwin.ini', '%2fetc%2fpasswd']) ok((await get('/gw/file/' + p)).code === 404, `/gw/file/${p} is a 404`);
+    for (const p of ['nope.png', '..%2f..%2fconfig%2fnorthstar.json', '%2e%2e/%2e%2e/config/northstar.json', '.trash/x.png', 'C:%5cWindows%5cwin.ini', '%2fetc%2fpasswd']) ok((p.includes('%') ? [400, 404] : [404]).includes((await get('/gw/file/' + p)).code), `/gw/file/${p} is not there`)   /* 400: the front door reads no address that Windows would read in another way */;
     ok((await post('/gw/delete', { ids: ['nope'] })).json.removed === 0 && (await post('/gw/restore', { ids: ['nope'] })).json.restored === 0, 'deleting or restoring nothing is fine');
   }),
   part('Code projects and their files', async () => {
@@ -104,7 +105,7 @@ const PARTS = [
     ok(/sandbox/.test(r.h.get('content-security-policy')) && !/allow-same-origin/.test(r.h.get('content-security-policy')), 'in a sandbox, so a page the model wrote can\'t use Northstar');
     r = await get(`/gw/code/raw/${P}/page.html`); ok(/text\/html/.test(r.h.get('content-type')) && r.text.indexOf('<script>') > 0 && r.text.includes('<body>hi</body>'), 'a preview gets its storage stand-in');
     r = await fetch(`${BASE}/gw/code/raw/${P}/data/blob.bin`, { headers: { Range: 'bytes=10-19' } }); const cut = Buffer.from(await r.arrayBuffer()); ok(r.status === 206 && cut.length === 10 && cut[0] === bytes[10], 'part of a file can be asked for (video seeking)', r.status);
-    for (const bad of ['..%2f..%2fconfig%2fnorthstar.json', '.git/config', 'nope.txt']) ok((await get(`/gw/code/raw/${P}/${bad}`)).code === 404, `${bad} is a 404`);
+    for (const bad of ['..%2f..%2fconfig%2fnorthstar.json', '.git/config', 'nope.txt']) ok([400, 404].includes((await get(`/gw/code/raw/${P}/${bad}`)).code), `${bad} is not there`);
     const tree = (await get('/gw/code/tree?project=' + P)).json; has(tree, { project: 'string', files: 'array', count: 'number', bytes: 'number', truncated: 'boolean' }, '/gw/code/tree'); const names = tree.files.map(f => f.p || f.path); ok(names.includes('data/blob.bin') && names.includes('a.txt'), 'lists the files with / in their paths, on every system', tree.files.slice(0, 3));
     const m = tree.files.find(f => (f.p || f.path) === 'a.txt').m;
     r = await post('/gw/code/save', { project: name, path: 'a.txt', text: 'one\ntwo\nthree\n', m }); ok(r.code === 200 && r.json.m > 0, 'an edit is saved', r.text);

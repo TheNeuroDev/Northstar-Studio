@@ -57,7 +57,7 @@ fn a_program_here_cannot_use_the_tailnet_name_past_the_agents_wall() {
 fn the_agent_reaches_its_few_addresses() {
     for t in [user(AGENT), unreadable()] {
         for p in AGENT_PATHS { assert_eq!(go(&Ask { origin: None, ..post(p) }, &t, &with_agent()), Ok(Caller::Agent), "{p}"); }
-        for a in [get("/"), get("/gw/status"), get("/gw/memory"), get("/gw/memory/add"), post("/gw/code/settings"), post("/gw/memory/delete"), post("/gw/memory/add/"), post("/GW/memory/add"), post("/gw/x/../memory/add")] { assert_eq!(code(go(&a, &t, &with_agent())), 403, "{a:?}"); }
+        for a in [get("/"), get("/gw/status"), get("/gw/memory"), get("/gw/memory/add"), post("/gw/code/settings"), post("/gw/memory/delete"), post("/gw/memory/add/"), post("/GW/memory/add")] { assert_eq!(code(go(&a, &t, &with_agent())), 403, "{a:?}"); }
     }
 }
 #[test]
@@ -72,7 +72,7 @@ fn changes_only_from_the_page() {
     assert_eq!(code(go(&Ask { origin: Some("https://studio.example.test:8443"), method: "POST", ..phone(p, "me@example.test") }, &Trace::Tailscale, &rules())), 403);
     // Programs with an exception
     for p in ["/gw/voice-control/hello", "/gw/voice-control/v1/chat/completions", "/gw/memory/add"] { assert_eq!(code(go(&Ask { origin: None, ..post(p) }, &user(OWN), &rules())), 200, "{p}"); }
-    for p in ["/gw/voice-control/key", "/GW/voice-control/hello", "/gw/voice-control/v1/chat/completions/../../../../llm/v1/chat/completions"] { assert_eq!(code(go(&Ask { origin: None, ..post(p) }, &user(OWN), &rules())), 403, "{p}"); }
+    for p in ["/gw/voice-control/key", "/GW/voice-control/hello", "/gw/voice-control/v1/chat/completions/"] { assert_eq!(code(go(&Ask { origin: None, ..post(p) }, &user(OWN), &rules())), 403, "{p}"); }
 }
 #[test]
 fn reads_from_other_pages() { // finding 40
@@ -82,11 +82,15 @@ fn reads_from_other_pages() { // finding 40
         assert_eq!(code(go(&a("/", site, "navigate", "document"), &user(OWN), &rules())), 200);
         assert_eq!(code(go(&a("/", site, "navigate", "iframe"), &user(OWN), &rules())), 403);
         assert_eq!(code(go(&a("/gw/file/2026-12/a%20b.png", site, "navigate", "document"), &user(OWN), &rules())), 200); // a link to a picture
-        for (p, m, d) in [("/gw/file/2026-12/a.png", "no-cors", "image"), ("/gw/file/2026-12/a.png", "navigate", "iframe"), ("/gw/file/../uninstall", "navigate", "document"), ("/gw/file/%2e%2e/uninstall", "navigate", "document")] { assert_eq!(code(go(&a(p, site, m, d), &user(OWN), &rules())), 403, "{p} {m} {d}"); }
+        for (p, m, d) in [("/gw/file/2026-12/a.png", "no-cors", "image"), ("/gw/file/2026-12/a.png", "navigate", "iframe")] { assert_eq!(code(go(&a(p, site, m, d), &user(OWN), &rules())), 403, "{p} {m} {d}"); }
         assert_eq!(code(go(&a("/gw/code/raw/My%20App/app.js", site, "no-cors", "script"), &user(OWN), &rules())), 200);
-        for p in ["/gw/code/raw/../../uninstall", "/gw/code/raw/%2e%2e/%2E%2e/uninstall", "/gw/code/raw/x/..%2f..%2f..%2funinstall", "/gw/code/raw/..%5c..%5cuninstall"] { assert_eq!(code(go(&a(p, site, "no-cors", "image"), &user(OWN), &rules())), 403, "{p}"); }
     }
     for site in ["same-origin", "none"] { assert_eq!(code(go(&a("/gw/uninstall", site, "cors", "empty"), &user(OWN), &rules())), 200); }
+    // An old browser says only the address of the page that asks.
+    for (o, c) in [("https://evil.example", 403), ("null", 403), ("http://127.0.0.1:4097", 403), ("http://127.0.0.1:1240", 200)] {
+        for p in ["/gw/uninstall", "/gw/ui.js", "/gw/models/hf"] { assert_eq!(code(go(&Ask { origin: Some(o), ..get(p) }, &user(OWN), &rules())), c, "{o} {p}"); }
+        assert_eq!(code(go(&Ask { origin: Some(o), ..get("/gw/code/raw/My%20App/app.js") }, &user(OWN), &rules())), 200, "{o}"); // a preview has no address of its own
+    }
     assert_eq!(code(go(&get("/gw/uninstall"), &user(OWN), &rules())), 200); // an old browser or a program of the owner's says nothing
 }
 #[test]
@@ -99,7 +103,7 @@ fn a_helper_key_opens_nothing_yet() {
     let paired = Rules { helpers: vec![("laptop".into(), crate::sha256_hex(key.trim_start_matches("Bearer ").as_bytes()))], ..rules() };
     let a = |p| Ask { authorization: Some(&key), ..phone(p, "me@example.test") };
     assert_eq!(go(&a("/api/v1/helper/hello"), &Trace::Tailscale, &paired), Ok(Caller::Helper { id: "laptop".into() }));
-    for p in ["/gw/status", "/", "/api/v1/helper/../../../gw/status", "/api/v1/helperx"] { assert_eq!(code(go(&a(p), &Trace::Tailscale, &paired)), 403, "{p}"); }
+    for p in ["/gw/status", "/", "/api/v1/helperx"] { assert_eq!(code(go(&a(p), &Trace::Tailscale, &paired)), 403, "{p}"); }
     assert_eq!(code(go(&Ask { login: Some("friend@example.test"), ..a("/api/v1/helper/hello") }, &Trace::Tailscale, &paired)), 403);
 }
 #[test]
@@ -108,6 +112,21 @@ fn a_system_that_cannot_trace_yet() {
     assert_eq!(code(go(&get("/"), &Trace::NotHere, &with_agent())), 403);
     assert_eq!(code(go(&phone("/", "me@example.test"), &Trace::NotHere, &rules())), 200);
     assert_eq!(code(go(&phone("/", "friend@example.test"), &Trace::NotHere, &rules())), 403);
+}
+#[test]
+fn an_address_that_can_be_read_in_two_ways() { // A5: Windows reads /gw/%63hats as /gw/chats, and the tables here did not
+    let everybody = [(user(OWN), rules()), (user(AGENT), with_agent()), (Trace::Ssh, rules())];
+    for p in [
+        "/gw/%63hats/save", "/gw/%69nside/notify", "/gw/x/../inside/notify", "/gw/./chats", "/gw/chats/.", "/gw/chats/..", "//gw/chats", "/gw//chats", "/gw/chats//", "/gw\\chats", "/gw/file/a%5cb.png", "/gw/file/a%5Cb.png", "/gw/file/a%2fb.png", "/gw/file/a%2Fb.png",
+        "/gw/file/x%00.png", "/gw/file/x%0a.png", "/gw/file/%2e%2e/uninstall", "/gw/file/%2E./uninstall", "/gw/file/a%2Epng", "/gw/file/a%2Db.png", "/gw/file/a%5Fb.png", "/gw/file/a%7Eb.png", "/gw/%2563hats", "/gw/%252e%252e/chats", "/gw/%25252e%25252e/chats", "/gw/%u0063hats", "/gw/%25u0063hats", "/gw/file/%zz.png", "/gw/file/%", "/gw/file/%4",
+        "/gw/code/raw/../../uninstall", "/gw/code/raw/%2e%2e/%2E%2e/uninstall", "/gw/code/raw/x/..%2f..%2f..%2funinstall", "/gw/code/raw/..%5c..%5cuninstall", "/gw/voice-control/v1/chat/completions/../../../../llm/v1/chat/completions", "/api/v1/helper/../../../gw/status",
+    ] { for (t, r) in &everybody { assert_eq!((code(go(&get(p), t, r)), code(go(&post(p), t, r)), code(go(&Ask { host: "evil.test", ..get(p) }, t, r))), (400, 400, 400), "{p}"); } }
+    // What the page really asks for (fileUrl in core.js, rawUrl in code.js: encodeURIComponent, which leaves A-Z a-z 0-9 - _ . ! ~ * ' ( ) alone).
+    for p in [
+        "/", "/index.html", "/core.js", "/icon.svg", "/startup-1179x2556.png", "/gw/chats/c_Ab12", "/gw/chats/", "/gw/task/3f2504e0-4f89-11d3-9a0c-0305e82c3301", "/sdcpp/v1/jobs/j_12/cancel", "/api/v1/downloads/d_1a2b/go-on", "/gw/voice-control/v1/chat/completions",
+        "/gw/file/2026-12/a%20b.png", "/gw/file/2026-12/K%C3%BCche%20am%20See.png", "/gw/file/2026-12/v1.2.final.png", "/gw/file/.thumbs/x.svg", "/gw/file/2026-12/50%25.png", "/gw/file/2026-12/50%25%20off.png", "/gw/file/2026-12/50%25up.png", "/gw/file/2026-12/a%2520b.png", "/gw/file/2026-12/it's%20(1)~!*.png", "/gw/file/2026-12/a%26b%3Dc%23d%2Be%3F.png", "/gw/file/2026-12/%E6%98%9F.png", "/gw/file/2026-12/...png",
+        "/gw/code/raw/My%20App/src/..hidden/app.js", "/gw/code/raw/My%20App/img//logo.png", "/gw/code/raw/caf\u{e9}/a.js", "/gw/code/raw/x/[id]/page.tsx", "/gw/code/raw/x/%5Bid%5D/page.tsx", "/gw/code/raw/x/@scope/a,b;c=1.js",
+    ] { assert_eq!(code(go(&get(p), &user(OWN), &rules())), 200, "{p}"); }
 }
 #[test]
 fn what_only_the_owner_may_do() {

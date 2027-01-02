@@ -28,6 +28,7 @@ const setup = UI.setup && Setup.open();   // first start (gw\setup.ps1)
   const lists = [['Preparing setup', setup], [V.view === 'code' ? 'Opening projects' : 'Opening chats', V.data], ['Opening gallery', S.galleryIn], ...stylesAgain.map(s => ['Loading styles', s])].filter(x => x[1]);
   if (Way) Way.wait(lists);
   await inTime(Promise.all(lists.map(x => x[1])));
+  if (Inside) { $('#splash').classList.add('done'); return Inside.ready(); }   // the frame has the space, and counts how long opening took
   // How long opening took, from asking for the page until your own things are in it: the mark tests\measure.js reads. Then
   // the space brings the page in, by design in about 1.6 seconds (northstar-open). Both are one line in logs\chat-debug.log, which is how a phone's own times are measured.
   const mark = performance.mark('northstar-ready');
