@@ -110,6 +110,8 @@ try {
     $a = Get-LlmArgs $chat 'x' 1; Check 'llama.cpp places it: no -ngl, no --n-cpu-moe' ($chat.cpu_moe -eq -1 -and $a -notmatch '-ngl|--n-cpu-moe' -and $a -match ' -c 65536 ')
     [void](Post @{ cpu_moe = 12 }); $a = Get-LlmArgs (Get-LlmCfg 'chat') 'x' 1; Check 'set by hand: both flags are back' ($a -match '-ngl 99 --n-cpu-moe 12 ')
     Check 'a model means it is set up' (-not (Test-FirstStart))
+    [void](Post @{ done = $false }); Check 'but setup that was begun and closed comes back, model or not' (Test-FirstStart)
+    [void](Post @{ done = $true }); Check 'until it is finished' (-not (Test-FirstStart)); [IO.File]::WriteAllText("$cfgDir\northstar.json", '{}'); $NorthstarCfg = @{}
 
     # A failed part: no switch.
     $Tasks.Clear(); Add-Dl 'd' 'Half-00001-of-00002.gguf' $true; Add-Dl 'e' 'Half-00002-of-00002.gguf' $false; $Tasks['d'].files = 2; $Tasks['e'].files = 2

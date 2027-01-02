@@ -150,6 +150,7 @@ export function begin(o) {
     try { m = { info: await ask('/api/v1/manage'), go() {}, jump() {}, today() {} }; const n = await get('/api/v1/network').catch(() => null); if (kept.mode && n) m.info.offline = n.mode === 'offline'; parts = SCREENS.findIndex(s => s.id === kept.at) > SCREENS.findIndex(s => s.id === 'features') ? (await ask('parts')).parts : null; }   // not place(): without the features there is no screen for models yet
     catch (e) { console.error(e); mid.replaceChildren(trouble('Setup', e, start)); return; }
     if (!m.info.here) { foot.hidden = dots.hidden = true; const p = el('div', 'su-page'), h = el('h1'); p.dataset.screen = 'elsewhere'; h.append('Setup is ', el('em', null, 'not finished.')); p.append(h, el('p', 'su-text', 'Finish it on the PC that runs Northstar, then reload this page.'), button('btn', 'Reload', () => location.reload())); mid.replaceChildren(p); return; }
+    get('/gw/setup', { body: { done: false } }).catch(e => console.error(e));   // begun: from now on it opens by itself until it is finished, whatever is installed meanwhile
     await show();
   };
   heard.addEventListener('open', start, { once: true });
