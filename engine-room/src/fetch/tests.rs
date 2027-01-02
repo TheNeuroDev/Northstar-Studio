@@ -10,7 +10,7 @@ use made_up::{Made, Site, model};
 
 fn part(url: &str, rel: &str, body: Option<&[u8]>) -> Part { Part { url: url.into(), kind: "llm".into(), rel: rel.into(), bytes: body.map(|b| b.len() as u64), sha: body.map(sha256_hex).unwrap_or_default(), ..Part::default() } }
 fn order(name: &str, parts: Vec<Part>) -> Order { Order { name: name.into(), feature: "chat".into(), parts, then: json!({}) } }
-fn quick() -> Pace { Pace { again: [10, 10, 10, 10, 10].map(Duration::from_millis).to_vec(), stall: Duration::from_millis(300), safe: Duration::from_millis(20), rest: Duration::from_millis(300), spare: 1000, least: 100 } }
+fn quick() -> Pace { Pace { again: [10, 10, 10, 10, 10].map(Duration::from_millis).to_vec(), stall: Duration::from_millis(300), safe: Duration::from_millis(20), rest: Duration::from_millis(300), later: Duration::from_secs(600), spare: 1000, least: 100 } }
 
 /// Northstar with a disk of its own size, which can be ended and started again on the same folder.
 struct Room { f: Arc<Fetch>, end: CancellationToken, runs: Option<tokio::task::JoinHandle<()>>, heard: mpsc::UnboundedReceiver<News>, done: Arc<Mutex<Vec<String>>> }
@@ -115,7 +115,7 @@ async fn silence_counts_as_a_dropped_connection() {
     let r = w.start();
     let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
     let d = r.until(&id, |d| !d["trying"].is_null()).await;
-    assert_eq!(d["trying"]["why"], "Nothing arrived for a while.");
+    assert_eq!(d["trying"]["why"], "The connection timed out.");
     w.site.change(PA, |m| m.slow = Duration::ZERO);
     r.state(&id, "done").await;
     assert_eq!(w.file("a.gguf").unwrap(), body);
@@ -374,7 +374,7 @@ async fn the_page_hears_every_change_and_the_progress() {
     let body = model(900_000, 20);
     w.site.put(PA, Made { slow: Duration::from_millis(6), ..Made::of(&body) });
     let r = w.start();
-    let mut s = r.f.live.answer(&axum::http::HeaderMap::new()).into_body();
+    let mut s = r.f.live.answer(&axum::http::HeaderMap::new(), true).into_body();
     let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
     let (mut states, mut haves, mut speeds) = (Vec::new(), std::collections::BTreeSet::new(), 0);
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -397,4 +397,165 @@ async fn the_page_hears_every_change_and_the_progress() {
 fn a_full_disk_is_told_from_a_broken_one() {
     let e = |n| work::disk(Path::new("a.gguf"), &std::io::Error::from_raw_os_error(n)).code;
     assert_eq!((e(if cfg!(windows) { 112 } else { 28 }), e(if cfg!(windows) { 21 } else { 5 })), ("space", "disk"));
+}
+fn song(rel: &str, body: &[u8]) -> Part { Part { kind: "music".into(), ..part(&format!("https://models.example/{}", rel.replace('/', "-")), rel, Some(body)) } }
+/// An engine's own files of an older version stay, all of them, until all the new ones are here. Stop on the way leaves the old ones.
+#[tokio::test]
+async fn an_engines_older_files_are_replaced_at_the_end_or_not_at_all() {
+    let w = World::new().await;
+    let (old, new, big) = (model(5_000, 1), model(6_000, 2), model(900_000, 3));
+    let at = |n: &str| models::place(&w.root(), "music", n).unwrap();
+    w.h.write("Engine/audio/ace-step/checkpoints/vae/m.gguf", &old); w.h.write("Engine/audio/ace-step/checkpoints/vae/m.gguf.done", "");
+    w.site.put("/models.example/vae-m.gguf", Made::of(&new));
+    w.site.put("/models.example/dit-m.gguf", Made { slow: Duration::from_millis(8), ..Made::of(&big) });
+    let r = w.start();
+    let ask = || Order { feature: "music".into(), ..order("Song", vec![song("vae/m.gguf", &new), song("dit/m.gguf", &big)]) };
+    let id = r.add(ask()).await;
+    r.until(&id, |d| d["file"] == 2 && d["have"].as_u64() > Some(100_000)).await;
+    assert_eq!(std::fs::read(at("vae/m.gguf")).unwrap(), old);
+    r.f.act(&id, Act::Stop).await.unwrap();
+    assert_eq!((std::fs::read(at("vae/m.gguf")).unwrap(), models::beside(&at("vae/m.gguf"), "part").exists(), at("dit/m.gguf").exists()), (old.clone(), false, false));
+    // And cut off in the middle, it still knows which is which.
+    let id = r.add(ask()).await;
+    r.until(&id, |d| d["file"] == 2 && d["have"].as_u64() > Some(100_000)).await;
+    r.cut().await;
+    let r = w.start();
+    r.state(&id, "done").await;
+    assert_eq!((std::fs::read(at("vae/m.gguf")).unwrap(), std::fs::read(at("dit/m.gguf")).unwrap(), w.site.asked("/models.example/vae-m.gguf").len()), (new.clone(), big, 2));
+    assert_eq!(std::fs::read_to_string(models::done(&at("vae/m.gguf"))).unwrap(), sha256_hex(&new), "the mark says which version it is");
+}
+/// Two versions of a model are often just as big. The checksum tells them apart, and the person decides.
+#[tokio::test]
+async fn another_version_that_is_just_as_big_is_seen() {
+    let w = World::new().await;
+    let (old, new) = (model(100_000, 1), model(100_000, 2));
+    w.h.write("Engine/models/a.gguf", &old); w.h.write("Engine/models/a.gguf.done", "");
+    w.site.put(PA, Made::of(&new));
+    let r = w.start();
+    let id = r.add(order("A", vec![part(A, "a.gguf", Some(&new))])).await;
+    let d = r.state(&id, "failed").await;
+    assert!(d["why"].as_str().unwrap().contains("Another version of a.gguf"), "{d}");
+    assert!(w.file("a.gguf").unwrap() == old && w.site.asked(PA).is_empty());
+    // Deleted, then Go on.
+    std::fs::remove_file(w.root().join("models/a.gguf")).unwrap(); std::fs::remove_file(w.root().join("models/a.gguf.done")).unwrap();
+    r.f.act(&id, Act::GoOn).await.unwrap();
+    r.state(&id, "done").await;
+    assert_eq!(w.file("a.gguf").unwrap(), new);
+    // The very same one is here, with a mark from before: read once, taken, and not fetched.
+    w.h.write("Engine/models/b.gguf", &new); w.h.write("Engine/models/b.gguf.done", "");
+    let id = r.add(order("B", vec![part("https://models.example/b.gguf", "b.gguf", Some(&new))])).await;
+    r.state(&id, "done").await;
+    assert_eq!(std::fs::read_to_string(w.root().join("models/b.gguf.done")).unwrap(), sha256_hex(&new));
+}
+/// Manage asks this before it deletes or renames.
+#[tokio::test]
+async fn what_a_download_needs_nobody_takes_away() {
+    let w = World::new().await;
+    let body = model(900_000, 1);
+    w.site.put("/models.example/dit-m.gguf", Made { slow: Duration::from_millis(8), ..Made::of(&body) });
+    let r = w.start();
+    let id = r.add(Order { feature: "music".into(), ..order("Song", vec![song("dit/m.gguf", &body)]) }).await;
+    r.state(&id, "getting").await;
+    let needs = async |k: &str, n: &str| r.f.needs(k, &[n.to_string()]).await;
+    assert_eq!((needs("music", "DIT\\m.gguf").await, needs("music", "dit").await, needs("music", "di").await, needs("llm", "dit/m.gguf").await), (true, true, false, false));
+    assert!(r.f.owed("music").await > 0);
+    r.f.act(&id, Act::Pause).await.unwrap();
+    assert!(!needs("music", "dit").await && r.f.owed("music").await == 0, "a paused one can be deleted: Go on sees it");
+}
+/// The router is off for an hour at night.
+#[tokio::test]
+async fn it_tries_again_by_itself_long_after_it_gave_up() {
+    let mut w = World::new().await;
+    w.pace.later = Duration::from_millis(300);
+    let body = model(100_000, 1);
+    w.site.put(PA, Made { cut: Some(0), ..Made::of(&body) });
+    let mut r = w.start();
+    let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
+    let d = r.state(&id, "failed").await;
+    assert!(d["code"] == "connection" && d["why"].as_str().unwrap().contains("automatically"), "{d}");
+    // It looks around every five seconds; here it is told to.
+    let asked = w.site.asked(PA).len();
+    r.until(&id, |_| { r.f.look.notify_one(); w.site.asked(PA).len() > asked }).await;
+    r.state(&id, "failed").await;
+    w.site.put(PA, Made::of(&body));
+    r.until(&id, |d| { r.f.look.notify_one(); d["state"] == "done" }).await;
+    // Word of it comes just after the list shows it, so wait for the good news instead of looking once.
+    let mut said = Vec::new();
+    while said.last() != Some(&true) { said.push(matches!(tokio::time::timeout(Duration::from_secs(10), r.heard.recv()).await.unwrap(), Some(News::Done(_)))); }
+    assert_eq!(said, [false, true], "the person hears of it once, not every ten minutes");
+}
+/// The page asks for a model in parts file by file, and was closed after the first.
+#[tokio::test]
+async fn half_a_set_is_never_called_ready() {
+    let w = World::new().await;
+    let (a, b) = (model(50_000, 1), model(60_000, 2));
+    let (one, two) = ("m-00001-of-00002.gguf", "m-00002-of-00002.gguf");
+    for (n, b) in [(one, &a), (two, &b)] { w.site.put(&format!("/models.example/{n}"), Made::of(b)); }
+    let r = w.start();
+    let ask = |n: &str, b: &[u8]| order("M", vec![part(&format!("https://models.example/{n}"), n, Some(b))]);
+    let id = r.f.add(ask(one, &a), Some(("g1".into(), 2))).await.unwrap();
+    let d = r.state(&id, "failed").await;
+    assert!(d["why"].as_str().unwrap().contains("Only 1 of 2 files") && r.done.lock().unwrap().is_empty(), "{d}");
+    // The missing one is asked for after all: it goes on from there.
+    assert_eq!(r.f.add(ask(two, &b), Some(("g1".into(), 2))).await.unwrap(), id);
+    r.state(&id, "done").await;
+    assert_eq!((w.file(one).unwrap(), w.file(two).unwrap(), w.site.asked(&format!("/models.example/{one}")).len()), (a, b, 1));
+}
+#[path = "check_test.rs"]
+mod check_test;
+#[tokio::test]
+async fn offline_first_holds_what_runs_and_connected_goes_on_with_exactly_that() {
+    let w = World::new().await;
+    let body = model(600_000, 31);
+    for n in ["a", "b", "c", "d"] { w.site.put(&format!("/models.example/{n}.gguf"), Made { slow: Duration::from_millis(4), ..Made::of(&body) }); }
+    let of = |n: &str| order(n, vec![part(&format!("https://models.example/{n}.gguf"), &format!("{n}.gguf"), Some(&body))]);
+    let r = w.start();
+    let (runs, mine) = (r.add(of("a")).await, r.add(of("b")).await);
+    r.until(&mine, |d| d["have"].as_u64() > Some(60_000)).await;
+    r.f.act(&mine, Act::Pause).await.unwrap();
+    r.until(&runs, |d| d["have"].as_u64() > Some(60_000)).await;
+    w.site.put("/models.example/gone.gguf", Made { code: 503, ..Made::of(b"") });
+    let tries = r.add(order("gone", vec![part("https://models.example/gone.gguf", "gone.gguf", Some(&body))])).await;
+    r.state(&tries, "failed").await;
+    assert_eq!(r.f.would_change().await.unwrap(), ["a", "gone"]);
+    // Written down as network.rs does it, so a restart knows it too.
+    w.h.write("Engine/config/network.json", r#"{"mode":"offline"}"#);
+    r.f.hold(true).await.unwrap();
+    let d = r.see(&runs).await;
+    let have = d["have"].as_u64().unwrap();
+    assert!(d["state"] == "paused" && d["code"] == "offline" && d["can"] == json!(["stop"]) && have > 60_000, "{d}");
+    assert!(r.see(&tries).await["code"] == "offline" && r.see(&mine).await["code"] == "", "one that tries again by itself is held too, and what a person paused is theirs");
+    let asked = w.site.asked("/models.example/a.gguf").len();
+    assert_eq!(r.f.add(of("c"), None).await.unwrap_err().0, 409);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    r.end().await;
+    let r = w.start();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert!(r.see(&runs).await["have"] == json!(have) && w.site.asked("/models.example/a.gguf").len() == asked, "nothing was fetched, also after a restart");
+    w.h.write("Engine/config/network.json", r#"{"mode":"connected"}"#);
+    assert_eq!(r.f.would_change().await.unwrap(), ["a", "gone"]);
+    r.f.hold(false).await.unwrap();
+    r.state(&runs, "done").await;
+    assert!(w.site.asked("/models.example/a.gguf").last().unwrap().contains(&format!("bytes={have}-")), "it goes on where it was");
+    assert!(r.see(&mine).await["state"] == "paused" && w.file("a.gguf") == Some(body.clone()));
+    r.end().await;
+}
+#[tokio::test]
+async fn a_power_cut_while_it_is_held() {
+    let w = World::new().await;
+    let body = model(600_000, 32);
+    w.site.put(PA, Made { slow: Duration::from_millis(4), ..Made::of(&body) });
+    let r = w.start();
+    let id = r.add(order("A", vec![part(A, "a.gguf", Some(&body))])).await;
+    r.until(&id, |d| d["have"].as_u64() > Some(60_000)).await;
+    // The mode was written down, and then the power went: the next start holds it.
+    w.h.write("Engine/config/network.json", r#"{"mode":"offline"}"#);
+    r.cut().await;
+    let r = w.start();
+    assert_eq!(r.state(&id, "paused").await["code"], "offline");
+    w.h.write("Engine/config/network.json", r#"{"mode":"connected"}"#);
+    r.end().await;
+    let r = w.start();
+    r.state(&id, "done").await;
+    r.end().await;
 }

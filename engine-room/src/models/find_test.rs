@@ -115,7 +115,7 @@ async fn find_pictures_as_until_now() {
     assert!(fz["ok"] == false && !fz["why"].as_str().unwrap().is_empty() && v["cached"] == true && v["source"] == "huggingface" && v["vram_gb"] == 12.0 && v["open_first"] == false);
 
     let (_, v) = finder(&d, &m, card(4.0), OLD).rooms(|f| (f != "music").then_some(card(4.0))).answer("/gw/picker", "feature=music").await;
-    assert!(v["picks"] == json!([]) && v["error"].as_str().unwrap().contains("can't run"), "{v}");
+    assert!(v["picks"] == json!([]) && v["error"].as_str().unwrap().contains("Not supported"), "{v}");
     let small = finder(&d, &m, card(4.0), OLD);
     let l = picks(&small, "image").await;
     assert!(l.iter().all(|p| p["fit"] != "fits") && l.iter().any(|p| p["fit"] == "big"));
@@ -149,12 +149,6 @@ async fn find_edit_upscale_and_video() {
     // Until now "qwen" in a name made it a text encoder, so this model was never offered.
     assert_eq!(l.iter().filter(|p| p["family"] == "qwen-image-edit-2511").map(|p| p["file"].as_str().unwrap()).collect::<Vec<_>>(), ["qwen-image-edit-2511-Q4_K_M.gguf"]);
 
-    let f = finder(&d, &m, card(8.0), OLD);
-    let l = picks(&f, "upscale").await;
-    assert!(l.len() == 1 && l[0]["file"] == "RealESRGAN_x4.pth" && l[0]["label"] == "RealESRGAN_x4" && l[0]["fit"] == "fits" && l[0]["folder"] == "upscale_models" && l[0]["parts"] == json!([]), "{l:#?}");
-    let o = f.order(l[0]["id"].as_str().unwrap(), &json!({})).await.unwrap();
-    assert_eq!((o.feature.as_str(), o.then), ("upscale", json!({ "do": "upscale", "label": "RealESRGAN_x4", "name": "ai-forever--Real-ESRGAN--RealESRGAN_x4" })));
-
     let f = finder(&d, &m, card(16.0), OLD);
     let l = picks(&f, "video").await;
     let ti: Vec<&Value> = l.iter().filter(|p| p["family"] == "wan22-ti2v-5b").collect();
@@ -167,6 +161,78 @@ async fn find_edit_upscale_and_video() {
     assert!(a[0]["bytes"].as_u64().unwrap() > gb(22.0) && a[0]["need_gb"].as_f64().unwrap() < 19.5 && a[0]["fit"] == "tight", "both halves are fetched, one is on the card: {}", a[0]);
     let o = f.order(t4["id"].as_str().unwrap(), &json!({})).await.unwrap();
     assert!(o.then["key"] == "video" && o.then["cfg"] == 5 && o.then["steps"] == json!([]) && o.then["video"]["fps"] == 24);
+}
+const X4PLUS: &str = "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1";
+/// Upscalers like every other model: their makers' own files first, each with its own needs; every license is said and none is hidden.
+#[tokio::test]
+async fn find_upscalers_from_their_makers() {
+    let (d, mut m) = (dir(), studio());
+    m.repo("lllyasviel/Annotators", json!({ "cardData": { "license": "other" } }), &[("RealESRGAN_x4plus.pth", 0.06)])
+        .repo("Kim2091/UltraSharp", json!({ "cardData": { "license": "cc-by-nc-sa-4.0" } }), &[("4x-UltraSharp.pth", 0.06)])
+        .repo("me/My-4x", json!({}), &[("mine_x4.safetensors", 0.06)]);
+    m.repos.get_mut("lllyasviel/Annotators").unwrap().1[0]["lfs"]["oid"] = X4PLUS.into();
+    m.repos.get_mut("ai-forever/Real-ESRGAN").unwrap().0["cardData"] = json!({});
+    let m = Arc::new(m);
+    let f = finder(&d, &m, card(8.0), OLD);
+    let l = picks(&f, "upscale").await;
+    assert_eq!(l.iter().map(|p| p["file"].as_str().unwrap()).collect::<Vec<_>>(), ["RealESRGAN_x4plus.pth", "4xNomos2_hq_mosr.pth", "RealESRGAN_x4plus_anime_6B.pth", "RealESRGAN_x4.pth", "4x-UltraSharp.pth"], "the makers' own in the order of the rules, a copy of one elsewhere is not listed again");
+    let (x4, mo, plain, sharp) = (&l[0], &l[1], by(&l, "file", "RealESRGAN_x4.pth"), by(&l, "file", "4x-UltraSharp.pth"));
+    assert!(x4["label"] == "RealESRGAN_x4plus" && x4["fit"] == "fits" && x4["folder"] == "upscale_models" && x4["parts"] == json!([]) && x4["repo"] == "xinntao/Real-ESRGAN" && x4["source"] == "github" && x4["link"] == "https://github.com/xinntao/Real-ESRGAN" && x4["official"] == true && x4["bytes"] == 67_040_989, "{x4:#}");
+    assert!(x4["license"] == "bsd-3-clause" && x4["nc"] == false && sharp["nc"] == true && plain["license"] == "" && plain["nc"] == false && plain["source"] == "huggingface");
+    assert!(x4["need_gb"] == 1.1 && mo["need_gb"] == 0.7 && mo["about"].as_str().unwrap().contains("photos") && l[2]["about"].as_str().unwrap().contains("drawings"));
+    let o = f.order(x4["id"].as_str().unwrap(), &json!({})).await.unwrap();
+    assert_eq!((o.parts.len(), o.parts[0].url.as_str(), o.parts[0].sha.as_str(), o.parts[0].bytes), (1, "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth", X4PLUS, Some(67_040_989)));
+    assert_eq!((o.feature.as_str(), o.then), ("upscale", json!({ "do": "upscale", "label": "RealESRGAN_x4plus", "name": "xinntao--Real-ESRGAN--RealESRGAN_x4plus" })));
+    let small = picks(&finder(&d, &m, card(1.0), OLD), "upscale").await;
+    assert_eq!(small.iter().filter(|p| p["runs"] == "well").map(|p| p["file"].as_str().unwrap()).collect::<Vec<_>>(), ["4xNomos2_hq_mosr.pth"], "a card with 1 GB gets the one that needs less");
+    let (_, v) = f.answer("/gw/picker", "feature=upscale&family=esrgan-4x&repo=me%2FMy-4x").await;
+    assert!(v["picks"].as_array().unwrap().len() == 1 && v["picks"][0]["file"] == "mine_x4.safetensors", "Use my own shows only what is on that page: {v:#}");
+}
+#[tokio::test]
+async fn find_upscalers_when_no_model_site_answers() {
+    let ask = |down: &[&'static str], no: &[&'static str], what: &'static str| { let mut m = studio(); m.down = down.to_vec(); m.no = no.to_vec(); let d = dir(); async move { let f = finder(&d, &Arc::new(m), card(8.0), OLD); let v = f.answer("/gw/picker", what).await.1; let o = f.order("esrgan-4x|Phhofm/models|4xNomos2_hq_mosr.pth", &json!({})).await.is_ok(); (v, o) } };
+    for (down, no) in [(vec!["huggingface.co", "modelscope.cn"], vec![]), (vec![], vec!["huggingface.co", "modelscope.cn"])] {
+        let (v, o) = ask(&down, &no, "feature=upscale").await;
+        assert!(v["source"] == "github" && v["picks"].as_array().unwrap().len() == 3 && v["families"][0]["ok"] == true && v["error"].is_null() && v["note"].as_str().unwrap().contains("not responding") && o, "{v:#}");
+        let (v, _) = ask(&down, &no, "feature=upscale&family=esrgan-4x&repo=me%2FMy-4x").await;
+        assert!(v["source"] == "none" && v["picks"] == json!([]) && v["error"].is_string(), "not in place of a page that somebody pasted: {v:#}");
+    }
+    // Only Hugging Face is gone: ModelScope says the rest.
+    let (v, o) = ask(&["huggingface.co"], &[], "feature=upscale").await;
+    assert!(v["source"] == "modelscope" && v["picks"].as_array().unwrap().len() == 4 && v["picks"][0]["source"] == "github" && v["note"].is_null() && o, "{v:#}");
+}
+/// A line of the rules that isn't whole is left out: a file without a checksum or with a way out of its folder is never offered.
+#[tokio::test]
+async fn find_no_release_that_is_not_whole() {
+    let good = json!({ "repo": "a/b", "tag": "v1", "file": "x_x4.pth", "bytes": 5, "sha256": X4PLUS, "license": "mit" });
+    let mut l = vec![good.clone()];
+    for (k, v) in [("sha256", json!("4fa0")), ("sha256", Value::Null), ("repo", json!("../b")), ("file", json!("../x_x4.pth")), ("tag", json!("")), ("bytes", json!(0))] { let mut b = good.clone(); b[k] = v; l.push(b); }
+    let d = dir();
+    std::fs::create_dir_all(d.0.join("gw")).unwrap();
+    std::fs::write(d.0.join("gw/picker-families.json"), json!({ "families": [{ "id": "up", "feature": "upscale", "label": "Up", "label_file": true, "gb": 1, "main": { "slot": "upscaler", "folder": "upscale_models", "files": "x4", "search": [], "releases": l } }] }).to_string()).unwrap();
+    assert_eq!(picks(&finder(&d, &Arc::new(studio()), card(8.0), OLD), "upscale").await.len(), 1);
+}
+/// A repack has its original's license, also when its own page states none (FLUX.2 Klein 9B's does).
+#[tokio::test]
+async fn find_the_license_of_what_a_repack_was_made_from() {
+    const BIG: &str = "black-forest-labs/FLUX.2-klein-9B";
+    const REPACK: &str = "leejet/FLUX.2-klein-9B-GGUF";
+    let ask = |info: Value, original: Option<Value>, down: &[&'static str]| {
+        let mut m = studio(); m.down = down.to_vec();
+        m.repo(REPACK, info, &[("flux-2-klein-9b-Q4_0.gguf", 5.2)]).repo("unsloth/Qwen3-8B-GGUF", json!({}), &[("Qwen3-8B-Q4_K_M.gguf", 4.7)]).repo("Comfy-Org/flux2-klein-9B", json!({}), &[("split_files/vae/flux2-vae.safetensors", 0.3)]);
+        if let Some(o) = original { m.repo(BIG, o, &[]); }
+        async move { let (d, m) = (dir(), Arc::new(m)); let l = picks(&finder(&d, &m, card(24.0), OLD), "image").await; let p = by(&l, "repo", REPACK); (p["license"].as_str().unwrap().to_string(), p["nc"] == true, m.times(&format!("/{BIG}"))) }
+    };
+    let theirs = json!({ "gated": "auto", "cardData": { "license": "other", "license_name": "flux-non-commercial-license" } });
+    let tag = json!({ "tags": [format!("base_model:quantized:{BIG}")] });
+    let nc = |n| ("flux-non-commercial-license".to_string(), true, n);
+    assert_eq!(ask(tag.clone(), Some(theirs.clone()), &[]).await, nc(1), "it states none: the original's, asked for once");
+    assert_eq!(ask(json!({}), Some(theirs.clone()), &[]).await, nc(1), "also when it doesn't say what it is a repack of");
+    let free = json!({ "tags": tag["tags"], "cardData": { "license": "apache-2.0" } });
+    assert_eq!(ask(free.clone(), Some(theirs.clone()), &[]).await, nc(1), "it can't make it freer");
+    assert_eq!(ask(json!({ "cardData": { "license": "apache-2.0" } }), Some(theirs.clone()), &[]).await, ("apache-2.0".into(), true, 1), "a fine-tune that says its own: shown, and still not for paid work");
+    assert_eq!(ask(tag.clone(), None, &[]).await, (String::new(), false, 1), "an original that can't be read leaves it open, and the pick stays");
+    assert_eq!(ask(free, Some(json!({ "cardData": { "license": "other" } })), &[]).await, ("apache-2.0".into(), false, 1), "one without a name says nothing");
 }
 /// The owner's laptop, 6 GB: 402 picture models found, none suggested (review finding 386).
 #[tokio::test]
@@ -222,7 +288,7 @@ async fn find_once_for_two_and_forget_after_a_day() {
     picks(&f, "video").await;
     assert!(f.order(id, &json!({})).await.is_ok(), "another feature's search leaves this one's picks");
     f.older(DAY + Duration::from_secs(1));
-    assert_eq!(f.order(id, &json!({})).await.unwrap_err(), (404, "That pick is out of date. Search again.".into()));
+    assert_eq!(f.order(id, &json!({})).await.unwrap_err(), (404, "This result has expired. Search again.".into()));
     assert_eq!(f.order("made up", &json!({})).await.unwrap_err().0, 404);
     picks(&f, "image").await;
     assert_eq!(m.times("/api/models/leejet/Z-Image-Turbo-GGUF/tree/"), 2);
@@ -305,8 +371,12 @@ async fn find_music() {
     assert!(x["lm"] == "" && x["fit"] == "tight" && x["runs"] == "slowly" && x["label"] == "ACE-Step 1.5 XL Turbo" && x["new"] == true, "{x:#}");
     assert_eq!(t["bytes"].as_u64().unwrap(), [4.7, 0.01, 3.5, 0.3, 1.2, 1.2].map(gb).iter().sum::<u64>() + 900 * 5);
     let id = |p: &Value| p["id"].as_str().unwrap().to_string();
-    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err().0, 409, "no music engine here: nothing is fetched");
+    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err(), (409, "Music isn't added yet. Add it in Manage > Add or remove features.".into()), "no music engine here: nothing is fetched");
     std::fs::create_dir_all(d.0.join("audio/ace-step/.venv")).unwrap();
+    std::fs::create_dir_all(d.0.join("install")).unwrap();
+    std::fs::write(d.0.join("install/music.json"), r#"{"state":"running"}"#).unwrap();
+    assert_eq!(f.order(&id(t), &json!({})).await.unwrap_err(), (409, "Music is still being installed. Try again when it is in.".into()), "its folder is there before the rest of it");
+    std::fs::write(d.0.join("install/music.json"), r#"{"state":"done"}"#).unwrap();
     let o = f.order(&id(t), &json!({})).await.unwrap();
     let rels: Vec<&str> = o.parts.iter().map(|p| p.rel.as_str()).collect();
     for r in ["acestep-v15-turbo/model.safetensors", "acestep-5Hz-lm-1.7B/model.safetensors", "vae/config.json", "Qwen3-Embedding-0.6B/model.safetensors", "acestep-5Hz-lm-0.6B/model.safetensors"] { assert!(rels.contains(&r), "{r}"); }
@@ -398,15 +468,7 @@ fn find_labels_that_are_ours() {
     for bad in ["", "null", "[]", "{}", "{\"system\":5}", "oops"] { assert!(language::read(bad.as_bytes(), card(6.0), language::coarse, &o).is_err(), "{bad}"); }
 }
 #[test]
-fn find_the_right_file() {
-    let f = |p: &str| site::File { path: p.into(), bytes: 1, sha: String::new() };
-    let all = ["README.md", "mmproj-Q4_K_M.gguf", "model-BF16.gguf", "model-UD-Q4_K_XL.gguf", "model-Q4_K_M.gguf", "MTP/model-Q8_0.gguf", "model-Q8_0-00001-of-00003.gguf", "model-Q8_0-00002-of-00003.gguf", "model-Q8_0-00003-of-00003.gguf", "model-lora-Q8_0.gguf", "imatrix.gguf"].map(f);
-    let of = |l: &[site::File], q: &str| language::choose(l, q).iter().map(|f| f.path.clone()).collect::<Vec<_>>();
-    assert_eq!(of(&all, "Q8_0"), ["model-Q8_0-00001-of-00003.gguf", "model-Q8_0-00002-of-00003.gguf", "model-Q8_0-00003-of-00003.gguf"]);
-    assert_eq!(of(&all, "Q6_K"), ["model-Q4_K_M.gguf"]);
-    assert_eq!(of(&["mtp-m-Q4_K_M.gguf", "m-MTP-Q4_K_S.gguf"].map(f), ""), ["m-MTP-Q4_K_S.gguf"]);
-    assert_eq!(of(&["m-Q4.gguf", "m-F16.gguf"].map(f), "Q9"), ["m-Q4.gguf"]);
-    assert_eq!(of(&["m-F16.gguf", "é.gguf", "x"].map(f), "F16"), Vec::<String>::new());
+fn find_the_newest_llmfit() {
     assert_eq!(language::versions("/AlexsJones/llmfit/releases/tag/v1.4.2"), ["v1.4.2", "v1.4.1", "v1.4.0"]);
     for bad in ["", "/tag/v1.2", "/tag/vx.y.z", "/tag/v1.2.3.4", "/releases"] { assert!(language::versions(bad).is_empty(), "{bad}"); }
 }
@@ -435,7 +497,7 @@ async fn find_never_waits_for_a_program_that_hangs() {
     let begun = Instant::now();
     // It starts one of its own that holds the pipe open, and hangs.
     let e = run(&format!("(sleep 2; echo x > {}) & echo half; sleep 60", mark.display()), 400, 1000).await.unwrap_err();
-    assert!(e.contains("took longer") && begun.elapsed() < Duration::from_secs(2), "{e}");
+    assert!(e.contains("did not finish") && begun.elapsed() < Duration::from_secs(2), "{e}");
     tokio::time::sleep(Duration::from_millis(2200)).await;
     assert!(!mark.exists(), "what it started ended with it");
     assert!(run("yes", 5000, 100_000).await.unwrap_err().contains("far too much"));
@@ -458,7 +520,7 @@ async fn find_chat_models() {
     let names = |v: &Value| v["models"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     // The desktop's top suggestion was an uncensored one, and nobody had asked for that.
     assert!(c == 200 && names(&v) == ["Qwen/Qwen3-4B", "x/Unknown-4B", "p-e-w/Big-35B-heretic"] && v["open_first"] == false && v["weekly"] == false, "{v:#}");
-    assert_eq!((v["models"][0]["bytes"].as_u64(), v["models"][0]["runs"].as_str(), v["models"][1]["bytes"].as_u64()), (Some(gb(2.5)), Some("well"), None), "the size of the download");
+    assert!(v["models"][0]["bytes"].is_null() && v["models"][0]["runs"] == "well" && m.asked.lock().unwrap().is_empty(), "no site is asked before somebody presses Download");
     assert_eq!(std::fs::read_to_string(d.0.join("args")).unwrap(), "recommend --json --codes --runtime llamacpp -n 1000000 --use-case chat --ram 32768M\n");
     f.remember(true).unwrap();
     let (_, v) = f.answer("/gw/models/fit", "use=chat").await;

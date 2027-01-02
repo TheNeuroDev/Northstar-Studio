@@ -58,7 +58,12 @@ impl Room {
             "no" => None,
             "gpu" if card.vendor != Vendor::None => Some(
                 // Inside the processor: what it uses is gone from the rest. Split, so that nothing is counted twice.
-                if card.vendor == Vendor::Amd && card.memory < SMALL && ram > 0 { let own = (ram / 2).min(SHARED + SCREEN + SHARED / 20); Room { card: own, ram: ram - own } } else { Room { card: card.memory, ram } }),
+                if card.vendor == Vendor::Amd && card.memory < SMALL && ram > 0 {
+                    // What Windows and Northstar need goes off once, before the rest is split. A little stays for the engine itself.
+                    let free = ram.saturating_sub(SYSTEM);
+                    let own = (ram / 2).min(SHARED).min(free.saturating_sub(GB));
+                    if own == 0 { Room { card: 0, ram } } else { Room { card: (own + SCREEN) * 20 / 19, ram: free - own + SYSTEM } }
+                } else { Room { card: card.memory, ram } }),
             _ => Some(Room { card: 0, ram }),
         }
     }
@@ -78,7 +83,7 @@ pub struct Fits { pub runs: Runs, /// What it takes on the card at its fullest m
     pub why: String }
 
 fn say(b: u64) -> String { let g = b as f64 / GB as f64; if g < 9.95 { format!("{g:.1} GB") } else { format!("{g:.0} GB") } }
-fn too_much(ram: u64, room: Room) -> Fits { Fits { runs: Runs::No, card: 0, ram, why: format!("It needs about {} of this computer's memory, and about {} can be free for it.", say(ram), say(room.in_ram())) } }
+fn too_much(ram: u64, room: Room) -> Fits { Fits { runs: Runs::No, card: 0, ram, why: format!("Requires about {} of RAM. About {} can be made available.", say(ram), say(room.in_ram())) } }
 
 /// `work`: what the engine needs beside the model while it draws, in bytes.
 pub fn picture(room: Room, s: Stages, work: u64) -> Fits {
@@ -88,19 +93,19 @@ pub fn picture(room: Room, s: Stages, work: u64) -> Fits {
     let have = room.on_card();
     if ram > room.in_ram() { return Fits { card, ..too_much(ram, room) }; }
     let f = |runs, why: &str| Fits { runs, card, ram, why: why.into() };
-    if room.card == 0 { return if s.main + work <= BY_PROCESSOR { f(Runs::Slowly, "There is no graphics card for it, so the processor does the work. That takes minutes.") } else { f(Runs::No, "It is too much work for a processor without a graphics card.") }; }
-    if card <= have { f(Runs::Well, "Each part of it fits on your graphics card when its turn comes.") }
+    if room.card == 0 { return if s.main + work <= BY_PROCESSOR { f(Runs::Slowly, "No supported GPU. Runs on the CPU and takes several minutes.") } else { f(Runs::No, "Requires a GPU.") }; }
+    if card <= have { f(Runs::Well, "Each component fits in VRAM when loaded in turn.") }
     // The model can come in pieces, the room to draw in can't.
-    else if work <= have && card <= have.saturating_mul(PIECES) { f(Runs::Slowly, "It is bigger than your graphics card, so it is brought there piece by piece.") }
-    else { f(Runs::No, "It is far too big for your graphics card.") }
+    else if work <= have && card <= have.saturating_mul(PIECES) { f(Runs::Slowly, "Exceeds VRAM. Layers are streamed to the GPU.") }
+    else { f(Runs::No, "Far exceeds the available VRAM.") }
 }
 /// Voice and music: all of it is on the card at once.
 pub fn together(room: Room, all: u64, work: u64) -> Fits {
     let (card, ram, have) = (all + work, all + SERVER, room.on_card());
     if ram > room.in_ram() { return Fits { card, ..too_much(ram, room) }; }
     let f = |runs, why: &str| Fits { runs, card, ram, why: why.into() };
-    if room.card == 0 { return if card <= BY_PROCESSOR { f(Runs::Slowly, "There is no graphics card for it, so the processor does the work.") } else { f(Runs::No, "It is too much work for a processor without a graphics card.") }; }
-    if card <= have { f(Runs::Well, "All of it fits on your graphics card.") } else if card <= have.saturating_mul(LENT) { f(Runs::Slowly, "It is bigger than your graphics card, so parts of it wait in the computer's memory.") } else { f(Runs::No, "It is far too big for your graphics card.") }
+    if room.card == 0 { return if card <= BY_PROCESSOR { f(Runs::Slowly, "No supported GPU. Runs on the CPU.") } else { f(Runs::No, "Requires a GPU.") }; }
+    if card <= have { f(Runs::Well, "Fits entirely in VRAM.") } else if card <= have.saturating_mul(LENT) { f(Runs::Slowly, "Exceeds VRAM. Partly offloaded to RAM.") } else { f(Runs::No, "Far exceeds the available VRAM.") }
 }
 
 /// How the numbers that a model keeps of the talk so far are packed (kv_type).
@@ -148,6 +153,8 @@ pub fn needs(h: &Head, w: Way) -> Needs {
 pub struct Context { pub ctx: u64, pub name: &'static str, /// Of a book.
     pub pages: u64, pub best: bool, pub fits: Fits }
 impl Context { pub fn write(&self) -> serde_json::Value { let mut v = serde_json::json!({ "ctx": self.ctx, "name": self.name, "pages": self.pages, "runs": self.fits.runs.word() }); if self.best && let Some(o) = v.as_object_mut() { o.insert("best".into(), true.into()); } v } }
+/// For a computer on which none of the usual lengths runs: the longer one first.
+const SMALLER: [(u64, &str); 2] = [(16_384, "Small"), (8_192, "Tiny")];
 const LENGTHS: [(u64, &str); 3] = [(32_768, "Short"), (65_536, "Medium"), (131_072, "Long")];
 /// The lengths that make sense for this model on this computer. The longest one that runs well is the best one, and its label is the
 /// model's. There is always one, also when nothing runs here: a person can try it anyway. `eyes`: the size of its file for pictures, or 0.
@@ -155,6 +162,9 @@ pub fn contexts(room: Room, h: &Head, eyes: u64) -> Vec<Context> {
     let of = |ctx: u64, name| Context { ctx, name, pages: (ctx * 50).div_ceil(32_768), best: false, fits: chat(room, h, eyes, Way::usual(ctx)) };
     let mut l: Vec<Context> = LENGTHS.iter().filter(|(n, _)| h.ctx == 0 || *n <= h.ctx).map(|(n, t)| of(*n, t)).collect();
     if l.is_empty() { l.push(of(h.ctx, "Short")); }
+    // Everybody can have at least a small model: where none of the usual lengths runs at all, a shorter one may.
+    let how = |c: &Context| match c.fits.runs { Runs::Well => 0, Runs::Slowly => 1, Runs::No => 2 };
+    if l.iter().all(|c| c.fits.runs == Runs::No) { for (n, t) in SMALLER.iter().filter(|(n, _)| h.ctx == 0 || *n < h.ctx) { let c = of(*n, t); if l.first().is_none_or(|f| how(&c) < how(f)) { l.insert(0, c); } } }
     if l.iter().any(|c| c.fits.runs != Runs::No) { l.retain(|c| c.fits.runs != Runs::No); } else { l.truncate(1); }
     let best = l.iter().rposition(|c| c.fits.runs == Runs::Well).unwrap_or(0);
     if let Some(c) = l.get_mut(best) { c.best = true; }
@@ -170,9 +180,9 @@ pub fn chat(room: Room, h: &Head, eyes: u64, w: Way) -> Fits {
         // twice as quick to be called well, and only the short talk is promised: a long one takes many minutes to read.
         let ram = whole + all.ram_work + SERVER;
         let word = per_word(h, h.bytes());
-        return if ram > room.in_ram() || word * LEAST > READS { if ram > room.in_ram() { too_much(ram, room) } else { Fits { runs: Runs::No, card: 0, ram, why: "There is no graphics card for it, and it is too big for the processor alone.".into() } } }
-            else if word * WELL * 2 <= READS && w.ctx <= 32_768 { Fits { runs: Runs::Well, card: 0, ram, why: "It is small enough for the processor, which does the work without a graphics card.".into() } }
-            else { Fits { runs: Runs::Slowly, card: 0, ram, why: "There is no graphics card for it, so the processor does the work.".into() } };
+        return if ram > room.in_ram() || word * LEAST > READS { if ram > room.in_ram() { too_much(ram, room) } else { Fits { runs: Runs::No, card: 0, ram, why: "No supported GPU, and too large for the CPU alone.".into() } } }
+            else if word * WELL * 2 <= READS && w.ctx <= 32_768 { Fits { runs: Runs::Well, card: 0, ram, why: "Small enough to run on the CPU without a GPU.".into() } }
+            else { Fits { runs: Runs::Slowly, card: 0, ram, why: "No supported GPU. Runs on the CPU.".into() } };
     }
     let have = room.on_card().saturating_sub(CUDA + look);
     // As many layers as fit keep their experts on the card.
@@ -182,18 +192,18 @@ pub fn chat(room: Room, h: &Head, eyes: u64, w: Way) -> Fits {
     let over = n.card().saturating_sub(have);
     let (card, ram) = (n.card() - over + look + CUDA, n.ram + n.ram_work + over + SERVER);
     if ram > room.in_ram() { return Fits { card, ..too_much(ram, room) }; }
-    if over == 0 && aside == 0 { return Fits { runs: Runs::Well, card, ram, why: "All of it fits on your graphics card.".into() }; }
+    if over == 0 && aside == 0 { return Fits { runs: Runs::Well, card, ram, why: "Fits entirely in VRAM.".into() }; }
     // Little of a plain model is left over (a layer or two of a 4B model on a 6 GB card): the memory gives that in no time.
-    if aside == 0 && !h.is_mixture() && over * WELL * 2 <= READS && over <= room.card / 20 { return Fits { runs: Runs::Well, card, ram, why: "Nearly all of it fits on your graphics card, and the small rest works from memory.".into() }; }
+    if aside == 0 && !h.is_mixture() && over * WELL * 2 <= READS && over <= room.card / 20 { return Fits { runs: Runs::Well, card, ram, why: "Almost entirely in VRAM, with a small part in RAM.".into() }; }
     let experts: u64 = h.layers.iter().take(aside).map(|l| l.experts).sum();
     let word = per_word(h, experts) + over;
     // A mixture asks only a few of its experts for each word, so the memory can keep up, if it holds them with room to spare. But a long
     // question is read with nearly all of them. On the desktop, with under a third of the model on the card, 8,000 words took half a minute: that
     // is not called well.
     let easily = over == 0 && ram <= room.in_ram() / 5 * 3 && n.weights >= h.bytes() / 3;
-    if easily && word * WELL <= READS { return Fits { runs: Runs::Well, card, ram, why: "Most of the work happens on your graphics card, and the rest of it fits easily in memory.".into() }; }
-    if word * LEAST > READS { return Fits { runs: Runs::No, card, ram, why: "Too much of it is left over for the computer's memory, which is slow.".into() }; }
-    Fits { runs: Runs::Slowly, card, ram, why: "It is bigger than your graphics card, so part of it works from the computer's memory, which is slower.".into() }
+    if easily && word * WELL <= READS { return Fits { runs: Runs::Well, card, ram, why: "Mostly computed on the GPU. The remainder fits in RAM.".into() }; }
+    if word * LEAST > READS { return Fits { runs: Runs::No, card, ram, why: "A large part runs from RAM, which is slow.".into() }; }
+    Fits { runs: Runs::Slowly, card, ram, why: "Exceeds VRAM. Part of the model runs from RAM, which is slower.".into() }
 }
 /// How much of these bytes is read for one word: of the experts only those that are asked.
 fn per_word(h: &Head, bytes: u64) -> u64 {
@@ -205,14 +215,16 @@ fn per_word(h: &Head, bytes: u64) -> u64 {
 /// file's head before somebody relies on it. `billions`: its numbers, `active`: those of them that a word uses (A3B: 3), or 0.
 pub fn guess(bytes: u64, billions: f64, active: f64, ctx: u64) -> Head {
     let b = if billions.is_finite() && billions > 0.0 { billions } else { bytes as f64 / 0.6e9 };
-    let layers = if b < 6.0 { 36 } else if b < 20.0 { 40 } else if b < 45.0 { 48 } else { 80 };
+    // The small ones are shorter: 16 to 28 layers. The longest of them stands for all, so that no label promises too much.
+    let small = b < 3.5;
+    let layers = if small { 28 } else if b < 6.0 { 36 } else if b < 20.0 { 40 } else if b < 45.0 { 48 } else { 80 };
     let mix = active.is_finite() && active > 0.0 && active < b * 0.7;
     // Numbers kept for each word, by layer: 2 x 1024 in most plain models, half of that in mixtures.
     let kept = if mix { 512 } else { 1024 };
-    let words = bytes / 30;
+    let words = bytes / if small { 12 } else { 30 };
     let body = bytes.saturating_sub(2 * words) / layers;
     let experts = if mix { body / 10 * 9 } else { 0 };
-    let embd = if b < 6.0 || mix { 2560 } else if b < 45.0 { 4608 } else { 8192 };
+    let embd = if small { 2048 } else if b < 6.0 || mix { 2560 } else if b < 45.0 { 4608 } else { 8192 };
     Head { ctx, embd, heads: 32, ff: if mix { 0 } else { embd * 4 }, ff_expert: if mix { 1024 } else { 0 }, experts: if mix { (b / active * 8.0) as u64 } else { 0 }, experts_used: if mix { 8 } else { 0 }, keys: vec![kept; layers as usize], values: vec![kept; layers as usize], layers: vec![Layer { weights: body - experts, experts, looks_back: true, state: false }; layers as usize], words, words_out: words, parts: 1, ..Head::default() }
 }
 #[cfg(test)]

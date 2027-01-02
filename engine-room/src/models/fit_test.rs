@@ -111,7 +111,7 @@ fn a_small_card_gets_picture_models() {
     }
     // Ten bytes too many on the card is slower, not impossible. Too much for the memory is.
     assert_eq!((picture(room(6.0, 8.0), stages(2.5, 3.9, 0.33), gb(1.5)).runs, picture(room(4.0, 32.0), stages(3.7, 9.0, 0.25), gb(5.0)).runs), (No, No));
-    assert!(picture(room(6.0, 8.0), stages(2.5, 3.9, 0.33), gb(1.5)).why.starts_with("It needs about 7.3 GB of this computer's memory, and about 3.0 GB can be free"));
+    assert!(picture(room(6.0, 8.0), stages(2.5, 3.9, 0.33), gb(1.5)).why.starts_with("Requires about 7.3 GB of RAM. About 3.0 GB can be made available"));
     // Without a card: small ones take minutes, a film would take a day.
     assert_eq!([(1.6, 2.6, 1.5), (3.7, 9.0, 5.0)].map(|(t, m, w)| picture(room(0.0, 32.0), stages(t, m, 0.3), gb(w)).runs), [Slowly, No]);
     // The memory can't be read: the card alone decides.
@@ -202,6 +202,27 @@ fn what_each_feature_can_use() {
     assert_eq!(of(Vendor::None, 0.0, "chat"), Some((0, 32)));
     // Inside the processor: one memory for both, counted once.
     let r = Room::of(&c(Vendor::Amd, 0.5), ram, "chat").unwrap();
-    assert_eq!((r.card + r.ram, r.card >> 30), (ram, 6));
+    // What Windows and Northstar need goes off once: 8 GB leave 3, of which 2 are for the model.
+    assert_eq!((r.on_card() >> 20, (r.on_card() + r.in_ram() + SYSTEM) >> 20), (6144, 32 << 10));
+    let small = Room::of(&c(Vendor::Amd, 0.5), gb(8.0), "chat").unwrap();
+    assert_eq!((small.on_card() >> 20, small.in_ram() >> 20), (2048, 1024));
+    assert_eq!(chat(small, &guess(gb(0.75), 1.2, 0.0, 131_072), 0, Way::usual(8192)).runs, Runs::Well);
+    assert_eq!(Room::of(&c(Vendor::Amd, 0.5), gb(4.0), "chat").unwrap(), Room { card: 0, ram: gb(4.0) });
     assert_eq!((chat(r, &made().remove(0).1.read(), 0, Way::usual(8192)).runs, chat(r, &made().remove(2).1.read(), 0, Way::usual(8192)).runs), (Runs::Well, Runs::Slowly));
+}
+
+/// Everybody can run at least a small model (decided Dec 29): 8 GB of memory and no graphics card, or one inside the processor.
+#[test]
+fn a_small_computer_gets_small_models() {
+    let none = room(0.0, 8.0);
+    let show = |r: Room, bytes: f64, b: f64, ctx: u64| contexts(r, &guess(gb(bytes), b, 0.0, ctx), 0).into_iter().map(|c| (c.name, c.fits.runs.word(), c.best)).collect::<Vec<_>>();
+    for (bytes, b, ctx) in [(0.6, 0.6, 40_960), (0.75, 1.24, 131_072), (1.1, 1.7, 40_960)] { let l = show(none, bytes, b, ctx); assert!(l.iter().any(|c| c.1 == "well" && c.2) && matches!(l[0].0, "Tiny" | "Small"), "{b}: {l:?}"); }
+    assert_ne!(show(none, 1.9, 3.2, 131_072)[0].1, "no", "3B: slowly, but it runs");
+    assert_eq!(show(none, 4.9, 8.0, 131_072), [("Short", "no", true)], "8B is too much for it at any length");
+    let inside = Room::of(&Card { vendor: Vendor::Amd, name: "made up".into(), memory: gb(0.5), uuid: String::new(), more: false }, gb(8.0), "chat").unwrap();
+    assert!(show(inside, 0.75, 1.24, 131_072).iter().any(|c| c.1 == "well"), "{:?}", show(inside, 0.75, 1.24, 131_072));
+    // A computer that is strong enough for the usual lengths is offered no shorter ones.
+    assert!(show(room(12.0, 32.0), 5.0, 8.0, 131_072).iter().all(|c| !matches!(c.0, "Tiny" | "Small")));
+    // A 4 GB card: these said "slowly", because the guess took them for longer models than they are.
+    for (bytes, b) in [(0.6, 0.6), (0.75, 1.24), (1.1, 1.7)] { let l = show(room(4.0, 8.0), bytes, b, 131_072); assert!(l.iter().any(|c| c.0 == "Short" && c.1 == "well"), "{b}: {l:?}"); }
 }

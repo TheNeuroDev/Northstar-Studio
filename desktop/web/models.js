@@ -51,7 +51,7 @@ const Models = (() => {
 
   async function load() {
     try { data = await req('/gw/models'); render(); }
-    catch (e) { $('#mdStorage').replaceChildren(el('div', 'ag-empty', 'Could not reach your computer: ' + e.message)); }
+    catch (e) { $('#mdStorage').replaceChildren(el('div', 'ag-empty', 'The PC is unreachable: ' + e.message)); }
     // Only without the stream (an older server): asking again while something downloads.
     const busy = !live && data && (data.downloads || []).some(d => d.state ? Down.open(d) : d.status === 'running');
     clearTimeout(poll); if (busy && sheet.open && !document.hidden) poll = setTimeout(load, 2000);
@@ -79,27 +79,27 @@ const Models = (() => {
   // The downloads. Each row stays the same element while its numbers change once a second, so a button keeps the focus and its
   // "Press again to stop". Which buttons there are: the server's `can`. A download of an older server has only Cancel.
   const Down = (() => {
-    const box = $('#mdDownloads'), rows = new Map(), says = el('div', 'sr-only'), note = el('small', 'md-note', 'The connection to your computer dropped. Trying again…');
+    const box = $('#mdDownloads'), rows = new Map(), says = el('div', 'sr-only'), note = el('small', 'md-note', 'Connection to the PC lost. Reconnecting…');
     says.setAttribute('role', 'status'); sheet.append(says);
     const OPEN = ['waiting', 'looking', 'getting', 'checking', 'finishing'], NAMES = { chat: 'Chat', code: 'Code' };
-    const ACTS = { pause: ['Pause', 'Pausing…'], 'go-on': ['Go on', 'Going on…'], stop: ['Stop', 'Stopping…'], clear: ['Clear', 'Clearing…'] };
-    const open = d => OPEN.includes(d.state), of = d => d.bytes ? (d.have ? `${size(d.have)} of ` : '') + size(d.bytes) : d.have ? size(d.have) + ' so far' : '';
-    const left = s => s < 60 ? 'less than a minute left' : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${Math.round(s / 3600)} hours left`;
+    const ACTS = { pause: ['Pause', 'Pausing…'], 'go-on': ['Resume', 'Resuming…'], stop: ['Cancel', 'Cancelling…'], clear: ['Clear', 'Clearing…'] };
+    const open = d => OPEN.includes(d.state), of = d => d.bytes ? (d.have ? `${size(d.have)} of ` : '') + size(d.bytes) : d.have ? size(d.have) + ' downloaded' : '';
+    const left = s => s < 60 ? 'less than a minute left' : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${Math.round(s / 3600)} h left`;
     const dot = (...bits) => bits.filter(Boolean).join(' · ');
     function words(d) {
       if (!d.state) return d.status === 'running' ? d.stage : d.status === 'done' ? 'Downloaded' : (d.error || d.status);
-      if (d.trying && open(d)) return dot(`${d.trying.why || 'The connection dropped.'} It tries again by itself.`, of(d));
+      if (d.trying && open(d)) return dot(`${d.trying.why || 'Connection lost.'} Retrying automatically.`, of(d));
       const use = (d.use || []).map(u => NAMES[u]).filter(Boolean).join(' and ');
       switch (d.state) {
-        case 'waiting': return dot('Waiting for its turn', of(d));
-        case 'looking': return 'Checking its size and the free space';
+        case 'waiting': return dot('Queued', of(d));
+        case 'looking': return 'Checking file size and free space';
         case 'getting': return dot(of(d) || 'Starting', d.speed ? size(d.speed).replace(/\.\d(?= MB)/, '') + ' a second' : '', d.left != null ? left(d.left) : '', d.files > 1 && d.file ? `file ${d.file} of ${d.files}` : '');
-        case 'checking': return 'Checking that all of it arrived whole';
-        case 'finishing': return 'Setting it up';
+        case 'checking': return 'Verifying the download';
+        case 'finishing': return 'Installing';
         case 'done': return use ? `Ready for ${use}` : 'Ready';
-        case 'paused': return dot('Paused', of(d));
-        case 'failed': return `${d.why || d.error || 'It did not finish.'}${d.have && (d.can || []).includes('go-on') ? ` What has arrived is kept (${of(d)}).` : ''}`;
-        case 'stopped': return 'Stopped. What had arrived is deleted.';
+        case 'paused': return dot(d.code === 'offline' ? 'Paused by Offline first' : 'Paused', of(d));
+        case 'failed': return `${d.why || d.error || 'The download failed.'}${d.have && (d.can || []).includes('go-on') ? ` Downloaded data is kept (${of(d)}).` : ''}`;
+        case 'stopped': return 'Cancelled. Downloaded data was deleted.';
         default: return d.stage || d.state;
       }
     }
@@ -123,7 +123,7 @@ const Models = (() => {
           let b = [...acts.children].find(x => x.dataset.act === k);
           if (!b) { b = el('button', 'btn'); b.type = 'button'; b.dataset.act = k; b.onclick = () => press(k); }
           if (acts.children[i] !== b) acts.insertBefore(b, acts.children[i] || null);
-          const text = k === 'cancel' ? 'Cancel' : r.busy === k ? ACTS[k][1] : k === 'stop' && r.armed ? 'Press again to stop' : ACTS[k][0];
+          const text = k === 'cancel' ? 'Cancel' : r.busy === k ? ACTS[k][1] : k === 'stop' && r.armed ? 'Press again to cancel' : ACTS[k][0];
           if (b.textContent !== text) b.textContent = text;
           b.setAttribute('aria-disabled', !!r.busy); b.classList.toggle('armed', k === 'stop' && !!r.armed); b.setAttribute('aria-label', `${text}${k === 'cancel' ? '' : ': ' + d.name}`);
         });
@@ -133,7 +133,7 @@ const Models = (() => {
         if (r.busy) return;
         if (k === 'cancel') { post('/gw/models/cancel', { task: r.d.id }).then(load, e => toast(e.message, 'error')); return; }
         // Stop deletes what had arrived, so it takes two presses.
-        if (k === 'stop' && !r.armed) { r.armed = setTimeout(() => { r.armed = 0; buttons(); }, 4000); buttons(); says.textContent = 'Press again to stop. What has arrived is deleted.'; return; }
+        if (k === 'stop' && !r.armed) { r.armed = setTimeout(() => { r.armed = 0; buttons(); }, 4000); buttons(); says.textContent = 'Press again to cancel. Downloaded data is deleted.'; return; }
         clearTimeout(r.armed); r.armed = 0; r.busy = k; buttons();
         try { await post(`/api/v1/downloads/${encodeURIComponent(r.d.id)}/${k}`); if (!live) load(); }
         catch (e) { toast(e.message, 'error', 5200); r.busy = ''; buttons(); return; }
@@ -141,7 +141,7 @@ const Models = (() => {
       }
       return r;
     }
-    const all = el('button', 'btn md-clear', 'Clear all that ended'); all.type = 'button';
+    const all = el('button', 'btn md-clear', 'Clear completed'); all.type = 'button';
     all.onclick = async () => { all.disabled = true; try { await post('/api/v1/downloads/clear'); if (!live) load(); } catch (e) { toast(e.message, 'error', 5200); } all.disabled = false; };
     let first = true;
     function draw(list) {
@@ -170,7 +170,7 @@ const Models = (() => {
     offs = [window.Live.on('downloads', v => {
       const now = v && Array.isArray(v.list) ? v.list : [], was = live || []; live = now; clearTimeout(poll); Down.draw(now);
       if (now.some(d => d.state === 'done' && was.some(x => x.id === d.id && x.state !== 'done'))) load();
-    }), window.Live.on('up', Down.line)];
+    }), window.Live.on('up', Down.line), window.Live.on('network', network)];
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && sheet.open && !live) load(); });
   // A model is often several files (split parts, a vision file, an image model's text encoder and VAE), so files are
@@ -199,11 +199,11 @@ const Models = (() => {
   }
   function list(box, files, k) {
     box.innerHTML = '';
-    if (!files.length) { box.append(el('div', 'ag-empty', 'None yet. Add one below.')); return; }
+    if (!files.length) { box.append(el('div', 'ag-empty', 'No models installed.')); return; }
     const all = groups(files, k), used = all.filter(g => g.used.size), idle = all.filter(g => !g.used.size);
     for (const g of used) box.append(group(g, k));
     if (idle.length) {
-      box.append(el('div', 'md-sub', `Not currently used · ${idle.length} model${idle.length === 1 ? '' : 's'} · ${size(idle.reduce((a, g) => a + g.files.reduce((b, f) => b + f.bytes, 0), 0))}`));
+      box.append(el('div', 'md-sub', `Unused · ${idle.length} model${idle.length === 1 ? '' : 's'} · ${size(idle.reduce((a, g) => a + g.files.reduce((b, f) => b + f.bytes, 0), 0))}`));
       for (const g of idle) box.append(group(g, k));
     }
   }
@@ -219,11 +219,11 @@ const Models = (() => {
       const inner = el('div', 'md-list');
       for (const p of e.parts) {
         const r = el('div', 'md-row'), pt = el('div', 'md-t'); pt.append(el('b', null, p.name), el('small', null, size(p.bytes)));
-        const del = el('button', 'icon-btn ag-rm', null); del.type = 'button'; del.innerHTML = IC.x; del.title = 'Delete (the engine downloads it again if it needs it)'; del.setAttribute('aria-label', 'Delete ' + p.name);
+        const del = el('button', 'icon-btn ag-rm', null); del.type = 'button'; del.innerHTML = IC.x; del.title = 'Delete (downloaded again on demand)'; del.setAttribute('aria-label', 'Delete ' + p.name);
         del.onclick = () => remove(del, null, null, p.name, { url: '/gw/models/engine-delete', body: { key: e.key, dir: p.dir } });
         r.append(pt, del); inner.append(r);
       }
-      inner.append(el('small', 'md-note', 'Its engine manages these files: one it needs and finds missing is downloaded again on its next start.'));
+      inner.append(el('small', 'md-note', 'These files are managed by the engine. Missing files are downloaded again at its next start.'));
       d.append(inner); box.append(d);
     }
   }
@@ -234,7 +234,7 @@ const Models = (() => {
     t.append(el('b', null, g.name), el('small', null, `${g.files.length} file${g.files.length === 1 ? '' : 's'} · ${size(bytes)}`));
     if (g.used.size) t.append(el('span', 'md-inuse', 'In use · ' + [...g.used].join(', ')));
     // A vision file only joins a model's group once Chat or Code has it attached, so this tag means "this model can see images".
-    if (g.files.some(f => f.vision) && g.files.some(f => !f.vision)) t.append(el('span', 'md-vision', 'can see images'));
+    if (g.files.some(f => f.vision) && g.files.some(f => !f.vision)) t.append(el('span', 'md-vision', 'image input'));
     const del = el('button', 'icon-btn ag-rm', null); del.type = 'button'; del.innerHTML = IC.x; del.title = 'Delete all its files'; del.setAttribute('aria-label', 'Delete ' + g.name);
     del.onclick = e => { e.preventDefault(); remove(del, g.files.map(f => f.path), k, g.name); };
     s.append(t, del); d.append(s);
@@ -243,8 +243,9 @@ const Models = (() => {
   }
   function fileRow(f, k) {
     const row = el('div', 'md-row'), t = el('div', 'md-t');
-    const tags = [size(f.bytes), f.parts > 1 ? f.parts + ' parts' : '', f.vision ? 'vision projector' : '', f.complete ? '' : 'not marked complete'].filter(Boolean).join(' · ');
+    const tags = [size(f.bytes), f.parts > 1 ? f.parts + ' parts' : '', f.vision ? 'vision projector' : '', f.complete ? '' : 'incomplete'].filter(Boolean).join(' · ');
     t.append(el('b', null, f.path.replace(/-00001-of-\d{5}(?=\.gguf$)/, '')), el('small', null, tags));   // a split model counts as one: the tags say how many parts
+    if (f.runs) t.append(Suggest.label(f.runs, f.why).box);   // from the model's own file; an older server doesn't say it
     if (f.used.length) { const u = el('div', 'md-used'); for (const x of f.used) u.append(el('span', null, x)); t.append(u); }
     row.append(t);
     const acts = el('div', 'md-acts');
@@ -252,12 +253,12 @@ const Models = (() => {
       const label = role === 'chat' ? 'Chat' : 'Code';
       if (f.used.includes(label)) continue;
       const b = el('button', 'btn', 'Use for ' + label); b.type = 'button';
-      b.onclick = async () => { try { const r = await post('/gw/models/use', { role, path: f.path }); toast(`${label} model: ${r.name}. It loads next time ${label} starts.`, 'ok', 3600); load(); } catch (e) { toast(e.message, 'error'); } };
+      b.onclick = async () => { try { const r = await post('/gw/models/use', { role, path: f.path }); toast(`${label} model: ${r.name}. Loaded at the next start of ${label}.`, 'ok', 3600); load(); } catch (e) { toast(e.message, 'error'); } };
       acts.append(b);
     }
     if (k === 'image' && /^upscale_models\/[^/]+\.(pth|safetensors)$/i.test(f.path) && f.complete && !f.used.includes('Upscale')) {   // your own upscaler, or one picked before
       const b = el('button', 'btn', 'Use for Upscale'); b.type = 'button';
-      b.onclick = async () => { try { const r = await post('/gw/models/use', { role: 'upscale', path: f.path }); toast(`Upscale uses ${r.name} from now on.`, 'ok', 3600); load(); } catch (e) { toast(e.message, 'error'); } };
+      b.onclick = async () => { try { const r = await post('/gw/models/use', { role: 'upscale', path: f.path }); toast(`Upscale now uses ${r.name}.`, 'ok', 3600); load(); } catch (e) { toast(e.message, 'error'); } };
       acts.append(b);
     }
     const ren = el('button', 'icon-btn', null); ren.type = 'button'; ren.innerHTML = IC.edit; ren.title = 'Rename'; ren.setAttribute('aria-label', 'Rename ' + f.path);
@@ -304,11 +305,14 @@ const Models = (() => {
     }
   }
   // Add: a download link, or a file from this device (streamed to the desktop with progress).
+  let off = false;   // Offline first: no suggestions and no links, only files. The stream says it; an older server never does.
+  const network = v => { const was = off; off = !!v && v.mode === 'offline'; if (was !== off) { syncAdd(); if (fit && !off) fit.reload(); } };
   function syncAdd() {
     for (const b of $$('#mdKind button')) b.setAttribute('aria-pressed', b.dataset.kind === kind);
     $('#mdFolderRow').hidden = kind !== 'image';
-    $('#mdFitBox').hidden = kind !== 'llm';   // llmfit rates Chat/Code (LLM) models only
-    $('#mdHfBrowse').hidden = kind !== 'llm';
+    $('#mdFitBox').hidden = off || kind !== 'llm';   // llmfit rates Chat/Code (LLM) models only
+    for (const id of ['#mdLinkT', '#mdLink']) $(id).hidden = off; $('#mdLinkOff').hidden = !off;
+    $('#mdHfBrowse').hidden = off || kind !== 'llm';
     $('#mdGo').disabled = !$('#mdUrl').value.trim();
   }
   for (const b of $$('#mdKind button')) b.onclick = () => { kind = b.dataset.kind; syncAdd(); };
@@ -318,7 +322,7 @@ const Models = (() => {
   $('#mdUrl').oninput = syncAdd;
   $('#mdGo').onclick = async () => {
     const b = $('#mdGo'); b.disabled = true; b.textContent = 'Starting…';
-    try { await post('/gw/models/download', { kind, url: $('#mdUrl').value.trim(), folder: kind === 'image' ? $('#mdFolder').value : '' }); $('#mdUrl').value = ''; toast('Download started. It keeps going if you close this.', 'ok', 3200); load(); }
+    try { await post('/gw/models/download', { kind, url: $('#mdUrl').value.trim(), folder: kind === 'image' ? $('#mdFolder').value : '' }); $('#mdUrl').value = ''; toast('Download started. Progress is shown above.', 'ok', 3200); load(); }
     catch (e) { toast(e.message, 'error', 5200); }
     b.textContent = 'Download'; syncAdd();
   };
@@ -363,7 +367,7 @@ const Models = (() => {
     $('#unDelete').checked = false; $('#unConfirm').value = ''; $('#unYes').disabled = true;
     un.showModal();
     let d;
-    try { d = await req('/gw/uninstall'); } catch (e) { $('#unLead').textContent = 'Could not reach your computer: ' + e.message; return; }
+    try { d = await req('/gw/uninstall'); } catch (e) { $('#unLead').textContent = 'The PC is unreachable: ' + e.message; return; }
     $('#unPlan').textContent = d.plan || ''; $('#unPlan').hidden = !d.plan;
     if (!d.here) { $('#unLead').textContent = 'Northstar can only be removed on the computer that runs it. On that computer, open Northstar and use this button, or run this in an administrator PowerShell:'; unCommand(d.command); return; }
     if (!d.admin) { $('#unLead').textContent = 'Northstar runs without administrator rights, so it can\'t remove itself from here. Run this in an administrator PowerShell on this computer, or double-click Uninstall.cmd in the repo:'; unCommand(d.command); return; }

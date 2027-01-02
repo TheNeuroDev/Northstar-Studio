@@ -24,7 +24,7 @@ async fn old(State(h): State<Heard>, r: Request) -> Response<Body> {
 struct Room { r: Root, to: PathBuf, door: Child, port: u16, heard: Heard, old: u16, site: Site }
 impl Drop for Room { fn drop(&mut self) { let _ = self.door.kill(); let _ = self.door.wait(); } }
 fn start(r: &Root, to: &std::path::Path, old: u16, site: &str) -> (Child, u16) {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&r.0).args(["--port", "0", "--beside", &old.to_string(), "--engines", "new", "--downloads", "new", "--data"]).arg(to).env("NORTHSTAR_TEST_SITE", site).stdout(Stdio::piped()).spawn().unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_northstar")).args(["serve", "--root"]).arg(&r.0).args(["--port", "0", "--beside", &old.to_string(), "--engines", "new", "--downloads", "new", "--data"]).arg(to).env("NORTHSTAR_TEST_SITE", site).env("NORTHSTAR_TEST_TAILSCALE", r.0.join("tailscale")).stdout(Stdio::piped()).spawn().unwrap();
     let (mut out, mut b) = (String::new(), [0u8; 1]);
     while !out.ends_with('\n') { if c.stdout.as_mut().unwrap().read(&mut b).unwrap() == 0 { break; } out.push(b[0] as char); }
     let port = out.trim().strip_prefix("listening on ").unwrap_or_else(|| panic!("{out}")).parse().unwrap();
@@ -48,10 +48,23 @@ async fn room() -> Room {
 impl Room {
     fn kill(&mut self) { self.door.kill().unwrap(); self.door.wait().unwrap(); }
     fn start(&mut self) { (self.door, self.port) = start(&self.r, &self.to, self.old, &self.site.at); }
-    async fn ask(&self, method: &str, path: &str, v: Value) -> (u16, Value) {
+    async fn ask(&self, method: &str, path: &str, v: Value) -> (u16, Value) { self.ask_as(&[], method, path, v).await }
+    /// The first messages of the stream.
+    #[cfg(unix)]
+    async fn stream(&self, h: &[(&str, &str)]) -> String {
+        let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
+        let mut q = Request::builder().uri(format!("http://127.0.0.1:{}/api/v1/live", self.port));
+        for (k, v) in h { q = q.header(*k, *v); }
+        let (mut b, mut t) = (c.request(q.body(Body::empty()).unwrap()).await.unwrap().into_body(), String::new());
+        while let Ok(Some(Ok(f))) = tokio::time::timeout(Duration::from_millis(700), b.frame()).await { t.push_str(&String::from_utf8_lossy(f.data_ref().unwrap())); if t.len() > 20_000 { break; } }
+        t
+    }
+    async fn ask_as(&self, h: &[(&str, &str)], method: &str, path: &str, v: Value) -> (u16, Value) {
         let own = format!("http://127.0.0.1:{}", self.port);
         let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
-        let r = c.request(Request::builder().method(method).uri(format!("{own}{path}")).header("origin", &own).header("content-type", "application/json").body(Body::from(Bytes::from(if v.is_null() { String::new() } else { v.to_string() }))).unwrap()).await.unwrap();
+        let mut q = Request::builder().method(method).uri(format!("{own}{path}")).header("origin", &own);
+        for (k, v) in h { q = q.header(*k, *v); }
+        let r = c.request(q.header("content-type", "application/json").body(Body::from(Bytes::from(if v.is_null() { String::new() } else { v.to_string() }))).unwrap()).await.unwrap();
         let code = r.status().as_u16();
         let b = r.into_body().collect().await.unwrap().to_bytes();
         (code, serde_json::from_slice(&b).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&b).into_owned())))
@@ -165,6 +178,10 @@ async fn bring_your_own_model() {
     assert_eq!(send("kind=image&folder=vae&name=v.pth", [b"PK".as_slice(), &[0; 100]].concat(), None).await, 200);
     assert!(m.file("image-models/vae/v.pth").is_some());
     for (q, b, code) in [("kind=llm&name=My+own%20model.gguf", head(), 409), ("kind=llm&name=x.exe", head(), 400), ("kind=llm&name=page.gguf", vec![b'<'; 500], 400), ("kind=other&name=x.gguf", head(), 400), ("kind=llm&name=", head(), 400), ("kind=llm&name=short.gguf", b"GGUF".to_vec(), 400)] { assert_eq!(send(q, b, None).await, code, "{q}"); }
+    // Half of a paused download lies there: that name is taken too.
+    std::fs::write(m.r.0.join("models/paused.gguf.part"), head()).unwrap();
+    assert_eq!((send("kind=llm&name=paused.gguf", head(), None).await, m.file("models/paused.gguf").is_none(), m.file("models/paused.gguf.part").is_some()), (409, true, true));
+    std::fs::remove_file(m.r.0.join("models/paused.gguf.part")).unwrap();
     assert_eq!(send("kind=llm&name=..%2F..%2Fconfig%2Fevil.gguf", head(), None).await, 200);
     assert!(m.file("models/evil.gguf").is_some() && m.file("config/evil.gguf").is_none());
     let left: Vec<String> = std::fs::read_dir(m.r.0.join("models")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("upload") || n.contains("short") || n.contains("page")).collect();
@@ -202,4 +219,181 @@ async fn a_pick_is_found_fetched_and_set_up() {
     assert_eq!(m.post("/api/v1/models/open", json!({ "open": true })).await.0, 200);
     assert_eq!(m.get("/gw/picker?feature=image").await["open_first"], true);
     assert_eq!((m.post("/api/v1/models/open", json!({ "open": "x" })).await.0, m.post("/api/v1/downloads", json!({ "pick": "made up" })).await.0, m.get("/gw/models/fit").await["installed"].clone()), (400, 404, json!(false)));
+}
+
+/// The same model file is brought in twice at once (two tabs, or pressed again while the first still runs).
+#[tokio::test(flavor = "multi_thread")]
+async fn check_the_same_upload_twice_at_once() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let m = room().await;
+    let bytes = |seed: u8| { let mut b = head(); b.extend((0..12_000_000usize).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))); b };
+    let send = async |b: Vec<u8>, wait: u64| {
+        let mut c = tokio::net::TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+        c.write_all(format!("POST /gw/models/upload?kind=llm&name=mine.gguf HTTP/1.1\r\nhost: 127.0.0.1:{0}\r\norigin: http://127.0.0.1:{0}\r\ncontent-length: {1}\r\nconnection: close\r\n\r\n", m.port, b.len()).as_bytes()).await.unwrap();
+        for p in b.chunks(200_000) { if c.write_all(p).await.is_err() { break; } tokio::time::sleep(Duration::from_millis(wait)).await; }
+        let mut s = String::new(); let _ = c.read_to_string(&mut s).await; s.lines().next().unwrap_or_default().to_string() + " " + s.rsplit("\r\n\r\n").next().unwrap_or_default()
+    };
+    let (a, b) = (bytes(1), bytes(2));
+    let (x, y) = tokio::join!(send(a.clone(), 30), async { tokio::time::sleep(Duration::from_millis(100)).await; send(b.clone(), 45).await });
+    println!("{x}\n{y}");
+    let f = m.file("models/mine.gguf");
+    println!("marked as whole: {}, bytes {:?}", m.file("models/mine.gguf.done").is_some(), f.as_ref().map(Vec::len));
+    assert!(x.contains("200"), "{x}");
+    assert!(f.is_some_and(|f| f == a), "the first one was told that its file is here whole, and it isn't that file");
+    assert!(y.contains("409") && y.contains("already being added"), "{y}");
+}
+/// Manage may not take away what is being fetched, and a file that came by hand while another one was brought in stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_coming_in_is_left_alone() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let m = room().await;
+    let (a, b) = (model(200_000, 1), model(900_000, 2));
+    for (n, b, slow) in [("m-00001-of-00002.gguf", &a, 0), ("m-00002-of-00002.gguf", &b, 10)] { m.site.put(&format!("/models.example/{n}"), Made { slow: Duration::from_millis(slow), ..Made::of(b) }); }
+    let get = async |n: &str| m.post("/gw/models/download", json!({ "kind": "llm", "url": format!("https://models.example/{n}"), "name": n, "group": "g1", "count": 2 })).await.1["id"].as_str().unwrap().to_string();
+    let id = get("m-00001-of-00002.gguf").await;
+    assert_eq!(get("m-00002-of-00002.gguf").await, id);
+    while m.see(&id).await["file"] != 2 { tokio::time::sleep(Duration::from_millis(10)).await; }
+    for (what, body) in [("delete", json!({ "kind": "llm", "paths": ["m-00001-of-00002.gguf"], "force": true })), ("rename", json!({ "kind": "llm", "path": "M-00001-of-00002.gguf", "to": "other" })), ("rename", json!({ "kind": "llm", "path": "m-00001-of-00002.gguf", "to": "other" }))] {
+        let (c, v) = m.post(&format!("/gw/models/{what}"), body).await;
+        assert!(c == 409 && v["error"].as_str().unwrap().contains("still downloading"), "{what}: {c} {v}");
+    }
+    m.state(&id, "done").await;
+    assert_eq!(m.file("models/m-00001-of-00002.gguf").unwrap(), a);
+    assert_eq!(m.post("/gw/models/delete", json!({ "kind": "llm", "paths": ["m-00001-of-00002.gguf"], "force": true })).await.0, 200);
+    // Somebody copies a file in while one of that name is being brought in.
+    let (sent, theirs) = ([head(), vec![7; 2_000_000]].concat(), [head(), vec![9; 5000]].concat());
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+    c.write_all(format!("POST /gw/models/upload?kind=llm&name=mine.gguf HTTP/1.1\r\nhost: 127.0.0.1:{0}\r\norigin: http://127.0.0.1:{0}\r\ncontent-length: {1}\r\nconnection: close\r\n\r\n", m.port, sent.len()).as_bytes()).await.unwrap();
+    c.write_all(&sent[..1_000_000]).await.unwrap();
+    while m.file("models/mine.gguf.upload").is_none() { tokio::time::sleep(Duration::from_millis(10)).await; }
+    std::fs::write(m.r.0.join("models/mine.gguf"), &theirs).unwrap();
+    c.write_all(&sent[1_000_000..]).await.unwrap();
+    let mut s = String::new();
+    let _ = c.read_to_string(&mut s).await;
+    assert!(s.starts_with("HTTP/1.1 409") && s.contains("mine.gguf already exists"), "{s}");
+    assert_eq!((m.file("models/mine.gguf").unwrap(), m.file("models/mine.gguf.upload").is_none(), m.file("models/mine.gguf.done").is_none()), (theirs, true, true));
+    // Cut off in the middle: nothing of it stays, and nothing is called whole.
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+    c.write_all(format!("POST /gw/models/upload?kind=llm&name=half.gguf HTTP/1.1\r\nhost: 127.0.0.1:{0}\r\norigin: http://127.0.0.1:{0}\r\ncontent-length: {1}\r\nconnection: close\r\n\r\n", m.port, sent.len()).as_bytes()).await.unwrap();
+    c.write_all(&sent[..1_000_000]).await.unwrap();
+    while m.file("models/half.gguf.upload").is_none() { tokio::time::sleep(Duration::from_millis(10)).await; }
+    drop(c);
+    while m.file("models/half.gguf.upload").is_some() { tokio::time::sleep(Duration::from_millis(10)).await; }
+    assert!(m.file("models/half.gguf").is_none() && m.file("models/half.gguf.done").is_none());
+}
+/// The program ends while a model is brought in: what stays, and does anybody see it?
+#[tokio::test(flavor = "multi_thread")]
+async fn check_half_an_upload_is_cleared_away() {
+    use tokio::io::AsyncWriteExt;
+    let mut m = room().await;
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", m.port)).await.unwrap();
+    c.write_all(format!("POST /gw/models/upload?kind=llm&name=big.gguf HTTP/1.1\r\nhost: 127.0.0.1:{0}\r\norigin: http://127.0.0.1:{0}\r\ncontent-length: 90000000\r\n\r\n", m.port).as_bytes()).await.unwrap();
+    c.write_all(&[head(), vec![7; 20_000_000]].concat()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    m.kill(); m.start();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let l = m.get("/gw/models").await;
+    let left: Vec<String> = std::fs::read_dir(m.r.0.join("models")).unwrap().map(|e| { let e = e.unwrap(); format!("{} {}", e.file_name().to_string_lossy(), e.metadata().unwrap().len()) }).collect();
+    assert!(!left.iter().any(|n| n.contains(".upload")) || l["llm"]["files"].to_string().contains("big"), "{left:?} stays, and Manage doesn't list it");
+}
+/// What is asked of the internet when a page only looks at Chat's suggestions, without a press.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn check_looking_at_suggestions_asks_nobody() {
+    use std::os::unix::fs::PermissionsExt;
+    let m = room().await;
+    let models: Vec<Value> = (0..8).map(|i| json!({ "name": format!("maker/Model-{i}B"), "parameter_count": "4B", "params_b": 4.0, "is_moe": false, "category": "Chat", "fit_level": "perfect", "run_mode": "gpu", "score": 90, "best_quant": "Q4_K_M", "context_length": 32768, "runnable": true, "capability_ids": [], "gguf_sources": [{ "repo": format!("maker/Model-{i}B-GGUF") }] })).collect();
+    let out = json!({ "system": { "gpu_name": "x", "gpu_vram_gb": 12, "total_ram_gb": 32, "backend": "CUDA" }, "models": models });
+    let p = m.r.0.join("tools/llmfit/llmfit"); std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(m.r.0.join("tools/llmfit/out.json"), out.to_string()).unwrap();
+    std::fs::write(&p, format!("#!/bin/sh\ncat '{}'\n", m.r.0.join("tools/llmfit/out.json").display())).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let l = m.get("/gw/models/fit").await;
+    println!("{} models, labels {:?}", l["models"].as_array().map_or(0, Vec::len), l["models"].as_array().unwrap().iter().map(|m| m["runs"].clone()).collect::<Vec<_>>());
+    let asked = m.site.asked.lock().unwrap().clone();
+    assert!(asked.is_empty(), "{} requests without a press: {asked:#?}", asked.len());
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_first_asks_nobody_and_connected_goes_on() {
+    let mut m = room().await;
+    let body = model(3_000_000, 9);
+    m.site.put(AT, Made { slow: Duration::from_millis(2), ..Made::of(&body) });
+    let a = m.get("/api/v1/network").await;
+    assert_eq!((&a["mode"], &a["changes"]), (&json!("connected"), &json!([{ "key": "links", "name": "Model links", "from": "available", "to": "files" }])), "{a}");
+    assert_eq!(m.post("/gw/models/fit/weekly", json!({ "on": true })).await.0, 200);
+    let id = m.post("/gw/models/download", json!({ "kind": "llm", "url": URL })).await.1["id"].as_str().unwrap().to_string();
+    while m.see(&id).await["have"].as_u64() == Some(0) { tokio::time::sleep(Duration::from_millis(10)).await; }
+    for v in [json!({}), json!({ "mode": "off" }), json!([]), json!({ "mode": true })] { assert_eq!(m.post("/api/v1/network", v.clone()).await.0, 400, "{v}"); }
+    assert_eq!(m.get("/api/v1/network").await["changes"], json!([{ "key": "picks", "name": "Weekly refresh of model recommendations", "from": "on", "to": "off" }, { "key": "links", "name": "Model links", "from": "available", "to": "files" }, { "key": "download", "name": "Some model", "from": "running", "to": "paused" }]));
+    let (c, a) = m.post("/api/v1/network", json!({ "mode": "offline" })).await;
+    assert_eq!((c, &a["mode"], &a["changes"]), (200, &json!("offline"), &json!([{ "key": "picks", "name": "Weekly refresh of model recommendations", "from": "off", "to": "on" }, { "key": "links", "name": "Model links", "from": "files", "to": "available" }, { "key": "download", "name": "Some model", "from": "paused", "to": "running" }])));
+    let d = m.see(&id).await;
+    assert!(d["state"] == "paused" && d["code"] == "offline" && d["have"].as_u64() > Some(0), "{d}");
+    m.kill(); m.start(); // it stands still after that too
+    let asked = m.site.asked.lock().unwrap().len();
+    assert_eq!(m.get("/gw/models/fit/weekly").await["weekly"], false);
+    for (method, path, v) in [("POST", "/gw/models/download".to_string(), json!({ "kind": "llm", "url": URL, "name": "b.gguf" })), ("POST", "/api/v1/downloads".into(), json!({ "pick": "x" })), ("POST", format!("/api/v1/downloads/{id}/go-on"), Value::Null), ("GET", "/gw/picker?feature=image".into(), Value::Null), ("GET", "/gw/models/fit".into(), Value::Null), ("GET", "/gw/models/hf?repo=a/b".into(), Value::Null), ("POST", "/gw/models/fit/catalog".into(), json!({})), ("POST", "/gw/models/fit/install".into(), json!({})), ("POST", "/gw/picker/install".into(), json!({ "id": "x" }))] {
+        let (c, a) = m.ask(method, &path, v).await;
+        assert_eq!((c, &a["code"]), (409, &json!("offline")), "{path}: {a}");
+    }
+    // A file of your own needs no internet.
+    assert!(m.get("/gw/models").await["llm"]["files"].is_array());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(m.site.asked.lock().unwrap().len(), asked, "nobody was asked");
+    assert_eq!(m.post("/api/v1/network", json!({ "mode": "connected" })).await.1["mode"], "connected");
+    assert_eq!(m.get("/gw/models/fit/weekly").await["weekly"], true);
+    m.state(&id, "done").await;
+    assert!(m.file("models/Some model.gguf").unwrap() == body);
+}
+/// Who asks: the owner at the computer, the owner's phone, somebody the owner let in, a device without an account.
+#[cfg(unix)]
+const WHO: [(&str, &[(&str, &str)]); 4] = [("owner", &[]), ("phone", &[("tailscale-user-login", "me@example.test"), ("x-forwarded-for", "203.0.113.5")]), ("friend", &[("tailscale-user-login", "friend@example.test"), ("x-forwarded-for", "203.0.113.6")]), ("nobody", &[("x-forwarded-for", "203.0.113.7")])];
+/// Every address that changes models or downloads, as each of them. A new one is closed by main.rs (`owners_only`) without being named there.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_owner_changes_models_and_downloads() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut m = room().await;
+    m.kill();
+    m.r.write("config/northstar.json", r#"{"allowedTailnetUsers":["friend@example.test"]}"#);
+    m.r.write("tailscale", "#!/bin/sh\necho '{\"BackendState\":\"Running\",\"Self\":{\"UserID\":7},\"User\":{\"7\":{\"LoginName\":\"me@example.test\"}}}'\n");
+    std::fs::set_permissions(m.r.0.join("tailscale"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    for n in ["mine", "used"] { std::fs::write(m.r.0.join(format!("models/{n}.gguf")), head()).unwrap(); std::fs::write(m.r.0.join(format!("models/{n}.gguf.done")), "").unwrap(); }
+    m.start();
+    let body = model(3_000_000, 12);
+    m.site.put(AT, Made { slow: Duration::from_millis(3), ..Made::of(&body) });
+    let id = m.post("/gw/models/download", json!({ "kind": "llm", "url": URL })).await.1["id"].as_str().unwrap().to_string();
+    let own = format!("/api/v1/downloads/{id}");
+    let all = ["/gw/models/download", "/gw/models/cancel", "/gw/models/use", "/gw/models/rename", "/gw/models/upload?kind=llm&name=x.gguf", "/gw/models/look?name=x.gguf&size=9", "/gw/models/label", "/gw/models/context", "/gw/models/engine-delete", "/gw/models/fit/install", "/gw/models/fit/catalog", "/gw/models/fit/weekly", "/gw/models/something-new", "/gw/picker/install", "/gw/picker/install-audio", "/gw/picker/skip", "/gw/install", "/gw/setup/remove", "/api/v1/downloads", "/api/v1/downloads/clear", "/api/v1/models/open", "/api/v1/models/something-new", "/api/v1/network", "/gw/models/delete"].map(String::from).into_iter()
+        .chain(["pause", "go-on", "stop", "clear"].map(|a| format!("{own}/{a}"))).chain(["/GW/Models/Delete", "/gw/%6Dodels/delete", "/gw//models/delete", "/gw/./models/delete", "/gw/x/../models/delete", "/gw%2Fmodels%2Fdelete", "/gw/x/%2e%2e/models/delete"].map(String::from)).collect::<Vec<_>>();
+    let gone = json!({ "kind": "llm", "paths": ["mine.gguf"], "force": true, "mode": "sideways" });
+    for (who, h) in &WHO[2..] {
+        for path in &all {
+            let (c, a) = m.ask_as(h, "POST", path, gone.clone()).await;
+            let odd = ["%", "//", "/."].iter().any(|o| path.contains(o)); // Part 5's front door reads no such spelling at all: 400, for everybody
+            assert!((c == 403 || (odd && c == 400)) && a["error"].is_string(), "{who} {path}: {c} {a}");
+        }
+        for path in ["/api/v1/connections"] { assert_eq!(m.ask_as(h, "GET", path, Value::Null).await.0, 403, "{who} {path}"); }
+    }
+    assert!(m.file("models/mine.gguf").is_some() && m.see(&id).await["state"] != "stopped", "nothing was touched");
+    // What the owner downloads, and from where, is the owner's: not in the lists, not in the stream, not in what the mode would change.
+    let (friend, phone) = (WHO[2].1, WHO[1].1);
+    for path in ["/api/v1/downloads", "/gw/models", "/api/v1/network"] {
+        let t = m.ask_as(friend, "GET", path, Value::Null).await;
+        assert!(t.0 == 200 && !t.1.to_string().contains("Some model"), "{path}: {t:?}");
+        assert!(m.ask_as(phone, "GET", path, Value::Null).await.1.to_string().contains("Some model"), "{path}");
+    }
+    assert!(m.stream(phone).await.contains("Some model") && !m.stream(friend).await.contains("Some model"));
+    // The owner's phone may do it all but take an engine's own files away; the computer itself may do that too.
+    for (who, h) in &WHO[..2] {
+        for path in all.iter().filter(|p| !p.contains("something-new") && !p.to_lowercase().contains("delete") && !p.contains("stop") && !p.contains("cancel") && !p.contains("clear")) {
+            let c = m.ask_as(h, "POST", path, json!({ "mode": "sideways" })).await.0;
+            assert!(c != 403, "{who} {path}: {c}");
+        }
+        let c = m.ask_as(h, "POST", "/gw/models/engine-delete", json!({ "key": "voice", "dir": "x" })).await.0;
+        assert_eq!(c == 403, *who == "phone", "{who}: {c}");
+    }
+    assert_eq!(m.ask_as(phone, "POST", "/gw/models/delete", gone).await.0, 200);
+    assert!(m.file("models/mine.gguf").is_none());
+    assert_eq!(m.ask_as(phone, "POST", &format!("{own}/stop"), Value::Null).await.0, 200);
 }

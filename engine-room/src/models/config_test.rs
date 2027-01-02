@@ -60,7 +60,7 @@ fn half_a_model_is_not_used() {
     h.set("chat-model.json", json!({ "gguf": "x" }));
     for f in ["B-00001-of-00003.gguf", "B-00003-of-00003.gguf"] { h.model(f); }
     h.eyes("E-mmproj.gguf");
-    for (rel, says) in [("B-00001-of-00003.gguf", "B-00002-of-00003.gguf"), ("gone.gguf", "not there"), ("E-mmproj.gguf", "no model"), ("../config/chat-model.json", "can't be used")] { assert!(use_model(&h.0, &card(), &["chat"], rel, None).unwrap_err().contains(says), "{rel}"); }
+    for (rel, says) in [("B-00001-of-00003.gguf", "B-00002-of-00003.gguf"), ("gone.gguf", "no longer exists"), ("E-mmproj.gguf", "not a model"), ("../config/chat-model.json", "Invalid file name")] { assert!(use_model(&h.0, &card(), &["chat"], rel, None).unwrap_err().contains(says), "{rel}"); }
     assert_eq!(h.get("chat-model.json"), json!({ "gguf": "x" }));
     h.model("B-00002-of-00003.gguf");
     assert_eq!(use_model(&h.0, &card(), &["chat", "code"], "B-00001-of-00003.gguf", None).unwrap(), "B");
@@ -108,4 +108,45 @@ fn llmfit_comes_out_of_its_zip() {
     let mut bad = zip.clone();
     bad[70] ^= 1;
     assert!(unzip(&bad, "llmfit.exe").is_none() && unzip(&zip, "other.exe").is_none());
+}
+
+#[test]
+fn the_engines_settings_name_their_folders() {
+    let h = Home::new();
+    let is = |k: &str, r: &str| named(&h.0, k, r);
+    assert!(!is("music", "vae/model.safetensors") && !is("voice", "turbo/x.pt"), "nothing is set up");
+    h.put("config/music.json", r#"{"dit":"acestep-v15-xl-turbo","lm":"acestep-5Hz-lm-0.6B"}"#);
+    h.put("config/voice.json", r#"{"dir":"turbo"}"#);
+    for r in ["vae/m.safetensors", "Qwen3-Embedding-0.6B/m.safetensors", "acestep-v15-turbo/m.safetensors", "acestep-v15-xl-turbo/m.safetensors", "acestep-5Hz-lm-0.6B/config.json"] { assert!(is("music", r), "{r}"); }
+    assert!(!is("music", "acestep-v15-xl/m.safetensors") && !is("music", "acestep-v15-sft/m.safetensors"));
+    assert!(is("voice", "turbo\\x.pt") && !is("voice", "multilingual/x.pt"));
+    h.put("audio/ace-step/.env", "ACESTEP_CONFIG_PATH=acestep-v15-sft\r\n");
+    assert!(is("music", "acestep-v15-sft/m.safetensors"));
+}
+
+/// A settings file that can't be read right now (a virus scanner has it) might name the model: then nothing deletes it.
+#[test]
+fn settings_that_cannot_be_read_protect_every_model() {
+    for (kind, file, rel) in [("llm", "chat-model.json", "a.gguf"), ("image", "models.json", "d/a.gguf"), ("music", "music.json", "acestep-v15-sft/m.safetensors"), ("voice", "voice.json", "turbo/x.pt")] {
+        let h = Home::new();
+        assert!(!named(&h.0, kind, rel), "{kind}: nothing names it");
+        std::fs::create_dir_all(h.0.join("config").join(file)).unwrap(); // a folder of that name: reading it is an error
+        assert!(named(&h.0, kind, rel), "{kind}: {file} could not be read");
+    }
+}
+/// Manage's label is about the longest talk that runs here. "Use for Chat" has to start it with no longer one.
+#[test]
+fn a_small_computer_starts_it_as_short_as_its_label_says() {
+    let h = Home::new();
+    h.model("A.gguf");
+    let p = h.0.join("models").join("A.gguf");
+    let head = gguf::read(&p).unwrap();
+    let at = |ram: u64| Room { card: 0, ram };
+    let runs = |ram, ctx| fit::chat(at(ram), &head, 0, fit::Way::usual(ctx)).runs != Runs::No;
+    // The computer on which 8,192 words fit and 32,768 don't.
+    let ram = (0..4000).map(|i| (5 << 30) + i * (16 << 20)).find(|r| runs(*r, 8_192)).unwrap();
+    assert!(!runs(ram, 32_768));
+    let best = fit::contexts(at(ram), &head, 0).into_iter().find(|c| c.best).unwrap();
+    assert_eq!((shorter(at(ram), &p, 32_768), best.fits.runs != Runs::No), (Some(best.ctx), true));
+    assert_eq!((shorter(at(64 << 30), &p, 32_768), shorter(at(5 << 30), &p, 32_768), shorter(at(ram), &p, best.ctx)), (None, None, None), "it runs as it is set, or it never runs");
 }

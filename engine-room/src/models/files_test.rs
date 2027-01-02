@@ -3,7 +3,7 @@
 use super::*;
 use crate::models::config::tests::{Home, card};
 
-fn seen(h: &Home, kind: &str) -> Vec<Value> { shown(&h.0, kind, &Uses::read(&h.0, &card()), &Shelf::default()) }
+fn seen(h: &Home, kind: &str) -> Vec<Value> { shown(&h.0, kind, &Uses::read(&h.0, &card()), &Shelf::default(), None) }
 fn a(v: Value) -> Map<String, Value> { v.as_object().unwrap().clone() }
 
 #[test]
@@ -17,6 +17,10 @@ fn what_uses_which_file() {
     let row = |n: &str| l.iter().find(|v| v["path"] == n).cloned().unwrap_or_else(|| panic!("{n}: {l:?}"));
     assert_eq!(l.len(), 4);
     assert_eq!((&row("A.gguf")["used"], &row("Eyes.gguf")["used"], &row("Eyes.gguf")["vision"], &row("B-00001-of-00002.gguf")["used"], &row("B-00001-of-00002.gguf")["parts"], &row("C.gguf")["complete"], &row("B-00001-of-00002.gguf")["complete"]), (&json!(["Chat"]), &json!(["Chat (vision)"]), &json!(true), &json!(["Code"]), &json!(2), &json!(false), &json!(true)));
+    let label = |n: &str, r| shown(&h.0, "llm", &Uses::read(&h.0, &card()), &Shelf::default(), Some(r)).into_iter().find(|v| v["path"] == n).unwrap();
+    let big = Room { card: 48 << 30, ram: 64 << 30 };
+    assert!(label("A.gguf", big)["runs"] == "well" && !label("A.gguf", big)["why"].as_str().unwrap().is_empty() && label("A.gguf", Room { card: 0, ram: 6 << 30 })["runs"] == "no", "the label comes from the model's own file");
+    assert!(["Eyes.gguf", "C.gguf"].iter().all(|n| label(n, big)["runs"].is_null()), "no model, or not all of it");
     for f in ["d/a.safetensors", "vae/v.safetensors", "d/old.safetensors", "upscale_models/up.pth", "upscale_models/up.pth.done", "d/e.gguf", "d/readme.txt"] { h.put(&format!("image-models/{f}"), "x"); }
     h.set("models.json", json!({ "profiles": { "turbo": { "label": "Turbo", "models": { "m": "d/a.safetensors", "vae": "vae/v.safetensors" } }, "ed": { "label": "Ed", "feature": "edit", "models": { "m": "d/e.gguf", "vae": "vae/v.safetensors" } }, "old": { "label": "Old", "models": { "m": "d/old.safetensors" } } }, "ui": { "picker": ["fast", "Fast one", ""], "alias": { "fast": "turbo" }, "upscaler": "up" } }));
     let l = seen(&h, "image");
@@ -50,6 +54,24 @@ fn a_picture_model_with_odd_letters_keeps_its_place() {
     assert_eq!(rename(&h.0, &a(json!({ "kind": "image", "path": "upscale_models/up.pth", "to": "sharper.pth" }))).0, 200);
     let c = h.get("models.json");
     assert_eq!((&c["profiles"]["p"]["models"]["m"], &c["ui"]["upscaler"], &c["note"]), (&json!("d/It's new & fine.safetensors"), &json!("sharper"), &json!("d/It's fine")), "review problem 269");
+}
+/// "Use for Upscale": your own file, and the engine then really runs with it, not with the first one in the folder.
+#[test]
+fn your_own_upscaler() {
+    let h = Home::new();
+    for f in ["another.pth", "another.pth.done", "mine.pth", "mine.pth.done", "copied.SAFETENSORS", "half.pth", "half.pth.part", "note.txt", "in/deep.pth"] { h.put(&format!("image-models/upscale_models/{f}"), "x"); }
+    h.put("image-models/vae/v.safetensors", "x");
+    let use_ = |p: &str| take(&h.0, &card(), &a(json!({ "role": "upscale", "path": p })));
+    let runs = || (spec::upscaler(&h.0, &Models::read(&h.0).unwrap()).unwrap().unwrap(), Uses::read(&h.0, &card()).upscaler);
+    assert_eq!(runs().0, "another", "nobody chose: the first one");
+    assert_eq!(use_("upscale_models/mine.pth"), (200, json!({ "ok": true, "role": "upscale", "name": "mine" })));
+    assert_eq!((runs(), h.get("models.json")["ui"]["upscaler"].clone()), (("mine".into(), "mine".into()), json!("mine")));
+    for p in ["upscale_models/half.pth", "upscale_models/note.txt", "upscale_models/gone.pth", "upscale_models/in/deep.pth", "vae/v.safetensors", "upscale_models/../vae/v.safetensors", "../config/models.json", "", "mine.pth"] { assert_eq!(use_(p).0, 404, "{p}"); }
+    assert_eq!(runs().0, "mine", "what is refused changes nothing");
+    assert_eq!((use_("upscale_models\\copied.SAFETENSORS").0, runs().0.as_str()), (200, "copied"), "a file that you copied in yourself, too");
+    assert_eq!(rename(&h.0, &a(json!({ "kind": "image", "path": "upscale_models/copied.SAFETENSORS", "to": "better" }))).0, 200);
+    assert_eq!(runs().0, "better", "and it stays the one after a new name");
+    assert_eq!(take(&h.0, &card(), &a(json!({ "role": "freefall", "path": "x" }))).0, 400);
 }
 #[test]
 fn delete_asks_before_it_takes_what_is_in_use() {

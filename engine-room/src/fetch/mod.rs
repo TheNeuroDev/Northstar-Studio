@@ -12,13 +12,17 @@ pub mod work;
 use crate::{data::{Data, Fault, downloads::{Download, Part, State}, now}, live::Live, log, models::{self, Order}, platform};
 use net::{Fail, Net};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, time::{Duration, Instant}};
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
 const GB: u64 = 1 << 30;
 /// How many run at a time. More of them only share the same line, and a disk with two heads to move is slower.
 const AT_ONCE: usize = 2;
+/// So often one that gave up tries again without a press: a day long, every ten minutes.
+const ALONE: u32 = 144;
+/// Why one is paused that Offline first holds (network.rs): Connected goes on with exactly those.
+const HELD: &str = "offline";
 
 /// Times and limits, all in one place. The tests have shorter ones.
 #[derive(Clone)]
@@ -31,11 +35,13 @@ pub struct Pace {
     pub safe: Duration,
     /// How long the last files of a set may take to be asked for: the page of today asks file by file.
     pub rest: Duration,
+    /// One that gave up for want of a connection tries again by itself so much later, for a day.
+    pub later: Duration,
     /// So much stays free on the disk before it starts, and at the least while it runs.
     pub spare: u64, pub least: u64,
 }
 impl Pace {
-    pub fn usual(stall: Duration) -> Pace { Pace { again: [1, 2, 5, 10, 30, 60, 60, 60].map(Duration::from_secs).to_vec(), stall, safe: Duration::from_secs(5), rest: Duration::from_secs(20), spare: 5 * GB, least: GB } }
+    pub fn usual(stall: Duration) -> Pace { Pace { again: [1, 2, 5, 10, 30, 60, 60, 60].map(Duration::from_secs).to_vec(), stall, safe: Duration::from_secs(5), rest: Duration::from_secs(20), later: Duration::from_secs(600), spare: 5 * GB, least: GB } }
 }
 /// What the rest of the program hears about: it tells the person, and today's gateway that there is another model.
 #[derive(Clone, Debug)]
@@ -54,9 +60,13 @@ pub struct Fetch {
     space: Space,
     then: CarryOut,
     news: mpsc::UnboundedSender<News>,
+    /// Offline first: nothing is fetched.
+    offline: AtomicBool,
     running: Mutex<HashMap<String, Arc<Run>>>,
     /// Asking and deleting go one after another.
     adding: Mutex<()>,
+    /// How often one that gave up was tried again without a press.
+    alone: Mutex<HashMap<String, u32>>,
     /// Somebody asked for something, or something ended.
     look: Notify,
     /// The list changed: the page should hear it now, not in a second.
@@ -98,12 +108,14 @@ impl Fetch {
     pub fn new(root: PathBuf, data: Arc<Data>, net: Arc<Net>, live: Arc<Live>, pace: Pace, then: CarryOut) -> (Arc<Fetch>, mpsc::UnboundedReceiver<News>) { Fetch::with(root, data, net, live, pace, then, Box::new(platform::space)) }
     fn with(root: PathBuf, data: Arc<Data>, net: Arc<Net>, live: Arc<Live>, pace: Pace, then: CarryOut, space: Space) -> (Arc<Fetch>, mpsc::UnboundedReceiver<News>) {
         let (news, heard) = mpsc::unbounded_channel();
-        (Arc::new(Fetch { root, data, net, live, pace, space, then, news, running: Mutex::default(), adding: Mutex::default(), look: Notify::new(), changed: Notify::new() }), heard)
+        (Arc::new(Fetch { offline: crate::network::offline(&root).into(), root, data, net, live, pace, space, then, news, running: Mutex::default(), adding: Mutex::default(), alone: Mutex::default(), look: Notify::new(), changed: Notify::new() }), heard)
     }
     /// Goes on with what was under way, and from then on does what is asked for. `end`: this program ends.
     pub async fn run(self: Arc<Self>, end: CancellationToken) {
-        let f = self.clone();
+        let (f, r) = (self.clone(), self.root.clone());
+        let _ = tokio::task::spawn_blocking(move || models::files::clear_halves(&r)).await;
         if let Err(e) = self.ask(move |d| { d.pick_up_downloads()?; for x in d.downloads()? { if x.state == State::Stopped && !x.parts.is_empty() { f.sweep(&x.id)?; } } Ok(()) }).await { log::line(&format!("downloads: {e}")); }
+        if let Err(e) = self.hold(self.offline()).await { log::line(&format!("downloads: {e}")); }
         tokio::select! { () = self.clone().tell() => {}, () = self.start_all(&end) => {} }
         let all: Vec<_> = self.running.lock().map(|r| r.values().cloned().collect()).unwrap_or_default();
         for r in &all { r.end.cancel(); }
@@ -112,6 +124,7 @@ impl Fetch {
     async fn start_all(self: &Arc<Self>, end: &CancellationToken) {
         let mut awake = None; // until this function ends
         while !end.is_cancelled() {
+            if let Err(e) = self.once_more().await { log::line(&format!("downloads: {e}")); }
             if let Err(e) = self.start_some().await { log::line(&format!("downloads: {e}")); }
             // The computer doesn't fall asleep in the middle of one.
             if self.busy() == 0 { awake = None; } else if awake.is_none() { awake = platform::Awake::new("Northstar is downloading a model"); }
@@ -121,8 +134,19 @@ impl Fetch {
     fn busy(&self) -> usize { self.running.lock().map_or(0, |r| r.len()) }
     /// Work with the store and the disk never holds up a request.
     async fn ask<T: Send + 'static>(&self, f: impl FnOnce(&Data) -> Result<T, Fault> + Send + 'static) -> Result<T, Fault> { let d = self.data.clone(); tokio::task::spawn_blocking(move || f(&d)).await.map_err(|e| Fault(e.to_string()))? }
+    /// A router that starts again at night must not leave half a model in the morning.
+    async fn once_more(&self) -> Result<(), Fault> {
+        if self.offline() { return Ok(()); }
+        let due = now() - i64::try_from(self.pace.later.as_millis()).unwrap_or(i64::MAX / 2);
+        let ready = move |d: &Download| d.state == State::Failed && d.code == "connection" && d.changed <= due;
+        for d in self.ask(Data::downloads).await?.into_iter().filter(ready) {
+            { let Ok(mut l) = self.alone.lock() else { return Ok(()) }; let n = l.entry(d.id.clone()).or_default(); if *n >= ALONE { continue; } *n += 1; }
+            self.ask(move |s| s.change_download(&d.id, |d| { let r = ready(d); if r { again(d); } r })).await?;
+        }
+        Ok(())
+    }
     async fn start_some(self: &Arc<Self>) -> Result<(), Fault> {
-        if self.busy() >= AT_ONCE { return Ok(()); }
+        if self.offline() || self.busy() >= AT_ONCE { return Ok(()); }
         for d in self.ask(Data::downloads).await?.into_iter().filter(|d| d.state == State::Waiting) {
             let files: Vec<_> = d.parts.iter().filter(|p| !p.whole).map(whose).collect();
             let r = {
@@ -145,6 +169,30 @@ impl Fetch {
         }
         Ok(())
     }
+    pub fn offline(&self) -> bool { self.offline.load(SeqCst) }
+    /// Would this one go on by itself? Then Offline first holds it. One that is being set up needs no internet any more.
+    fn goes_on(&self, d: &Download) -> bool { (d.state.open() && d.state != State::Finishing) || (d.state == State::Failed && d.code == "connection" && self.alone.lock().is_ok_and(|l| l.get(&d.id).is_none_or(|n| *n < ALONE))) }
+    fn held(d: &Download) -> bool { d.state == State::Paused && d.code == HELD }
+    /// The names of those that a change of the network mode would hold, or let go on.
+    pub async fn would_change(&self) -> Result<Vec<String>, Fault> { let off = self.offline(); Ok(self.ask(Data::downloads).await?.into_iter().filter(|d| if off { Self::held(d) } else { self.goes_on(d) }).map(|d| d.name).collect()) }
+    /// Offline first (true) holds what is under way, Connected goes on with that and with nothing else.
+    pub async fn hold(self: &Arc<Self>, off: bool) -> Result<(), Fault> {
+        let me = self.clone();
+        let ids = tokio::task::spawn_blocking(move || {
+            let _one = me.adding.lock().unwrap_or_else(|e| e.into_inner()); // none is put on the list in between
+            me.offline.store(off, SeqCst);
+            let mut ids = Vec::new();
+            for d in me.data.downloads()? {
+                let mut done = false;
+                me.data.change_download(&d.id, |d| { done = if off { me.goes_on(d) } else { Self::held(d) }; if done { if off { d.state = State::Paused; d.code = HELD.into(); d.why.clear(); } else { again(d); } } done })?;
+                if done { ids.push(d.id); }
+            }
+            Ok::<_, Fault>(ids)
+        }).await.map_err(|e| Fault(e.to_string()))??;
+        if off { for id in &ids { self.let_go(id).await; } }
+        self.news();
+        Ok(())
+    }
     fn news(&self) { self.changed.notify_one(); self.look.notify_one(); }
 
     // ---- what a person asks for
@@ -158,16 +206,21 @@ impl Fetch {
     }
     fn put_in_line(&self, o: Order, set: Option<(String, u64)>) -> Result<String, (u16, String)> {
         let bad = |t: &str| (400, t.to_string());
-        let broken = |f: Fault| { log::line(&format!("downloads: {f}")); (500, if crate::data::disk_is_full(&f) { "Your computer's disk is full, so this could not be started.".into() } else { "Northstar could not save this. The log (front-door.log) says more.".to_string() }) };
-        if o.parts.is_empty() || o.parts.len() > 400 { return Err(bad("There is no file to download.")); }
+        let broken = |f: Fault| { log::line(&format!("downloads: {f}")); (500, if crate::data::disk_is_full(&f) { "The disk is full. The download was not started.".into() } else { "The change could not be saved. See front-door.log for details.".to_string() }) };
+        if o.parts.is_empty() || o.parts.len() > 400 { return Err(bad("No file to download.")); }
         let _one = self.adding.lock().unwrap_or_else(|e| e.into_inner());
+        if self.offline() { return Err((409, crate::network::NO.into())); }
         let all: Vec<Download> = self.data.downloads().map_err(broken)?.into_iter().filter(|d| d.state.kept()).collect();
         for p in &o.parts {
-            if !p.url.starts_with("https://") || p.url.len() > 4000 { return Err(bad("Paste the full https:// link to the file.")); }
-            let Some(to) = models::place(&self.root, &p.kind, &p.rel) else { return Err(bad("That file name can't be used.")) };
+            if !p.url.starts_with("https://") || p.url.len() > 4000 { return Err(bad("Enter the full https:// link to the file.")); }
+            let Some(to) = models::place(&self.root, &p.kind, &p.rel) else { return Err(bad("Invalid file name.")) };
             let name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            if let Some(m) = at(&to) && !(p.bytes.is_some() && (p.bytes == Some(m) || models::done(&to).exists())) { return Err((409, format!("There is already a model called {name}. Rename or delete it first."))); }
-            if all.iter().flat_map(|d| &d.parts).any(|x| whose(x) == whose(p) && x.url != p.url && (x.sha.is_empty() || x.sha != p.sha)) { return Err((409, format!("Another file called {name} is already downloading."))); }
+            if let Some(m) = at(&to) && !work::replaces(p) {
+                // The very same one counts as here (work.rs looks closer). Another one is never replaced unasked.
+                if p.bytes.is_none() { return Err((409, format!("A model named {name} already exists. Rename or delete it first."))); }
+                if p.bytes != Some(m) { return Err((409, format!("Another version of {name} is installed. Rename or delete it in Settings > Models first."))); }
+            }
+            if all.iter().flat_map(|d| &d.parts).any(|x| whose(x) == whose(p) && x.url != p.url && (x.sha.is_empty() || x.sha != p.sha)) { return Err((409, format!("Another file named {name} is already downloading."))); }
         }
         let has = |d: &Download, p: &Part| d.parts.iter().any(|x| whose(x) == whose(p));
         let same = all.iter().find(|d| set.as_ref().is_some_and(|(name, _)| d.state != State::Finishing && d.then.get("set").and_then(Value::as_str) == Some(name)))
@@ -193,6 +246,7 @@ impl Fetch {
     }
     /// Pause, go-on, stop and clear. Ok(false): there is no such download.
     pub async fn act(self: &Arc<Self>, id: &str, what: Act) -> Result<bool, Fault> {
+        if let Ok(mut l) = self.alone.lock() { l.remove(id); }
         let i = id.to_string();
         let d = self.ask(move |s| Ok(match what {
             Act::Clear => { s.clear_downloads(Some(&i))?; s.download(&i)? }
@@ -223,10 +277,13 @@ impl Fetch {
         let others = self.data.downloads()?;
         for p in &d.parts {
             let Some(to) = models::place(&self.root, &p.kind, &p.rel) else { continue };
-            if others.iter().any(|o| o.state.kept() && o.parts.iter().any(|x| whose(x) == whose(p))) { continue; }
+            // A finished one still needs what it brought, or what it found here.
+            if others.iter().any(|o| o.id != d.id && o.state != State::Stopped && o.parts.iter().any(|x| whose(x) == whose(p))) { continue; }
+            let waited = work::waits(&to, p); // then the file of that name is still the one from before
             gone(&models::beside(&to, "part"))?;
+            if waited { continue; }
             // Whole, but its last step was not taken: a file of that name is somebody else's.
-            if !p.whole || p.not_mine || models::config::named(&self.root, &p.rel) { continue; }
+            if !p.whole || p.not_mine || models::config::named(&self.root, &p.kind, &p.rel) { continue; }
             gone(&models::done(&to))?;
             gone(&to)?;
             if matches!(p.kind.as_str(), "music" | "voice") { let _ = to.parent().map(std::fs::remove_dir); } // a folder of its own; only when it is empty
@@ -235,17 +292,29 @@ impl Fetch {
         Ok(())
     }
 
+    /// Does a download that goes on need one of these files (or one inside, for a folder)? Then nobody may take it away meanwhile.
+    pub async fn needs(&self, kind: &str, rels: &[String]) -> bool {
+        let want: Vec<_> = rels.iter().map(|r| whose(&Part { kind: kind.into(), rel: r.clone(), ..Part::default() })).collect();
+        self.ask(Data::downloads).await.map_or(true, |l| l.iter().filter(|d| d.state.open()).flat_map(|d| &d.parts).map(whose).any(|(k, r)| want.iter().any(|(kind, w)| *kind == k && r.strip_prefix(w.as_str()).is_some_and(|t| t.is_empty() || t.starts_with('/')))))
+    }
+    /// So much the downloads that are under way will still put on the disk of this kind's folder.
+    pub async fn owed(&self, kind: &str) -> u64 {
+        let disk = |k: &str| models::folder(&self.root, k).and_then(|f| (self.space)(&f)).map(|s| s.0);
+        let here = disk(kind);
+        self.ask(Data::downloads).await.map_or(0, |l| l.iter().filter(|d| d.state.open() && d.state != State::Waiting).flat_map(|d| &d.parts).filter(|p| disk(&p.kind) == here).map(Part::missing).sum())
+    }
+
     // ---- what the page sees
     /// How one stands, and why it failed.
     pub async fn stands(&self, id: &str) -> Option<(State, String)> { let i = id.to_string(); self.ask(move |s| s.download(&i)).await.ok().flatten().map(|d| (d.state, d.why)) }
     pub async fn list(&self) -> Result<Value, Fault> {
-        let l = self.ask(Data::downloads).await?;
+        let (l, off) = (self.ask(Data::downloads).await?, self.offline());
         let now: HashMap<String, Now> = self.running.lock().map(|r| r.iter().map(|(k, r)| (k.clone(), r.now().clone())).collect()).unwrap_or_default();
         let (open, over): (Vec<_>, Vec<_>) = l.into_iter().partition(|d| d.state.open());
         let (run, wait): (Vec<_>, Vec<_>) = open.into_iter().partition(|d| d.state != State::Waiting);
         let mut over = over;
         over.sort_by_key(|d| std::cmp::Reverse(d.changed));
-        Ok(json!({ "list": run.iter().chain(&wait).chain(&over).map(|d| show(d, now.get(&d.id))).collect::<Vec<_>>(), "free": (self.space)(&self.root).map(|s| s.1) }))
+        Ok(json!({ "list": run.iter().chain(&wait).chain(&over).map(|d| show(d, now.get(&d.id), off)).collect::<Vec<_>>(), "free": (self.space)(&self.root).map(|s| s.1) }))
     }
     /// Every change at once, and once a second what moves, as long as somebody looks.
     async fn tell(self: Arc<Self>) {
@@ -267,15 +336,17 @@ fn new_name(o: &Order, d: &Download) -> bool { d.name != o.name && (o.then.get("
 fn again(d: &mut Download) { d.state = State::Waiting; d.code.clear(); d.why.clear(); for p in &mut d.parts { p.again = false; } }
 
 /// One download as the page gets it (northstar/part-4/api.md).
-fn show(d: &Download, now: Option<&Now>) -> Value {
+fn show(d: &Download, now: Option<&Now>, off: bool) -> Value {
     let live = now.filter(|_| matches!(d.state, State::Looking | State::Getting | State::Checking | State::Finishing));
     let of = |i: usize, p: &Part| match live { Some(n) if n.file == i && !p.whole => n.have, _ => if p.whole { p.bytes.unwrap_or(p.have) } else { p.have } };
     let have: u64 = d.parts.iter().enumerate().map(|(i, p)| of(i, p)).sum();
     let speed = live.filter(|n| d.state == State::Getting && n.trying.is_none()).and_then(Now::speed);
     let left = speed.zip(d.bytes()).map(|(s, b)| b.saturating_sub(have) / s);
     let file = live.map_or_else(|| d.parts.iter().filter(|p| p.whole).count(), |n| n.file) + 1;
-    let can: &[&str] = match d.state { State::Waiting | State::Looking | State::Getting | State::Checking => &["pause", "stop"], State::Finishing => &[], State::Paused | State::Failed => &["go-on", "stop"], State::Done | State::Stopped => &["clear"] };
-    json!({ "id": d.id, "name": d.name, "feature": d.feature, "use": d.used_by(), "state": d.state.word(), "bytes": d.bytes(), "have": have, "speed": speed, "left": left,
+    let can: &[&str] = match d.state { State::Waiting | State::Looking | State::Getting | State::Checking => &["pause", "stop"], State::Finishing => &[], State::Paused | State::Failed if off => &["stop"], State::Paused | State::Failed => &["go-on", "stop"], State::Done | State::Stopped => &["clear"], State::Newer => &[] };
+    // The page knows no such state. It is over for this program, and it can say why.
+    let (state, why) = if d.state == State::Newer { ("failed", "This download was started by a newer version of Northstar. Update Northstar to resume it.") } else { (d.state.word(), d.why.as_str()) };
+    json!({ "id": d.id, "name": d.name, "feature": d.feature, "use": d.used_by(), "state": state, "bytes": d.bytes(), "have": have, "speed": speed, "left": left,
         "files": d.parts.len(), "file": file.min(d.parts.len()), "trying": live.and_then(|n| n.trying.as_ref()).map(|(why, at)| json!({ "why": why, "again": at })),
-        "why": d.why, "code": d.code, "can": can, "asked": d.asked, "changed": d.changed })
+        "why": why, "code": d.code, "can": can, "asked": d.asked, "changed": d.changed })
 }

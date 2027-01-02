@@ -131,7 +131,7 @@ async fn a_restart_goes_on_also_when_northstar_ran_for_long() {
     let d = loop { if let Ok(d) = Data::open(h.places()) { break d; } };
     drop(d);
     let m = begin(h, r, None);
-    ms(3000).await;
+    m.ends(2).await; // however slow this computer is
     assert!(m.job(2) == State::Done, "restarted a moment after it was at work, and the job is {:?}\n{}", m.job(2), m.now());
 }
 /// Run now while another job's model loads.

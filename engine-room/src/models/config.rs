@@ -1,7 +1,7 @@
 //! Writes the settings files that say which model is used (config\*.json). A file is written whole beside the old one and then takes
 //! its place, so a power cut leaves the old one or the new one, never half of one or an empty one.
-use super::{folder, gguf, place};
-use crate::{data::{json, read_file}, engines::{card::Card, spec}, log};
+use super::{fit::{self, Room, Runs}, folder, gguf, place};
+use crate::{data::{json, read_file}, engines::{card::Card, spec}, log, platform};
 use serde_json::{Map, Value};
 use std::{io::Write, path::{Path, PathBuf}, sync::Mutex};
 
@@ -23,18 +23,28 @@ pub fn write_whole(p: &Path, b: &[u8]) -> std::io::Result<()> {
 pub fn change(root: &Path, name: &str, f: impl FnOnce(&mut Map<String, Value>) -> Result<(), String>) -> Result<(), String> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let p = root.join("config").join(name);
-    let mut m = match read_file(&p).map_err(|e| format!("config\\{name} can't be read right now ({e})."))? {
+    let mut m = match read_file(&p).map_err(|e| format!("config\\{name} could not be read ({e})."))? {
         None => Map::new(),
-        Some(b) => match json::read(&b) { Some((Value::Object(o), _)) => o, _ => return Err(format!("config\\{name} can't be read: it is not written the way a settings file is. Fix or delete that file, then try again.")) },
+        Some(b) => match json::read(&b) { Some((Value::Object(o), _)) => o, _ => return Err(format!("config\\{name} is not valid JSON. Correct or delete the file, then retry.")) },
     };
     let before = m.clone();
     f(&mut m)?;
     if m == before && p.exists() { return Ok(()); }
     let text = serde_json::to_string_pretty(&Value::Object(m)).map_err(|e| e.to_string())?;
-    write_whole(&p, json::give_halves_back(text).as_bytes()).map_err(|e| format!("config\\{name} can't be written: {e}"))
+    write_whole(&p, json::give_halves_back(text).as_bytes()).map_err(|e| format!("config\\{name} could not be written: {e}"))
 }
+const BASE: [&str; 2] = ["acestep-v15-turbo", "acestep-5hz-lm-1.7b"];
 /// Does a settings file name this model file? Then it is in use, and nothing that cleans up may delete it.
-pub fn named(root: &Path, rel: &str) -> bool {
+pub fn named(root: &Path, kind: &str, rel: &str) -> bool {
+    let says = |p: PathBuf| match read_file(&p) { Ok(None) => None, Ok(Some(b)) => Some(String::from_utf8_lossy(&b).to_lowercase()), Err(_) => Some("*".into()) };
+    if matches!(kind, "music" | "voice") {
+        // These settings name a folder, not its files.
+        let top = rel.split(['/', '\\']).next().unwrap_or(rel).to_lowercase();
+        let l: Vec<String> = [root.join("config").join(format!("{kind}.json")), root.join("audio").join("ace-step").join(".env")].into_iter().take(if kind == "music" { 2 } else { 1 }).filter_map(says).collect();
+        // ACE-Step looks for all folders of its main repo at its start, whichever model is in use.
+        let base = kind == "music" && (!top.starts_with("acestep-") || BASE.contains(&top.as_str()));
+        return !l.is_empty() && (base || l.iter().any(|t| t == "*" || t.split(|c: char| !(c.is_alphanumeric() || "-_.".contains(c))).any(|w| w == top)));
+    }
     let name = rel.rsplit(['/', '\\']).next().unwrap_or(rel).to_lowercase();
     // One that can't be read might name it.
     ["chat-model.json", "code-model.json", "freefall-model.json", "models.json"].iter().any(|f| match read_file(&root.join("config").join(f)) { Ok(None) => false, Ok(Some(b)) => String::from_utf8_lossy(&b).to_lowercase().contains(&name), Err(_) => true })
@@ -52,7 +62,7 @@ pub fn stem(file: &str) -> String { let s = file.rsplit_once('.').map_or(file, |
 /// Is this the file that lets a model see pictures, and no model itself?
 pub fn is_eyes(p: &Path) -> bool { p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("mmproj")) || (p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gguf")) && gguf::arch(p).as_deref() == Some("clip")) }
 /// The file for pictures that belongs to a model: named after it, or the one beside it that shares the most of its name (16 letters at least).
-fn eyes_of(model: &Path) -> Option<PathBuf> {
+pub(super) fn eyes_of(model: &Path) -> Option<PathBuf> {
     let file = model.file_name()?.to_string_lossy().into_owned();
     let stem = stem(&file).to_lowercase();
     let mut best = (15, None);
@@ -67,11 +77,17 @@ fn eyes_of(model: &Path) -> Option<PathBuf> {
 }
 /// Makes a model Chat's or Code's. Its file for pictures comes along; what was tuned for the model before it goes. Picking the model that the
 /// other of the two has takes over all that it is started with, so both share one running engine and going between them loads nothing.
+fn shorter(room: Room, model: &Path, set: u64) -> Option<u64> {
+    let h = gguf::read(model).ok()?;
+    let eyes = eyes_of(model).and_then(|e| std::fs::metadata(e).ok()).map_or(0, |m| m.len());
+    if fit::chat(room, &h, eyes, fit::Way::usual(set)).runs != Runs::No { return None; }
+    fit::contexts(room, &h, eyes).into_iter().find(|c| c.best && c.fits.runs != Runs::No && c.ctx < set).map(|c| c.ctx)
+}
 pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Option<u64>) -> Result<String, String> {
-    let full = place(root, "llm", rel).ok_or("That file name can't be used.")?;
+    let full = place(root, "llm", rel).ok_or("Invalid file name.")?;
     let file = full.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    for p in gguf::parts(&file) { if !full.with_file_name(&p).is_file() { return Err(if p == file { format!("{file} is not there any more.") } else { format!("A part of this model is missing: {p}. Download it again.") }); } }
-    if is_eyes(&full) { return Err("That file only lets a model see pictures. It is no model itself.".into()); }
+    for p in gguf::parts(&file) { if !full.with_file_name(&p).is_file() { return Err(if p == file { format!("{file} no longer exists.") } else { format!("Missing model part: {p}. Download the model again.") }); } }
+    if is_eyes(&full) { return Err("This file is a vision component, not a model.".into()); }
     let shown = |p: &Path| Value::String(p.display().to_string());
     let name = stem(&file);
     for role in roles.iter().filter(|r| ROLES.contains(r)) {
@@ -90,11 +106,30 @@ pub fn use_model(root: &Path, card: &Card, roles: &[&str], rel: &str, ctx: Optio
                 put("cpu_moe", (-1).into());
                 c.shift_remove("extra_args");
             }
+            // Nobody chose a length: the one that is set stays, if the model runs with it here. Manage's label is about the longest that does.
+            let set = c.get("ctx").and_then(Value::as_u64).filter(|n| *n > 0).unwrap_or(32_768);
+            let ctx = ctx.or_else(|| if other.is_some() { None } else { shorter(Room::of(card, platform::ram().map_or(0, |r| r.1), "chat")?, &full, set) });
             if let Some(n) = ctx { c.insert("ctx".into(), n.into()); }
             Ok(())
         })?;
         log::line(&format!("{role} now has {file}"));
     }
+    Ok(name)
+}
+/// Your own upscaler, or one from before: a file right in upscale_models. The engine takes only one with the mark of a whole file. One that you
+/// copied in yourself has none, so it gets it here, unless a half of it lies beside it.
+pub fn use_upscaler(root: &Path, rel: &str) -> Result<String, (u16, String)> {
+    let no = || (404, "Upscaler not found. A complete .pth or .safetensors file in the upscale_models folder is required.".to_string());
+    let end = Path::new(rel).extension().is_some_and(|e| ["pth", "safetensors"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let name = rel.strip_prefix("upscale_models/").filter(|n| end && !n.contains('/')).map(stem).ok_or_else(no)?;
+    let full = super::place(root, "image", rel).filter(|p| p.is_file()).ok_or_else(no)?;
+    let (mark, half) = (super::done(&full), super::beside(&full, "part"));
+    if !mark.exists() {
+        if half.exists() { return Err(no()); }
+        write_whole(&mark, b"").map_err(|e| (500, e.to_string()))?;
+    }
+    super::setup::carry_out(root, &serde_json::json!({ "do": "upscale", "name": name })).map_err(|e| (409, e))?;
+    log::line(&format!("Upscale now has {name}"));
     Ok(name)
 }
 /// After a file got another name: every setting that names it says the new one.
@@ -129,11 +164,11 @@ pub fn not_skipped(root: &Path, feature: &str) -> Result<(), String> {
 }
 /// Takes llmfit out of the zip that was fetched, and deletes that.
 pub fn tool(root: &Path, zip: &str) -> Result<(), String> {
-    let at = place(root, "tool", zip).ok_or("That file name can't be used.")?;
+    let at = place(root, "tool", zip).ok_or("Invalid file name.")?;
     let exe = root.join("tools").join("llmfit").join("llmfit.exe");
-    let Some(b) = read_file(&at).map_err(|e| e.0)? else { return if exe.is_file() { Ok(()) } else { Err("The download is not there any more. Start it again.".into()) } };
-    let b = unzip(&b, "llmfit.exe").ok_or("The llmfit download has no llmfit.exe in it.")?;
-    write_whole(&exe, &b).map_err(|e| format!("llmfit can't be saved: {e}"))?;
+    let Some(b) = read_file(&at).map_err(|e| e.0)? else { return if exe.is_file() { Ok(()) } else { Err("The downloaded file is missing. Start the download again.".into()) } };
+    let b = unzip(&b, "llmfit.exe").ok_or("The llmfit archive does not contain llmfit.exe.")?;
+    write_whole(&exe, &b).map_err(|e| format!("llmfit could not be saved: {e}"))?;
     for p in [super::done(&at), at] { let _ = std::fs::remove_file(p); }
     Ok(())
 }

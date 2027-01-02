@@ -1,6 +1,6 @@
 //! Which picture, editing, upscale and video models the sites have for the engine that runs here (stable-diffusion.cpp), with the files
 //! that each needs, chosen for this computer. The rules are in gw\picker-families.json.
-use super::{Judge, Pick, Piece, open::Open, regex, site::{File, Repo, Site, all}};
+use super::{Judge, Pick, Piece, open::Open, regex, site::{File, Place, Repo, Site, all, is_repo, plain, sha}};
 use crate::{data::json, models::fit::{Room, Runs, Stages}};
 use regex_lite::Regex;
 use serde_json::{Map, Value, json};
@@ -54,7 +54,31 @@ pub async fn look(site: &Site, rules: &Value, l: &Look<'_>) -> (Vec<Value>, Vec<
     for (f, p) in all(mine.map(|f| family(site, f, l, &open))).await { out.push(f); picks.extend(p); }
     (out, picks)
 }
-pub fn about(f: &Value, why: Option<&str>) -> Value { json!({ "id": f.get("id"), "label": f.get("label"), "about": f.get("about"), "doc": f.get("doc"), "ok": why.is_none(), "why": why.unwrap_or_default(), "score": f.get("score") }) }
+pub fn about(f: &Value, why: Option<&str>) -> Value { json!({ "id": f.get("id"), "label": f.get("label"), "about": f.get("about"), "doc": f.get("doc"), "ok": why.is_none(), "why": why.unwrap_or_default() }) }
+/// The files that their makers put on a GitHub release, in the order of the rules: size, checksum and license are written down there.
+fn releases(main: &Value) -> Vec<(Arc<Repo>, Value)> {
+    main.get("releases").and_then(Value::as_array).into_iter().flatten().filter_map(|x| {
+        let t = |k: &str| json::text(x.get(k)).to_string();
+        let f = File { path: t("file"), bytes: json::number(x.get("bytes")).filter(|b| *b > 0.0)? as u64, sha: sha(x.get("sha256")) };
+        (is_repo(&t("repo")) && plain(&f.path) && !t("tag").is_empty() && !f.sha.is_empty()).then(|| (Arc::new(Repo { id: t("repo"), rev: t("tag"), files: vec![f], license: t("license"), updated: "".into(), ..Repo::default() }), x.clone()))
+    }).collect()
+}
+/// Those files as picks: there also when no model site answers.
+pub fn made(rules: &Value, l: &Look) -> (Vec<Value>, Vec<Pick>) {
+    let open = Open::new(rules);
+    rules.get("families").and_then(Value::as_array).into_iter().flatten().filter(|f| json::text(f.get("feature")) == l.feature).map(|f| { let p = own(f, l, &open); (about(f, p.is_empty().then_some("")), p) }).fold((Vec::new(), Vec::new()), |mut all, (f, p)| { all.0.push(f); all.1.extend(p); all })
+}
+fn own(fam: &Value, l: &Look, open: &Open) -> Vec<Pick> {
+    let Some(main) = fam.get("main").filter(|_| l.only.is_none()) else { return Vec::new() };
+    releases(main).iter().filter_map(|(r, x)| {
+        // One may need less memory than its family, and says itself what it is for.
+        let mut fam = fam.clone();
+        if let (Some(f), Some(g)) = (fam.as_object_mut(), x.get("gb")) { f.insert("gb".into(), g.clone()); }
+        let mut p = one(Place::GitHub, &fam, main, &[], r, r.files.first()?, true, l, open)?;
+        p.shown.insert("about".into(), x.get("about").cloned().unwrap_or_default());
+        Some(p)
+    }).collect()
+}
 /// Nothing was found: because the site didn't answer, or because there is nothing.
 fn nothing(site: &Site, else_: &str) -> String { site.trouble().map_or_else(|| else_.into(), |t| format!("{} Search again.", t.say)) }
 
@@ -62,16 +86,32 @@ async fn family(site: &Site, fam: &Value, l: &Look<'_>, open: &Open) -> (Value, 
     let no = |why: String| (about(fam, Some(&why)), Vec::new());
     let list = |v: Option<&Value>| v.and_then(Value::as_array).cloned().unwrap_or_default();
     let main = fam.get("main").cloned().unwrap_or_default();
-    let Some(which) = Which::new(&main) else { return no("Its rules can't be read (gw\\picker-families.json).".into()) };
-    let (parts, repos) = tokio::join!(all(list(fam.get("parts")).into_iter().map(|p| part(site, p))), candidates(site, &main, l));
+    let Some(which) = Which::new(&main) else { return no("The model rules could not be read (gw\\picker-families.json).".into()) };
+    let (parts, repos) = tokio::join!(all(list(fam.get("parts")).into_iter().map(|p| part(site, p))), async { all(candidates(site, &main, l).await.into_iter().map(|(r, official)| { let main = &main; async move { (licensed(site, main, r).await, official) } })).await });
     let mut have = Vec::new();
-    for p in parts { match p { Ok(p) => have.push(p), Err(slot) => return no(nothing(site, &format!("Couldn't find its {slot} file."))) } }
-    let mut picks = Vec::new();
+    for p in parts { match p { Ok(p) => have.push(p), Err(slot) => return no(nothing(site, &format!("The {slot} file was not found."))) } }
+    let mut picks = own(fam, l, open);
+    // A copy of a maker's own file elsewhere isn't offered a second time.
+    let twice: HashSet<String> = picks.iter().flat_map(|p| p.files.iter().map(|f| f.sha.clone())).collect();
     for (r, official) in repos {
-        for f in r.files.iter().filter(|f| which.has(&f.path) && !piece_of_many(&f.path) && !beside(&r.id, &f.path)) { picks.extend(one(site, fam, &main, &have, &r, f, official, l, open)); }
+        for f in r.files.iter().filter(|f| which.has(&f.path) && !piece_of_many(&f.path) && !beside(&r.id, &f.path) && !twice.contains(&f.sha)) { picks.extend(one(site.place, fam, &main, &have, &r, f, official, l, open)); }
     }
-    if picks.is_empty() { return no(nothing(site, "No file found that this engine can load.")); }
+    if picks.is_empty() { return no(nothing(site, "No file compatible with this engine.")); }
     (about(fam, None), picks)
+}
+/// A repack can't change the license of what is in it: its original's counts where that is known, and one that states none has it too.
+/// What is made from a non-commercial model is non-commercial, whatever its page says. One that doesn't say what it was made from is taken
+/// for one of its family's own model.
+async fn licensed(site: &Site, main: &Value, r: Arc<Repo>) -> Arc<Repo> {
+    const OF: &str = "base_model:quantized:";
+    let says = r.tags.iter().find_map(|t| t.strip_prefix(OF));
+    let Some(from) = says.or_else(|| main.get("search")?.as_array()?.iter().filter_map(Value::as_str).find_map(|s| s.strip_prefix(OF))).filter(|f| *f != r.id) else { return r };
+    let theirs = site.license(from).await;
+    if theirs.is_empty() { return r; }
+    let mut own = Repo::clone(&r);
+    own.tied = noncommercial(&theirs);
+    if says.is_some() || own.license.is_empty() { own.license = theirs; }
+    Arc::new(own)
 }
 /// The first repo that has the file, and with it any smaller ones ("smaller": other repos, for a small card).
 async fn part(site: &Site, p: Value) -> Result<Part, String> {
@@ -107,7 +147,7 @@ async fn candidates(site: &Site, main: &Value, l: &Look<'_>) -> Vec<(Arc<Repo>, 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn one(site: &Site, fam: &Value, main: &Value, parts: &[Part], r: &Arc<Repo>, f: &File, official: bool, l: &Look, open: &Open) -> Option<Pick> {
+fn one(place: Place, fam: &Value, main: &Value, parts: &[Part], r: &Arc<Repo>, f: &File, official: bool, l: &Look, open: &Open) -> Option<Pick> {
     let t = |k: &str| json::text(fam.get(k));
     let work = (json::number(fam.get("gb")).unwrap_or(0.0).max(0.0) * super::GB) as u64;
     let (slot, folder) = (json::text(main.get("slot")), json::text(main.get("folder")));
@@ -148,7 +188,7 @@ fn one(site: &Site, fam: &Value, main: &Value, parts: &[Part], r: &Arc<Repo>, f:
     let models: Map<String, Value> = files.iter().map(|p| (p.slot.clone(), p.rel.as_str().into())).collect();
     let then = if l.feature == "upscale" { json!({ "do": "upscale", "label": name, "name": first.rel.rsplit('/').next().and_then(|n| n.rsplit_once('.')).map_or("", |(a, _)| a) }) }
         else { json!({ "do": "picture", "feature": l.feature, "key": if l.feature == "video" { "video".to_string() } else { key(&name) }, "label": name, "recipe": t("recipe"), "models": models, "steps": if l.feature == "video" { json!([]) } else { fam.get("steps").cloned().unwrap_or_else(|| json!([])) }, "cfg": fam.get("cfg"), "video": if l.feature == "video" { fam.get("video").cloned().unwrap_or_default() } else { Value::Null } }) };
-    Some(Pick { shown: o, name, feature: l.feature.into(), place: site.place, files, then, spare: 5 << 30, left_only: false, languages: Vec::new(), open: free })
+    Some(Pick { shown: o, name, feature: l.feature.into(), place, files, then, spare: 5 << 30, left_only: false, languages: Vec::new(), open: free })
 }
 /// A name for models.json from what people read: "Z-Image Turbo Q4_K_M" is "z-image-turbo-q4-k-m". Whether it is free is looked at when the
 /// model is set up (setup.rs).

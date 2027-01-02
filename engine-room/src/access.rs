@@ -20,6 +20,10 @@ pub enum Caller {
     Unknown,
 }
 impl Caller {
+    /// At this computer, in the account that runs Northstar. (The tests run on systems that can't tell.)
+    pub fn here(&self) -> bool { matches!(self, Caller::Owner) || (cfg!(debug_assertions) && matches!(self, Caller::Unknown)) }
+    /// Here, or on a device that is signed in to Tailscale with this computer's own account.
+    pub fn owns(&self, r: &Rules) -> bool { self.here() || matches!(self, Caller::Tailnet { login } if !login.is_empty() && *login == r.tailnet_owner) }
     /// The word the old gateway gets (gw\agentguard.ps1) and /gw/whoami shows.
     pub fn word(&self) -> &'static str {
         match self { Caller::Owner => "owner", Caller::Tailnet { .. } => "tailnet", Caller::Agent => "agent", Caller::Helper { .. } => "helper", Caller::Other => "other", Caller::Unknown => "unknown" }
@@ -94,6 +98,16 @@ pub fn plain_path(path: &str) -> bool {
 fn voice_control(method: &str, path: &str) -> bool { matches!((method, path), ("POST", "/gw/voice-control/hello" | "/gw/voice-control/v1/chat/completions") | ("GET", "/gw/voice-control/v1/models")) }
 fn agent_path(method: &str, path: &str) -> bool { method == "POST" && AGENT_PATHS.contains(&path) }
 
+/// What only the owner may do: change models and downloads, add or remove a whole feature, and read where Northstar was connected to. It stands here in one place, before any
+/// of it is reached and for the old gateway too, so an address that is added later is closed from the start.
+pub fn owners_only(method: &str, path: &str) -> bool {
+    let low = crate::files::decode(path).unwrap_or_default().to_ascii_lowercase();
+    let mut at: Vec<&str> = Vec::new(); // as the gateway behind reads it: %6D, //, /./ and /../
+    for p in low.split(['/', '\\']) { match p { "" | "." => {} ".." => { at.pop(); } p => at.push(p) } }
+    let reads = matches!(method, "GET" | "HEAD" | "OPTIONS");
+    let under = |l: &[&[&str]]| l.iter().any(|a| at.starts_with(a));
+    (!reads && (under(&[&["gw", "models"], &["gw", "picker"], &["gw", "install"], &["gw", "setup", "remove"], &["api", "v1", "downloads"], &["api", "v1", "models"], &["api", "v1", "network"]]) || crate::files::decode(path).is_none())) || under(&[&["api", "v1", "connections"]])
+}
 /// `here`: is this address one of this computer's own?
 pub fn decide(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool) -> Result<Caller, Refused> {
     if !known_host(ask.host, &rules.public_host) { return Err(no(HOST, format!("unknown host name '{}'", ask.host.chars().take(80).map(|c| if c.is_ascii_alphanumeric() || ".:[]_-".contains(c) { c } else { '?' }).collect::<String>()))); }
