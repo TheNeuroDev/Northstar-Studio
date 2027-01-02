@@ -68,7 +68,7 @@ const PARTS = {
       await box('big.gguf').click(); await until('both: that is all of them again', () => s().pick.models === true); await box('Everything').click(); await until('everything', async () => s().pick.engines === true && await has(t, 'Selected: 38 GB')); await box('Everything').click(); await until('nothing: it says what that means', async () => await has(t, 'Nothing is selected, so no backup can be made.')); ok('the program knows', Object.values(s().pick).every(v => v === false), s().pick);
       await box('Everything').click(); s().auto = { ...s().auto, to: 'F:\\', label: 'Stick (F:)' }; await AGAIN(t, until); await until('it doesn\'t fit there', () => has(t, 'insufficient space: 40 MB available on Stick (F:). Reduce the selection or choose another destination'));
     }, manage(G => G.m.safe.have()));
-    await part('while it is counted', WIDE, async t => { const { G, until } = t, k = G.m.safe.kinds; G.m.safe.kinds = []; await start(t); await until('it says so', () => has(t, 'Calculating size')); G.m.safe.kinds = k; await until('and then it is there', () => has(t, 'Selected: 38 GB')); }, manage(G => G.m.safe.have()));
+    await part('while it is counted', WIDE, async t => { const { G, until } = t; await start(t); await until('it says so', () => has(t, 'Calculating size')); G.m.safe.kinds = G.counted; await until('and then it is there', () => has(t, 'Selected: 38 GB')); }, manage(G => { const s = G.m.safe; s.have(); G.counted = s.kinds; s.kinds = []; }));   // before the page asks for the first time
   },
   async auto() {
     await part('Auto Backup', WIDE, async t => {
