@@ -5,8 +5,8 @@ use crate::{log, platform};
 use axum::{body::{Body, Bytes}, http::{Method, Request, StatusCode, header}};
 use http_body_util::{BodyExt, Limited};
 use hyper_util::client::legacy::{Client, connect::HttpConnector};
-use std::{fs::File, net::{Ipv4Addr, SocketAddr}, path::{Path, PathBuf}, sync::{Arc, LazyLock, atomic::{AtomicU32, Ordering::Relaxed}}, time::{Duration, Instant}};
-use tokio::{net::TcpListener, sync::watch};
+use std::{fs::File, io::Write, net::{Ipv4Addr, SocketAddr}, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex, atomic::{AtomicBool, AtomicU32, Ordering::Relaxed}}, time::{Duration, Instant}};
+use tokio::{io::{AsyncBufReadExt, AsyncRead, BufReader}, net::TcpListener, sync::watch};
 use tokio_util::sync::CancellationToken;
 
 pub type Http = Client<HttpConnector, Body>;
@@ -50,6 +50,10 @@ pub struct Running {
     pub model: String,
     group: Arc<platform::Group>,
     log: PathBuf,
+    /// Its last words, for the page. They are never written down once it is up (`keep`).
+    last: Arc<Mutex<String>>,
+    /// It works: from now on its words can be the person's.
+    up: Arc<AtomicBool>,
     /// How it ended, once it has.
     pub ended: watch::Receiver<Option<String>>,
 }
@@ -75,18 +79,21 @@ async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken) -> Result<Runn
     let fill = |t: &str| match t { PORT => port.to_string(), KEY => key.clone(), t => t.to_string() };
     if let Some(d) = s.log.parent() { let _ = std::fs::create_dir_all(d); }
     let _ = std::fs::rename(&s.log, s.log.with_extension("log.1")); // the one before is what tells why it ended
-    let out = File::create(&s.log).and_then(|f| Ok((f.try_clone()?, f))).map_err(|e| no(format!("{} could not start: its log {} can't be written ({e}).", s.title, s.log.display())))?;
+    let out = File::create(&s.log).map(|f| Arc::new(Mutex::new(f))).map_err(|e| no(format!("{} could not start: its log {} can't be written ({e}).", s.title, s.log.display())))?;
     let mut c = tokio::process::Command::new(&s.exe);
-    c.args(s.args.iter().map(|a| fill(a))).current_dir(&s.folder).stdin(std::process::Stdio::null()).stdout(out.0).stderr(out.1);
+    c.args(s.args.iter().map(|a| fill(a))).current_dir(&s.folder).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     for (k, v) in &s.env { c.env(k, fill(v)); }
     // Nothing of the front door's own secrets reaches an engine.
     for k in ["NORTHSTAR_DOOR_KEY", "NORTHSTAR_ENGINES", "NORTHSTAR_MODEL_KEY"] { c.env_remove(k); }
     let group = Arc::new(platform::Group::new().map_err(|e| no(format!("{} could not start: {e}.", s.title)))?);
     let mut child = group.start(&mut c).map_err(|e| no(format!("{} could not start: {} ({e}).", s.title, s.exe.display())))?;
+    let (up, last) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(String::new())));
+    let said = [child.stdout.take().map(|o| tokio::spawn(keep(o, out.clone(), last.clone(), up.clone()))), child.stderr.take().map(|o| tokio::spawn(keep(o, out, last.clone(), up.clone())))];
     let (tx, ended) = watch::channel(None);
-    tokio::spawn(async move { let r = child.wait().await; let _ = tx.send(Some(match r { Ok(s) => s.code().map_or_else(|| "ended from outside".into(), |c| format!("code {c}")), Err(e) => e.to_string() })); });
+    // Its last words are in the log before anybody hears that it ended. Something it started may hold the line open: that isn't waited for.
+    tokio::spawn(async move { let r = child.wait().await; let _ = tokio::time::timeout(Duration::from_secs(2), async { for s in said.into_iter().flatten() { let _ = s.await; } }).await; let _ = tx.send(Some(match r { Ok(s) => s.code().map_or_else(|| "ended from outside".into(), |c| format!("code {c}")), Err(e) => e.to_string() })); });
     log::line(&format!("{} starts on {port}: {}", s.name, s.exe.display()));
-    let r = Running { name: s.name, title: s.title, at: At { port, key, http: http.clone() }, same: s.same.clone(), model: s.model.clone(), group, log: s.log.clone(), ended };
+    let r = Running { name: s.name, title: s.title, at: At { port, key, http: http.clone() }, same: s.same.clone(), model: s.model.clone(), group, log: s.log.clone(), last, up, ended };
     let mut end = r.ended.clone();
     loop {
         let ask = r.at.ask(Method::GET, s.ready, None, Duration::from_secs(5));
@@ -95,14 +102,14 @@ async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken) -> Result<Runn
             () = stop.cancelled() => { r.stop().await.map_err(no)?; return Err(no(CALLED_OFF.into())); }
             () = async { let _ = end.wait_for(Option::is_some).await; } => { let why = r.why(); let _ = r.stop().await; return Err(no(why)); }
         };
-        if answer.is_ok_and(|(code, _)| code == StatusCode::OK || (s.loose && code.as_u16() < 500)) { log::line(&format!("{} is ready after {} ms", s.name, begun.elapsed().as_millis())); return Ok(r); }
+        if answer.is_ok_and(|(code, _)| code == StatusCode::OK || (s.loose && code.as_u16() < 500)) { r.up.store(true, Relaxed); log::line(&format!("{} is ready after {} ms", s.name, begun.elapsed().as_millis())); return Ok(r); }
         if begun.elapsed() > s.within { let why = reason(s.title, &tail(&s.log), &format!("it was not ready after {} minutes", s.within.as_secs() / 60)); r.stop().await.map_err(no)?; return Err(no(why)); }
         tokio::select! { () = tokio::time::sleep(Duration::from_millis(200)) => {} () = stop.cancelled() => {} }
     }
 }
 impl Running {
     /// Why it ended by itself, in a sentence.
-    pub fn why(&self) -> String { reason(self.title, &tail(&self.log), self.ended.borrow().as_deref().unwrap_or("no answer")) }
+    pub fn why(&self) -> String { reason(self.title, &self.last.lock().map(|l| l.clone()).unwrap_or_default(), self.ended.borrow().as_deref().unwrap_or("no answer")) }
     pub fn pids(&self) -> Vec<u32> { self.group.pids().unwrap_or_default() }
     /// Ends it and waits until nothing of it is left. Err: something is, and then nothing else may start on the card.
     pub async fn stop(&self) -> Result<(), String> {
@@ -119,6 +126,22 @@ impl Running {
         }
         log::line(&format!("{} can't be ended", self.name));
         Err(format!("{} {STAYS}. Restart the computer to free it.", self.title))
+    }
+}
+
+/// What an engine writes goes into its log until it is up: that tells why one didn't start, and nobody has asked it for anything yet.
+/// Afterwards it may repeat what it was asked for (ACE-Step writes down every song's lyrics, llama.cpp an answer it can't read), so only
+/// the kind of an error is written. The last words stay in memory: the page shows them when it ends by itself.
+/// A line is cut at 8000 letters, and so much is kept of the last ones.
+async fn keep(from: impl AsyncRead + Unpin, to: Arc<Mutex<File>>, last: Arc<Mutex<String>>, up: Arc<AtomicBool>) {
+    let (mut r, mut b) = (BufReader::new(from), Vec::new());
+    loop {
+        b.clear();
+        match r.read_until(b'\n', &mut b).await { Ok(0) | Err(_) => return, Ok(_) => {} }
+        let t = String::from_utf8_lossy(&b); let t = t.trim_end();
+        if let Ok(mut k) = last.lock() { k.extend(t.chars().take(8000)); k.push('\n'); if k.len() > 128 * 1024 { let from = k.len() - 64 * 1024; let from = (from..k.len()).find(|i| k.is_char_boundary(*i)).unwrap_or(0); k.drain(..from); } }
+        let l = if up.load(Relaxed) { log::of_an_engine(t) } else { Some(t.chars().take(8000).collect()) };
+        if let Some(l) = l && let Ok(mut f) = to.lock() { let _ = writeln!(f, "{l}"); }
     }
 }
 

@@ -53,6 +53,18 @@ async fn a_model_that_cant_load_says_why() {
     assert!(go(&r, &Need::Chat).await.err().unwrap().contains("made up trouble during load"));
 }
 #[tokio::test(flavor = "multi_thread")]
+async fn what_it_was_asked_for_is_in_no_log() {
+    let r = root();
+    r.do_this(&json!({ "blurts": "my secret PLANTED sentence", "words": 5, "die": "answer" }));
+    let a = go(&r, &Need::Chat).await.unwrap();
+    let _ = a.at.ask(Method::POST, "/v1/chat/completions", Some(&json!({ "stream": true })), Duration::from_secs(5)).await;
+    let mut e = a.ended.clone();
+    tokio::time::timeout(Duration::from_secs(8), e.wait_for(Option::is_some)).await.unwrap().unwrap();
+    let t = std::fs::read_to_string(r.0.join("logs/llama-server.log")).unwrap();
+    assert!(t.contains("ValueError") && !t.contains("PLANTED"), "{t}");
+    assert!(a.why().contains("made up trouble during answer"), "the page still hears its last words: {}", a.why());
+}
+#[tokio::test(flavor = "multi_thread")]
 async fn what_is_missing_is_said_before_anything_starts() {
     let r = root();
     let why = |n: &Need| specs(&r, n).err().unwrap_or_else(|| "nothing".into());
