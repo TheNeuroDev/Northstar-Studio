@@ -148,7 +148,7 @@ const t = n => n.textContent, all = (box, s) => [...box.querySelectorAll(s)];
   ok(pace({ speed: null, left: null }) === 'Starting · 4.6 of 12 GB', 'too early for a speed: it says so, no guess');
   ok(pace({ speed: 0, left: null }) === 'Stalled · 4.6 of 12 GB', 'nothing arrives: it says so, no guess');
   ok(pace({ bytes: null, left: null }) === 'Size unknown · 4.6 GB downloaded, 31 MB/s', `a size that nobody knows: no time made up (${line('d_getting')})`);
-  ok(pace({ speed: 2048, left: 4e6 }) === 'More than 1 day left · 4.6 of 12 GB, 2 KB/s' && /^Under 1 min left/.test(pace({ left: 0 })), 'very slow, and nearly there');
+  ok(pace({ speed: 2048, left: 4e6 }) === 'More than 1 day left · 4.6 of 12 GB, 2 KB/s' && /^<1 min left/.test(pace({ left: 0 })), 'very slow, and nearly there');
   S.downloads = was0; S.tell('downloads', S.live());
   ok(line('d_trying') === 'The connection dropped. Retrying automatically. · 9.1 GB of 17 GB', `a dropped connection: a sentence, nothing to press (${line('d_trying')})`);
   ok(line('d_failed') === 'There is not enough free space: it needs 21 GB more and 12 GB are free. Downloaded data is kept (20 GB of 41 GB).', `a failure: why, and what is kept (${line('d_failed')})`);

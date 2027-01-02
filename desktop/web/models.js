@@ -87,7 +87,7 @@ const Models = (() => {
     const dot = (...bits) => bits.filter(Boolean).join(' · ');
     // While it arrives: how long it takes first, then how much and how fast. All measured, in the megabytes of the sizes. No speed (too early), 0
     // (nothing comes) or a size that nobody knows: it says so, no guess. How far it is, is the line that fills, so no percentage.
-    const left = s => s < 60 ? 'Under 1 min left' : s < 5400 ? `${Math.round(s / 60)} min left` : s < 86400 ? `${Math.round(s / 3600)} h left` : 'More than 1 day left';
+    const left = s => s < 60 ? '<1 min left' : s < 5400 ? `${Math.round(s / 60)} min left` : s < 86400 ? `${Math.round(s / 3600)} h left` : 'More than 1 day left';
     const soon = d => d.state !== 'getting' || d.trying ? '' : d.speed === 0 ? 'Stalled' : !d.speed ? 'Starting' : d.left != null ? left(d.left) : 'Size unknown';
     const much = d => !d.bytes ? (d.have ? size(d.have) + ' downloaded' : '') : size(d.have || 0).split(' ')[1] === size(d.bytes).split(' ')[1] ? `${size(d.have).split(' ')[0]} of ${size(d.bytes)}` : of(d);
     const facts = d => [much(d), d.speed ? size(d.speed).replace(/\.\d(?= MB)/, '') + '/s' : ''].filter(Boolean).join(', ');
