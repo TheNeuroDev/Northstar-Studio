@@ -9,7 +9,9 @@
 //   const space = Space(canvas, haze, { color, on }); on(event): 'arrive' = the page may come in now, 'rest' = everything has settled
 //   space.open({ motion, kind })                     motion: full | calm | off
 //   space.progress(p)                                p 0 to 1, only ever the real progress. While it is not known, call nothing: you glide on, the star waits
-//   space.ready()  space.fail()  space.retry()  space.skip()  space.look(x)
+//   space.ready()  space.fail()  space.retry()  space.skip()
+//   space.look(x, { now, up })                       move to section x: sideways, or up and down when the sections stand in a column (up). now = without moving: where you are is x's place
+//   space.bright(v)                                  .5 to 1: how bright the sky is once the page is there
 'use strict';
 const Space = (canvas, haze, { color, on = () => {} }) => {
   const ctx = canvas.getContext('2d'), far = haze.getContext('2d'), SMALL = 5;
@@ -46,7 +48,7 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
   let w = 0, h = 0, cx = 0, cy = 0, S = 1, scale = 1, paint = null, motion = 'full';
   let phase = 'rest', at = 0, age = 0, target = 0, shown = 0, start = 0, pace = 0, isReady = false, hurry = false, told = true, stopped = false, off = T.quick;
   let flow = 1, float = 0, skyA = 0;                                              // flow: 1 gliding, 0 standing still after a failure. float: how much you drift from side to side
-  const cam = { x: 0, z: 0, vx: 0, vz: 0, to: 0 };
+  const cam = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, toX: 0, toY: 0 }; let place = null, back = .62;   // place: the section you are at. back: how bright the sky is behind the page
   let star = { ...POINT }, from = star, timer = 0, last = 0;
   const stats = { frames: 0, gaps: [], draw: 0, drawn: 0 };
 
@@ -84,17 +86,17 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
   /* ---------------- drawing ---------------- */
   function drawSky() {
     // a slow drift from side to side while you glide: the near stars shift against the far ones
-    const dx = cam.x + Math.sin(age / 2900) * .017 * float, dy = Math.sin(age / 3700 + 1) * .012 * float, half = Math.max(w, h) * .5;
+    const dx = cam.x + Math.sin(age / 2900) * .017 * float, dy = cam.y + Math.sin(age / 3700 + 1) * .012 * float, half = Math.max(w, h) * .5;
     ctx.fillStyle = '#fff';
     for (const s of BAND) { const x = cx + (s.x - dx * .05) * half, y = cy + (s.y - dy * .05) * half; if (x > 0 && y > 0 && x < w && y < h) { ctx.globalAlpha = skyA * s.a; ctx.fillRect(x, y, s.s, s.s); } }
     for (const g of GLOW) wash(paint.cloud[g.c], cx + (g.x - dx * .05) * half, cy + (g.y - dy * .05) * half, g.r * half, skyA * .11);
     for (const c of CLOUDS) {
-      const z = ((c.z - cam.z * .5) % 1 + 1) % 1 * .9 + .25, x = cx + ((((c.x - dx * .6) % 2 + 2) % 2) - 1) / z * S * .8, y = cy + (c.y - dy) / z * S * .8, r = c.r / z * S * .8;
+      const z = ((c.z - cam.z * .5) % 1 + 1) % 1 * .9 + .25, x = cx + ((((c.x - dx * .6) % 2 + 2) % 2) - 1) / z * S * .8, y = cy + ((((c.y + 1 - dy * .6) % 2 + 2) % 2) - 1) / z * S * .8, r = c.r / z * S * .8;
       if (x + r > 0 && x - r < w && y + r > 0 && y - r < h) wash(paint.cloud[c.c], x, y, r, skyA * .09 * soft(.25, .45, z) * (1 - soft(.95, 1.15, z)));
     }
     for (const s of STARS) {
       const z = ((s.z - cam.z) % 1 + 1) % 1; if (z < .035) continue;
-      const x = cx + ((((s.x - dx) % 2 + 2) % 2) - 1) / z * S, y = cy + (s.y - dy) / z * S; if (x < -9 || y < -9 || x > w + 9 || y > h + 9) continue;
+      const x = cx + ((((s.x - dx) % 2 + 2) % 2) - 1) / z * S, y = cy + ((((s.y + 1 - dy) % 2 + 2) % 2) - 1) / z * S; if (x < -9 || y < -9 || x > w + 9 || y > h + 9) continue;
       const close = 1 - soft(.05, .3, z), r = clamp(1.25 * (.5 / z) ** .62 * (.7 + s.m * .9), .95, 5), a = skyA * (.46 + .54 * s.m) * soft(.035, .15, z) * (1 - .8 * soft(.72, 1, z));
       spot(paint.dots[s.c], x, y, r * 1.5, a); if (close > .02 && s.m > .5) spot(paint.dots[s.c], x, y, r * 5, a * close * .28);   // the closest ones have a faint glow, like things that are really near
     }
@@ -163,17 +165,18 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
     // the camera: a slow start, a steady glide, then with the star into the distance, and a long, soft stop while the page comes
     const speed = !full || phase === 'rest' ? 0 : phase === 'away' ? .25 : phase === 'quick' ? .16 : (.042 + .03 * shown) * flow;
     cam.vz = near(cam.vz, speed, dt, phase === 'rest' ? 620 : phase === 'load' ? 1100 : 300); cam.z += cam.vz * dt / 1000;
-    if (full) { const k = 6.4, d = cam.x - cam.to, n = (cam.vx + k * d) * dt / 1000, e = Math.exp(-k * dt / 1000); cam.x = cam.to + (d + n) * e; cam.vx = (cam.vx - k * n) * e; } else { cam.x = cam.to; cam.vx = 0; }
+    const spring = (v, to, speed) => { if (!full) return [to, 0]; const k = 6.4, d = v - to, n = (speed + k * d) * dt / 1000, e = Math.exp(-k * dt / 1000); return [to + (d + n) * e, (speed - k * n) * e]; };
+    [cam.x, cam.vx] = spring(cam.x, cam.toX, cam.vx); [cam.y, cam.vy] = spring(cam.y, cam.toY, cam.vy);
   }
   // Behind the page the sky steps back a little, so that text on it stays easy to read.
-  const bright = () => told && phase !== 'load' ? .62 : 1;
-  const settled = () => phase === 'rest' && Math.abs(cam.vz) < .0014 && Math.abs(cam.vx) < .0006 && Math.abs(cam.x - cam.to) < .0004 && float < .01 && Math.abs(skyA - bright()) < .006;
+  const bright = () => told && phase !== 'load' ? back : 1;
+  const settled = () => phase === 'rest' && Math.abs(cam.vz) < .0014 && Math.abs(cam.vx) + Math.abs(cam.vy) < .0006 && Math.abs(cam.x - cam.toX) + Math.abs(cam.y - cam.toY) < .0004 && float < .01 && Math.abs(skyA - bright()) < .006;
   const still = () => motion === 'off' && phase === 'load' && !isReady && skyA > .995;
   function frame(now) {
     timer = 0; const gap = last ? now - last : 16.7; last = now;
     const t0 = performance.now(); step(Math.min(gap, 64)); draw(); const t1 = performance.now();
     stats.frames++; stats.drawn++; stats.draw += t1 - t0; if (stats.drawn > 2 && gap < 1000) stats.gaps.push(gap);
-    if (settled()) { cam.vz = cam.vx = float = 0; last = 0; on('rest'); } else if (still()) last = 0; else timer = requestAnimationFrame(frame);
+    if (settled()) { cam.vz = cam.vx = cam.vy = float = 0; last = 0; on('rest'); } else if (still()) last = 0; else timer = requestAnimationFrame(frame);
   }
   function wake() { if (!timer) { last = 0; timer = requestAnimationFrame(frame); } }
 
@@ -188,34 +191,55 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
     ready() { isReady = true; target = 1; wake(); },
     fail() { stopped = true; wake(); }, retry() { stopped = false; wake(); },
     skip() { hurry = true; if (['reach', 'flash', 'away'].includes(phase)) enter('quick'); wake(); return phase; },
-    look(x) { cam.to = x * .2; wake(); },
+    look(x, { now, up } = {}) { if (!now && place !== null) cam[up ? 'toY' : 'toX'] += (x - place) * .2; place = x; wake(); },
+    bright(v) { back = clamp(v, .5, 1); wake(); },
     motion(m) { motion = m; wake(); }, color(c) { recolor(c); draw(); }, fit,
-    get phase() { return phase; }, get center() { return [cx, cy]; }, get moving() { return !!timer; }, get star() { return { ...star }; }, stats, step, draw, T,
+    get phase() { return phase; }, get center() { return [cx, cy]; }, get side() { return [cam.x, cam.y]; }, get moving() { return !!timer; }, get star() { return { ...star }; }, stats, step, draw, T,
   };
 };
 
 // The loading screen (#splash, index.html) and how the page comes in. main.js says what has arrived:
-//   Entrance.start(line)  the page's scripts all run; line = what is read next      Entrance.step(p)  how far that is
+//   Entrance.start(text)  the page's scripts all run; text = what is read next      Entrance.step(p)  that much is in
+//   Entrance.wait([[text, promise], …])  the last things to read: each counts as it comes in, and the line names the first that hasn't
 //   await Entrance.ready(plain)  everything is in: ends when the page may be used. plain = without the flash (something is wrong)
 const Entrance = (() => {
   const splash = document.getElementById('splash'), line = document.getElementById('splashText'), root = document.documentElement;
   const less = matchMedia('(prefers-reduced-motion: reduce)'), motion = () => root.dataset.motion || (less.matches ? 'calm' : 'full');
-  const installing = !!line.textContent, FILES = +document.currentScript.dataset.files, QUIET = 15000;   // QUIET: this long without a file, and the page isn't coming
-  let sky = null, started = false, failed = false, inside = false, done = null, got = 0, heard = performance.now();
+  const more = document.getElementById('splashMore'), name = document.createElement('span'), num = document.createElement('span');
+  const installing = !!line.textContent, FILES = +document.currentScript.dataset.files, STALL = 3000, QUIET = 15000;   // this long with nothing coming in: the line says so; the page isn't coming
+  let sky = null, started = false, failed = false, inside = false, done = null, p = 0, now = 'Loading the interface', turned = -1e9, quiet = 0, seen = performance.now(), stalled = false;
 
-  // Its text fades when it changes. What is being installed (the gateway puts it there) stays: that takes longest.
-  function say(text) { if (line.textContent === text) return; line.classList.add('turn'); setTimeout(() => { line.textContent = text; line.classList.remove('turn'); }, 150); }
-  function step(p) { if (sky) sky.progress(p); splash.style.setProperty('--p', p); }
+  // The line: what is waited for right now, and how much of everything is in. Both only from what really arrived, never from a clock.
+  // A name fades when it changes, a number just counts. What is being installed (the gateway puts it there) stays instead: that takes longest.
+  const put = (e, text) => { if (e.to === text) return; e.to = text; e.classList.add('turn'); setTimeout(() => { e.textContent = e.to; e.classList.remove('turn'); }, 150); };
+  if (!installing) { num.setAttribute('aria-hidden', 'true'); line.append(name, num); name.textContent = name.to = now; num.textContent = ' · 0%'; }
+  function step(to) {
+    p = Math.max(p, to); if (sky) sky.progress(p); splash.style.setProperty('--p', p); num.textContent = ` · ${Math.floor(p * 100 + 1e-6)}%`;
+    quiet = 0; if (stalled) { stalled = false; put(more, ''); if (sky) sky.retry(); }
+  }
 
   // Every file of the page counts, as it comes in; what main.js reads after them is the rest.
-  const file = e => { const t = e.target; if (started || !t || !(t.tagName === 'SCRIPT' && t.src || t.tagName === 'LINK' && t.rel === 'stylesheet')) return; heard = performance.now(); got++; if (FILES) step(.7 * Math.min(1, got / FILES)); };
-  document.addEventListener('load', file, true);   // on the document: a file's own load never reaches the window
+  const have = new Set(), isFile = t => t && (t.tagName === 'SCRIPT' && t.src || t.tagName === 'LINK' && t.rel === 'stylesheet');
+  document.addEventListener('load', e => { if (started || !isFile(e.target)) return; have.add(e.target); if (FILES) step(.7 * Math.min(1, have.size / FILES)); }, true);   // on the document: a file's own load never reaches the window
+  // The first file that isn't in yet belongs to the last data-step before it (index.html).
+  function waitsFor() { let at = ''; for (const e of document.querySelectorAll('link[rel=stylesheet], script[src]')) { at = e.dataset.step || at; if (!have.has(e)) return at; } }
+  function look() {
+    const t = performance.now(); quiet += Math.min(t - seen, 500); seen = t;   // a phone that was put away in between didn't wait
+    if (!started) { now = waitsFor() || now; if (quiet > QUIET) return fail(); }
+    if (!installing && t - turned > 400 && name.to !== now) { turned = t; put(name, now); }   // long enough to read: what went by faster is left out
+    if (quiet < STALL) return;
+    const text = `No data received for ${Math.floor(quiet / 1000)} s`;
+    if (stalled) { more.to = text; if (!more.classList.contains('turn')) more.textContent = text; } else { stalled = true; put(more, text); if (sky) sky.fail(); }   // the space stands still too, until something comes
+  }
+  const watch = setInterval(look, 100);
   // A page that isn't complete never shows: it says so, and Try again asks for it once more.
   function fail() {
-    if (started || failed) return; failed = true; if (sky) sky.fail(); splash.classList.add('failed'); say("Northstar didn't load completely");
-    document.getElementById('splashMore').textContent = 'The connection to your computer was cut off, or it is very busy.'; const b = document.getElementById('splashAgain'); b.onclick = () => location.reload(); b.hidden = false;
+    if (started || failed) return; failed = true; clearInterval(watch); if (sky) sky.fail(); const b = document.getElementById('splashAgain'); b.onclick = () => location.reload();
+    for (const e of [name, num, more]) e.classList.add('turn'); setTimeout(() => { splash.classList.add('failed'); num.textContent = ''; b.hidden = false; }, 150);   // while the line is out of sight: it needs more room now
+    put(installing ? line : name, "Northstar didn't load completely");
+    put(more, `Stopped at ${Math.floor(p * 100)}% while ${now[0].toLowerCase() + now.slice(1)}. The connection to your computer was lost, or the computer is busy.`);
   }
-  addEventListener('load', () => setTimeout(fail)); const watch = setInterval(() => { if (started || failed) clearInterval(watch); else if (performance.now() - heard > QUIET) fail(); }, 1000);
+  addEventListener('load', () => setTimeout(() => { if (!started) now = waitsFor() || now; fail(); }));
 
   // Every part starts smaller, along the line between its place and the star: that is what it looks like when it comes from
   // there. First the frame, then what is in it. Only what is on the screen moves.
@@ -249,17 +273,22 @@ const Entrance = (() => {
   function skip(e) { if (!sky || failed || e.target.closest && e.target.closest('button') || e.type === 'keydown' && (e.key === 'Tab' || e.key === 'Shift' || e.metaKey || e.ctrlKey || e.altKey)) return; sky.skip(); }
   addEventListener('pointerdown', skip, true); addEventListener('keydown', skip, true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && sky) sky.draw(); });   // a phone may have thrown the picture away
-  if (!installing) say('Opening Northstar');
 
   return {
-    start(text) { started = true; step(.7); if (!installing) say(text); }, step,
+    start(text) { started = true; now = text; step(.7); }, step,
+    wait(list) {
+      const left = [...list], from = p, next = () => { if (left.length) now = left[0][0]; }; next();
+      for (const x of list) Promise.resolve(x[1]).catch(() => {}).then(() => { left.splice(left.indexOf(x), 1); next(); if (done) return; step(from + (1 - from) * (1 - left.length / list.length)); });
+    },
     ready(plain) {
       return new Promise(r => {
-        done = r; if (!sky) return arrive(); if (plain) sky.skip(); step(1); splash.classList.add('ready'); sky.ready();
+        done = r; clearInterval(watch); if (!sky) return arrive(); if (plain) sky.skip(); step(1); splash.classList.add('ready'); sky.ready();
         setTimeout(() => { if (!document.hidden) arrive(); }, 5000);   // whatever happens to the picture, the page comes
       });
     },
-    come, look(x) { if (sky) { moves(true); sky.look(x); } }, color(c) { if (sky && (!c || /^#[0-9a-f]{6}$/i.test(c))) sky.color(c); },
+    // The section a start opens is where you arrive: until the page is there, nothing moves but the entrance itself.
+    come, look(x, o = {}) { if (!sky) return; const now = o.now || !inside; if (!now) moves(true); sky.look(x, { ...o, now }); },
+    bright(v) { if (!sky) return; if (inside) moves(true); sky.bright(v); }, color(c) { if (sky && (!c || /^#[0-9a-f]{6}$/i.test(c))) sky.color(c); },
     get resting() { return inside && !(sky && sky.moving); }, sky,
   };
 })();
