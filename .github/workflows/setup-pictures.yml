@@ -27,11 +27,14 @@ jobs:
           npm install --prefix $d playwright-core@1 --no-audit --no-fund --loglevel=error
           $env:NODE_PATH = "$d\node_modules"
           node tests\setup_new_e2e.js --shots
-      - name: Keep the pictures
+      - name: The pictures, as text in this log
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: setup-pictures
-          path: tests/shots/
-          if-no-files-found: ignore
-          retention-days: 7
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $jpg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+          $how = New-Object Drawing.Imaging.EncoderParameters 1; $how.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality, 72L)
+          foreach ($f in Get-ChildItem tests\shots\*.png) {
+              $b = [Drawing.Image]::FromFile($f.FullName); $w = [Math]::Min(1100, $b.Width); $n = New-Object Drawing.Bitmap $b, $w, ([int]($b.Height * $w / $b.Width)); $m = New-Object IO.MemoryStream; $n.Save($m, $jpg, $how); $b.Dispose(); $n.Dispose()
+              "BEGIN PICTURE $($f.BaseName)"; [Convert]::ToBase64String($m.ToArray(), 'InsertLineBreaks'); "END PICTURE"
+          }
