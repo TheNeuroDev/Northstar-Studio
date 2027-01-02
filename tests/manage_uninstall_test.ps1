@@ -174,7 +174,7 @@ try {
     Say (-not (Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue) -and -not @(Ruled).Count) 'no rule of the agent''s stays on the drives (review problem 210)' ((Ruled) -join ', '); $theirs = $theirsAll; Clean
 
     "`n== a file in use"
-    Make; $held = "$root\tools\uv\uv.exe"; $h = [IO.File]::Open($held, 'Open', 'Read', 'Read')
+    Make; $held = "$root\tools\uv\uv.exe"; if (-not (Test-Path $held)) { Put $held 'made up' }; $h = [IO.File]::Open($held, 'Open', 'Read', 'Read')
     try {
         Run-It @('-Yes'); Say ($code -eq 1 -and $end.end -eq 'part') 'it doesn''t say that all is well' $out
         Say (@($end.left).Count -eq 1 -and @($end.left)[0].path -eq $held -and @($end.left)[0].why -match 'another program is still using it') 'it names that file and why' ($end.left | ConvertTo-Json -Compress)
