@@ -431,6 +431,7 @@ function Handle-LlmEngine($ctx, $m) {
         }
     }
     if ($engine -eq 'magnitude' -and -not $mag['chat']) { Send-Json $ctx 400 @{ error = 'Pick a Magnitude model for Chat first.' }; return }
+    if ($EngineRoom -and $engine -eq 'magnitude') { Send-Json $ctx 409 @{ error = 'The front door runs the engines now, and it runs llama.cpp. To use Magnitude, go back first: scripts\engine-room.ps1 engines-old' }; return }
     $bad = Set-NorthstarCfg ([ordered]@{ llmEngine = $engine; magnitude = $mag })
     if ($bad) { Send-Json $ctx 409 @{ error = $bad }; return }
     $ModelCache.at = [DateTime]::MinValue

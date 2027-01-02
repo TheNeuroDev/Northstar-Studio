@@ -64,7 +64,8 @@ pub fn way_back(p: Places) -> (String, Back) {
     let mut d = Data::open(p.clone());
     for _ in 0..4 { if d.is_ok() { break; } std::thread::sleep(std::time::Duration::from_millis(500)); d = Data::open(p.clone()); }
     let d = match d { Ok(d) => d, Err(e) => return no_store(format!("{text}{}The store can't be opened: {e}", put_aside(&p))) };
-    let done = d.bring_together().and_then(|()| d.waiting());
+    // What the engine room was just saving when it ended goes into the gallery now: nobody else would do it.
+    let done = d.bring_together().and_then(|()| d.pick_up_jobs(None)).and_then(|_| d.waiting());
     let cost = d.write_ledger(&d.places.ledger());
     for n in d.notices() { text.push_str(&n); text.push('\n'); }
     text.push_str(&put_aside(&p));

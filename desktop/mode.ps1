@@ -85,7 +85,7 @@ function Test-Listening($port) {
 # Python engines are matched by their folder, since they are all python.exe.
 function Get-Engine($name) {
     switch ($name) {
-        'llm'   { return @(Get-Process llama-server -ErrorAction SilentlyContinue) }
+        'llm'   { return @(Get-OwnProcess llama-server) }
         # The bridge that puts Magnitude on llama-server's port (a powershell.exe running tools\magnitude-bridge.ps1).
         'bridge' { return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction SilentlyContinue |
             Where-Object { $_.CommandLine -like '*magnitude-bridge.ps1*' } | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }) }
@@ -96,8 +96,8 @@ function Get-Engine($name) {
             if (-not $Mag.quitForGpu -or -not ($Mag.engine -eq 'magnitude' -or (Test-Path -LiteralPath $MagFlag))) { return @() }
             return @(Get-Process -Name 'magnitude*' -ErrorAction SilentlyContinue)
         }
-        'image' { return @(Get-Process sd-server -ErrorAction SilentlyContinue) }
-        'code'  { return @(Get-Process opencode -ErrorAction SilentlyContinue) }
+        'image' { return @(Get-OwnProcess sd-server) }
+        'code'  { return @(Get-OwnProcess opencode) }
         'voice' { $dir = $VoiceDir }
         'speech' { $dir = $SpeechDir }   # not a GPU engine: Stop-Others leaves it alone
         'music' { $dir = $AceDir }
@@ -274,10 +274,10 @@ function Start-Llm($role, $keep = '', $cfg = $null) {
     Stop-Others $keep
     # Wait until the old llama-server is really gone: while it exits it still holds llama-server.log, the new
     # one's log redirect fails, and the dying process would be mistaken for the new one.
-    for ($i = 0; $i -lt 30 -and (Get-Process llama-server -ErrorAction SilentlyContinue); $i++) {
-        Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500
+    for ($i = 0; $i -lt 30 -and (Get-OwnProcess llama-server); $i++) {
+        Get-OwnProcess llama-server | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500
     }
-    if (Get-Process llama-server -ErrorAction SilentlyContinue) { Fail 'the previous llama-server did not exit' }
+    if (Get-OwnProcess llama-server) { Fail 'the previous llama-server did not exit' }
     $other = Get-LlmCfg $(if ($role -eq 'chat') { 'code' } else { 'chat' })
     $aliases = if ((Get-LlmSig $other) -eq $sig) { 'northstar-chat,northstar-code' } else { "northstar-$role" }
     $launched = Get-Date
@@ -285,7 +285,7 @@ function Start-Llm($role, $keep = '', $cfg = $null) {
     $p = $null
     for ($i = 0; $i -lt 20 -and -not $p; $i++) {
         Start-Sleep -Milliseconds 500
-        $p = Get-Process llama-server -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $launched.AddSeconds(-1) } | Select-Object -First 1
+        $p = Get-OwnProcess llama-server | Where-Object { $_.StartTime -ge $launched.AddSeconds(-1) } | Select-Object -First 1
     }
     if (-not $p) { Fail "llama-server did not start (see $logs\llama-server.log)" }
     Save-LlmState @{ sig = $sig; aliases = $aliases; role = $role; pid = $p.Id; oc = '' }

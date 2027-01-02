@@ -73,7 +73,7 @@ jobs:
           - { name: Windows, os: windows-latest, exe: northstar.exe, perl: 'C:\Strawberry\perl\bin\perl.exe' }
           - { name: Mac, os: macos-latest, exe: northstar, perl: perl }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90   # OpenSSL is built three times, and every switch is tried from every state
     env:
       CARGO_TERM_COLOR: never
       OPENSSL_SRC_PERL: ${{ matrix.perl }}   # Git's own perl, first in a bash step on Windows, lacks parts that OpenSSL's build needs
@@ -151,6 +151,18 @@ jobs:
           $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path; $bad = 0
           "== data_switch_test"; powershell -NoProfile -ExecutionPolicy Bypass -File ..\tests\data_switch_test.ps1; if ($LASTEXITCODE) { "== FAIL data_switch_test ($LASTEXITCODE)"; $bad++ }
           $env:NORTHSTAR_TEST_DATA = 'new'
+          foreach ($t in 'door_test', 'contract_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
+          exit $bad
+
+      # The same with the engines too, made-up ones: the gateway's side of it, the page's addresses, then the switch and its way back
+      # from every state, as on a real computer.
+      - name: With the engines at the front door
+        if: ${{ !cancelled() && runner.os == 'Windows' && hashFiles('built/northstar.exe') != '' }}
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP; $env:NORTHSTAR_TEST_DOOR = (Resolve-Path ..\built\northstar.exe).Path; $env:NORTHSTAR_TEST_STANDIN = (Resolve-Path target\debug\examples\stand_in.exe).Path; $bad = 0
+          foreach ($t in 'engine_bridge_test', 'engines_switch_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
+          $env:NORTHSTAR_TEST_DATA = 'new'; $env:NORTHSTAR_TEST_ENGINES = 'new'
           foreach ($t in 'door_test', 'contract_test') { "== $t"; powershell -NoProfile -ExecutionPolicy Bypass -File "..\tests\$t.ps1"; if ($LASTEXITCODE) { "== FAIL $t ($LASTEXITCODE)"; $bad++ } }
           exit $bad
 

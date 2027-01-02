@@ -52,7 +52,7 @@ function Tick-Holds {
 function Engine-Running {
     $on = Inside-Loaded
     return [ordered]@{ llm = [bool]($on -in 'llm', 'code', 'freefall', 'talk'); image = [bool]($on -eq 'image'); voice = [bool]($on -in 'voice', 'talk'); music = [bool]($on -eq 'music')
-                       code = [bool](Get-Process opencode -ErrorAction SilentlyContinue) }
+                       code = [bool](Get-OwnProcess opencode) }
 }
 function Engine-Ready($engine) {
     $on = Inside-Loaded -Ready

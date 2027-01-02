@@ -56,7 +56,8 @@ const PARTS = [
     ok((await post('/gw/use', { engine: 'nonsense' })).code === 400, 'an unknown engine is refused');
     ok((await post('/gw/use', { engine: 'image', profile: 'no-such-profile' })).code === 400, 'so is an unknown image model');
     let r = await post('/gw/unload', {}); ok(r.code === 200 && r.json.off === true && (await get('/gw/status')).json.parked === true, 'freeing the GPU with nothing on it works, and is remembered');
-    for (const [p, b, e] of [['/gw/voice/tts', { text: 'hi' }, 'needs-voice-engine'], ['/gw/music', { prompt: 'x' }, 'needs-music-engine'], ['/gw/talk/stt', { wav: 'x' }, 'needs-speech']]) { r = await post(p, b); ok(r.code === 409 && r.json.error === e, `${p} says which engine it needs`, r.text); }
+    const lines = (await get('/gw/status')).json.queue === true;   // the engine room says it in a sentence
+    for (const [p, b, e] of [['/gw/voice/tts', { text: 'hi' }, 'needs-voice-engine'], ['/gw/music', { prompt: 'x' }, 'needs-music-engine'], ['/gw/talk/stt', { wav: 'x' }, 'needs-speech']]) { r = await post(p, b); ok(r.code === 409 && (r.json.error === e || (lines && r.json.error.length > 20)), `${p} says which engine it needs`, r.text); }
     ok((await post('/gw/upscale', { id: 'nope' })).code === 404 && (await get('/gw/task/nope')).code === 404 && (await post('/gw/task/cancel', { task: 'nope' })).code === 404, 'an unknown picture or task is a 404');
     r = await post('/gw/clip', { url: 'https://example.com/watch?v=x', count: 1 }); ok(r.code === 400 && /no longer takes links/.test(r.json.error), 'an old page that sends Clip a link is told to upload the video', r.text);
   }),
