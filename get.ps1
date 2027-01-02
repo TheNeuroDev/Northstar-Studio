@@ -5,10 +5,12 @@
 #   ... -Plan            only shows what the installer would do
 #   ... -Version v0.1.0  that release (or a branch or commit) instead of the newest release; without any release: main
 # What it does, in order: asks GitHub which version is newest, downloads that one commit over HTTPS, compares every file
-# with the list GitHub keeps for the commit, puts the files in %LOCALAPPDATA%\Northstar\Setup (replacing what an earlier
+# with the list of that commit (files.sha256, fetched apart from the download; only what runs on a PC is in either), puts the files in %LOCALAPPDATA%\Northstar\Setup (replacing what an earlier
 # run put there, nothing else) and runs Install.cmd from it. That asks Windows for permission, puts in what Northstar's page
 # needs and opens it, which takes seconds; then this window closes. Everything else is installed while you use the page.
 # The bar moves with what has really arrived and been checked, never with a clock.
+# GitHub's API answers only so many questions an hour for everyone behind one internet address, so none of this needs it. It
+# is asked only for a version that has no such list, or whose list doesn't fit; without its answer nothing is installed then.
 # What the check is worth: docs\INSTALL.md. It needs no Git, and it changes no Windows setting.
 # It uses .NET instead of Expand-Archive and Get-FileHash, which Windows PowerShell can't load where scripts are switched
 # off (the normal setting of a new Windows). Everything is inside a function, so half a download runs nothing.
@@ -18,11 +20,39 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
     $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
     $repo = 'TheNeuroDev/Northstar-Studio'; $api = "https://api.github.com/repos/$repo"
     $base = "$env:LOCALAPPDATA\Northstar"; $dir = "$base\Setup"; $new = "$base\Setup-new"; $old = "$base\Setup-old"
-    # Git's own fingerprint (SHA-1) of a file with these bytes, to compare with GitHub's list.
-    function Get-BlobId([byte[]]$b) {
-        $s = [Security.Cryptography.SHA1]::Create(); $h = [Text.Encoding]::ASCII.GetBytes("blob $($b.Length)`0")
+    # The fingerprint of a file with these bytes: SHA-256 as in files.sha256, or git's own (SHA-1) as in GitHub's API.
+    function Get-Id([byte[]]$b, [bool]$git) {
+        $s = if ($git) { [Security.Cryptography.SHA1]::Create() } else { [Security.Cryptography.SHA256]::Create() }
+        $h = [Text.Encoding]::ASCII.GetBytes($(if ($git) { "blob $($b.Length)`0" } else { '' }))
         [void]$s.TransformBlock($h, 0, $h.Length, $h, 0); [void]$s.TransformFinalBlock($b, 0, $b.Length)
         return [BitConverter]::ToString($s.Hash).Replace('-', '').ToLower()
+    }
+    # A text from GitHub, $null when there is no such thing.
+    function Get-Text([string]$url) {
+        $c = New-Object Net.WebClient; $c.Encoding = [Text.Encoding]::UTF8
+        try { return $c.DownloadString($url) } catch { if ([int]$_.Exception.GetBaseException().Response.StatusCode -eq 404) { return $null }; throw } finally { $c.Dispose() }
+    }
+    # An answer of GitHub's API, $null when it refuses or can't answer now.
+    function Ask([string]$url) {
+        try { return Invoke-RestMethod $url -TimeoutSec 20 } catch { $c = [int]$_.Exception.Response.StatusCode; if ($c -in 0, 403, 429 -or $c -ge 500) { return $null }; throw }
+    }
+    # The first file in $got that isn't the one in $want (path = fingerprint), is missing or is one too many. '' = all are right.
+    function Find-Wrong([string]$got, [hashtable]$want, [bool]$git, [string]$sha) {
+        $latin = [Text.Encoding]::GetEncoding(28591); $done = 0   # one byte = one character, so nothing else changes
+        foreach ($p in [IO.Directory]::GetFiles($got, '*', 'AllDirectories')) {
+            if ($done++ % 20 -eq 0) { Show-Bar (Get-Bar (0.7 + 0.3 * $done / $want.Count) "Checking: $done of $($want.Count) files") }
+            $f = $p.Substring($got.Length + 1).Replace('\', '/'); $id = $want[$f]; if (-not $id) { return $f }
+            $b = try { [IO.File]::ReadAllBytes($p) } catch { throw (Get-Denied $f $_) }; $t = $latin.GetString($b)
+            if ($f -eq 'desktop/VERSION' -and $t -match '^([0-9a-f]{7,40})[\w ,:/.>-]*\s*$' -and $sha.StartsWith($Matches[1])) { continue }   # GitHub writes the commit into this one
+            # .cmd files are packed with Windows line endings.
+            if ((Get-Id $b $git) -ne $id -and (Get-Id $latin.GetBytes($t.Replace("`r`n", "`n")) $git) -ne $id) { return $f }
+        }
+        foreach ($f in $want.Keys) { if (-not [IO.File]::Exists("$got\$f")) { return "$f is missing" } }; return ''
+    }
+    # What to say when a file can't be written or read. Refused (5), or called a virus (225, 226): said in plain words, with its name.
+    function Get-Denied([string]$file, $err) {
+        $e = $err.Exception.GetBaseException(); if (($e.HResult -band 0xFFFF) -notin 5, 225, 226) { return $e }
+        return "This PC blocked one of Northstar's files: $file. Most likely that was your antivirus: its messages say why."
     }
     # One line that is written over, and gone when its work is done. (The same two are in scripts\start-install.ps1.)
     function Get-Bar([double]$part, [string]$text) { $n = [int][Math]::Floor(24 * [Math]::Max(0.0, [Math]::Min(1.0, $part))); return '[' + ([string][char]0x2588 * $n) + ([string][char]0x2591 * (24 - $n)) + "] $text" }
@@ -31,48 +61,68 @@ function Get-Northstar([string]$Version, [object[]]$Options) {
         if ($env:OS -ne 'Windows_NT') { throw 'Northstar runs on Windows 10 or 11 only.' }
 
         Show-Bar (Get-Bar 0 'Asking GitHub for the version')
-        # Which version: the newest release. No release yet (404) means main; any other trouble stops here.
+        # Which version: the newest release, where GitHub's page for it leads. It leads to the list when there is none yet: main.
         $name = $Version
         if (-not $name) {
-            try { $name = [string](Invoke-RestMethod "$api/releases/latest").tag_name }
-            catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }; $name = 'main' }
+            $q = [Net.WebRequest]::Create("https://github.com/$repo/releases/latest"); $q.Method = 'HEAD'; $q.AllowAutoRedirect = $false
+            $a = $q.GetResponse(); $to = [string]$a.Headers['Location']; $a.Dispose()
+            $name = if ($to -match '/releases/tag/([^/?#]+)$') { [uri]::UnescapeDataString($Matches[1]) } elseif ($to -match '/releases/?$') { 'main' } else { throw 'GitHub gave no answer that makes sense.' }
         }
-        try { $sha = [string]@(Invoke-RestMethod "$api/commits?sha=$([uri]::EscapeDataString($name))&per_page=1")[0].sha }
-        catch { if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }; throw "There is no version `"$name`" of Northstar." }
-        if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'GitHub gave no answer that makes sense.' }
+        # Its commit: git's own list of branches and tags. (The one with ^{} is the commit a signed tag stands for.)
+        $none = "There is no version `"$name`" of Northstar."
+        $sha = if ($name -match '^[0-9a-f]{40}$') { $name } else {
+            $m = [regex]::Matches([string](Get-Text "https://github.com/$repo/info/refs?service=git-upload-pack"), "(?m)([0-9a-f]{40}) refs/(?:heads|tags)/$([regex]::Escape($name))(\^\{\})?`$")
+            [string]@($m | Sort-Object { $_.Groups[2].Length } -Descending | ForEach-Object { $_.Groups[1].Value })[0]
+        }
+        if (-not $sha -and $name -match '^[0-9a-f]{7,39}$') {   # the first letters of a commit: only the API knows
+            try { $a = Ask "$api/commits/$name" } catch { throw $none }
+            if (-not $a) { throw 'GitHub has answered too many questions from your network. Give the whole commit, or try again in an hour.' }; $sha = [string]$a.sha
+        }
+        if ($sha -notmatch '^[0-9a-f]{40}$') { throw $none }
 
         Show-Bar ''
         Write-Host ''
         Write-Host "Northstar $name ($($sha.Substring(0, 7))), from github.com/$repo"
         Show-Bar (Get-Bar 0 'Downloading')
-        foreach ($d in $new, $old) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
+        [void][IO.Directory]::CreateDirectory($base)
+        foreach ($d in @([IO.Directory]::GetDirectories($base, 'Setup-new*')) + $old) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue } }
+        if (Test-Path -LiteralPath $new) { $new += "-$([DateTime]::Now.Ticks)" }   # an antivirus still holds what it blocked there
         [void][IO.Directory]::CreateDirectory($new)
-        $list = Invoke-RestMethod "$api/git/trees/$sha`?recursive=1"
-        $want = @($list.tree | Where-Object { $_.type -eq 'blob' })
-        # GitHub doesn't say how big the packed file is: about 45% of what it lists.
-        $size = 0.45 * ($want | Measure-Object size -Sum).Sum; $at = 0; $buf = New-Object byte[] 65536
-        $web = [Net.WebRequest]::Create("https://codeload.github.com/$repo/zip/$sha").GetResponse(); $in = $web.GetResponseStream(); $out = [IO.File]::Create("$new\northstar.zip")
-        try { while ($n = $in.Read($buf, 0, $buf.Length)) { $out.Write($buf, 0, $n); $at += $n; Show-Bar (Get-Bar (0.7 * [Math]::Min(1.0, $at / [Math]::Max(1.0, $size))) ('Downloading: {0:0.0} MB' -f ($at / 1e6))) } } finally { $out.Dispose(); $web.Dispose() }
+        # GitHub doesn't say how big the packed file is: about 1.2 MB.
+        $at = 0; $buf = New-Object byte[] 65536
+        try { $web = [Net.WebRequest]::Create("https://codeload.github.com/$repo/zip/$sha").GetResponse() }
+        catch { if ([int]$_.Exception.GetBaseException().Response.StatusCode -eq 404) { throw $none }; throw }
+        $in = $web.GetResponseStream(); $out = [IO.File]::Create("$new\northstar.zip")
+        try { while ($n = $in.Read($buf, 0, $buf.Length)) { $out.Write($buf, 0, $n); $at += $n; Show-Bar (Get-Bar (0.7 * [Math]::Min(1.0, $at / 1.2e6)) ('Downloading: {0:0.0} MB' -f ($at / 1e6))) } } finally { $out.Dispose(); $web.Dispose() }
+        # GitHub writes the commit at the end of the file.
+        $b = [IO.File]::ReadAllBytes("$new\northstar.zip"); $id = [Text.Encoding]::ASCII.GetString($b, [Math]::Max(0, $b.Length - 40), [Math]::Min(40, $b.Length))
+        if ($id -ne $sha) { throw 'The download did not arrive whole, or is another version, so it was thrown away. Try again.' }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [IO.Compression.ZipFile]::ExtractToDirectory("$new\northstar.zip", "$new\files")
+        $zip = [IO.Compression.ZipFile]::OpenRead("$new\northstar.zip"); $had = @{}
+        try {
+            foreach ($z in $zip.Entries) {
+                if ($z.FullName.EndsWith('/')) { continue }; if ($z.FullName -match '(^|/)\.\.(/|$)|[:\\]') { throw 'The download is not one of GitHub''s, so it was thrown away.' }
+                $p = "$new\files\$($z.FullName.Replace('/', '\'))"
+                try { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p)); [IO.Compression.ZipFileExtensions]::ExtractToFile($z, $p) } catch { throw (Get-Denied ($z.FullName -replace '^[^/]+/') $_) }
+                $had[($z.FullName -replace '^[^/]+/')] = $true
+            }
+        } finally { $zip.Dispose() }
         $got = @([IO.Directory]::GetDirectories("$new\files"))[0]
 
-        # Every file must be the one GitHub lists for this commit, and there must be no others.
-        $latin = [Text.Encoding]::GetEncoding(28591)   # one byte = one character, so nothing else changes
-        $done = 0
-        $wrong = @(foreach ($f in $want) {
-            if ($done++ % 20 -eq 0) { Show-Bar (Get-Bar (0.7 + 0.3 * $done / $want.Count) "Checking: $done of $($want.Count) files") }
-            $p = Join-Path $got $f.path
-            if (-not [IO.File]::Exists($p)) { $f.path; continue }
-            $b = [IO.File]::ReadAllBytes($p)
-            if ($f.path -eq 'desktop/VERSION') { if ($latin.GetString($b) -match '^([0-9a-f]{7,40})\b' -and $sha.StartsWith($Matches[1])) { continue } }   # GitHub writes the commit into this one
-            if ((Get-BlobId $b) -eq $f.sha) { continue }
-            if ((Get-BlobId $latin.GetBytes($latin.GetString($b).Replace("`r`n", "`n"))) -eq $f.sha) { continue }   # .cmd files are packed with Windows line endings
-            $f.path
-        })
-        if ($list.truncated -or -not $want.Count -or $wrong.Count -or @([IO.Directory]::GetFiles($got, '*', 'AllDirectories')).Count -ne $want.Count) {
-            throw "The download is not what GitHub lists for this version$(if ($wrong.Count) { " ($($wrong[0]))" }), so it was thrown away. Try again."
+        # Every file must be the one this commit's list names, and there must be no others. The list comes from another address
+        # than the download, and has to be the one in it. A version from before there was one has only GitHub's own list, and
+        # so has one whose list was forgotten in a change.
+        $wrong = 'no list'; $want = @{}; $text = Get-Text "https://raw.githubusercontent.com/$repo/$sha/files.sha256"
+        foreach ($l in "$text".Split("`n")) { if ($l -match '^([0-9a-f]{64})  (.+)$') { $want[$Matches[2]] = $Matches[1] } }
+        if ($want.Count) { $want['files.sha256'] = Get-Id ([Text.Encoding]::UTF8.GetBytes($text)) $false; $wrong = Find-Wrong $got $want $false $sha }
+        if ($wrong) {
+            $runs = '^(desktop/|scripts/(start-)?install\.ps1$|(Uni|I)nstall\.cmd$)'   # GitHub's own list has what isn't packed too: only these must be there
+            $list = Ask "$api/git/trees/$sha`?recursive=1"
+            if ($list -and -not $list.truncated) { $want = @{}; foreach ($f in $list.tree) { if ($f.type -eq 'blob' -and ($f.path -match $runs -or [IO.File]::Exists("$got\$($f.path)"))) { $want[[string]$f.path] = [string]$f.sha } }; $wrong = Find-Wrong $got $want $true $sha }
+            elseif ($wrong -eq 'no list') { throw 'GitHub is too busy to list this version''s files, so they can''t be checked. Try again in an hour.' }
         }
+        if ($wrong -match '^(.+) is missing$' -and $had[$Matches[1]]) { throw "One of Northstar's files is gone right after it arrived: $($Matches[1]). Most likely that was your antivirus: its messages say why." }
+        if ($wrong) { throw "The download is not what GitHub lists for this version ($wrong), so it was thrown away. Try again." }
         Show-Bar ''
         Write-Host "All $($want.Count) files match GitHub's list for this version."
 

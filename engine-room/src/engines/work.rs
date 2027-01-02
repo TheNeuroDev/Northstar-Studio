@@ -184,7 +184,7 @@ async fn song(ask: &Value, at: &At, model: &str, p: &Progress, stop: &Cancellati
         let long = n(body.get("audio_duration")).unwrap_or(60);
         let v = read(&whole(at, "/v1/create_sample", &json!({ "query": format!("{} (a {long}-second song)", wants("prompt")), "instrumental": false, "vocal_language": "en" }), WHAT, LYRICS, stop).await?, WHAT)?;
         let s = v.get("data").unwrap_or(&Value::Null);
-        if json::text(s.get("lyrics")).is_empty() { return Err(End::Failed(format!("{WHAT} could not generate lyrics. {}", words(json::write(&v).as_bytes()).chars().take(120).collect::<String>()))); }
+        if json::text(s.get("lyrics")).is_empty() { return Err(End::Failed(format!("{WHAT} could not generate lyrics. Last error: {}", words(json::write(&v).as_bytes()).chars().take(120).collect::<String>()))); }
         if let Some(o) = body.as_object_mut() { for (from, to) in [("caption", "prompt"), ("lyrics", "lyrics"), ("bpm", "bpm"), ("keyscale", "key_scale"), ("timesignature", "time_signature")] { if let Some(v) = s.get(from).filter(|v| json::yes(Some(v))) { o.insert(to.into(), v.clone()); } } }
     }
     say(p, "stage", "composing");
@@ -192,7 +192,7 @@ async fn song(ask: &Value, at: &At, model: &str, p: &Progress, stop: &Cancellati
     let taken = whole(at, "/release_task", &body, WHAT, LYRICS, stop).await.map_err(|e| if let End::Stopped { .. } = e { End::Stopped { clean: false } } else { e })?;
     let v = read(&taken, WHAT)?;
     let id = json::text(v.get("data").and_then(|d| d.get("task_id"))).to_string();
-    if id.is_empty() { return Err(End::Failed(format!("{WHAT} did not accept the song. {}", words(json::write(&v).as_bytes())))); }
+    if id.is_empty() { return Err(End::Failed(format!("{WHAT} did not accept the song. Last error: {}", words(json::write(&v).as_bytes())))); }
     let mut heard = Instant::now();
     let first = loop {
         tokio::select! { () = tokio::time::sleep(Duration::from_millis(1000)) => {} () = stop.cancelled() => return Err(End::Stopped { clean: false }) }
