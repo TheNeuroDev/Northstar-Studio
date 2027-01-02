@@ -90,7 +90,7 @@ try {
     $a = Project 'before'; [void](Post '/gw/code/chats/new' @{ project = 'before' }); $r = try { Post '/gw/code/rename' @{ from = 'before'; to = 'after' } } catch { "$_" }
     Check ($r.ok -and $r.sessions -eq 1 -and (Whole "$($g.tmp)\Code\after") -and -not (Test-Path $a)) 'a project Code has loaded can be renamed, its chat goes along' ($r | ConvertTo-Json -Compress)
     Check ((Left) -eq 'after,left') 'nothing else is left behind' (Left)
-    $l = [IO.File]::ReadAllText("$($g.root)\logs\gateway.log"); Check ($l -match 'a code project was renamed' -and $l -notmatch 'Code\\(before|after)') 'and the log says so without a name'
+    $l = [IO.File]::ReadAllText("$($g.root)\logs\gateway.log"); Check ($l -match 'a code project was renamed' -and $l -notmatch 'renamed.*(before|after)') 'and the log says so without a name'
 } finally {
     foreach ($p in $other) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
     if ($oc) { cmd /c "taskkill /PID $($oc.Id) /T /F >nul 2>&1" }

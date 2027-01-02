@@ -31,7 +31,8 @@ function make(body, m, { show }) {
   body.append(lead, card, acts, place, said, note('Records errors and their time. Contains no prompts, chats or generated content.'));
   async function load() {
     try { now = await ask('logs'); none.over(); } catch (e) { if (!now) { lead.hidden = true; none.fail(e, load); } return; }
-    lead.hidden = false; words(lead, now.items.length ? `Errors recorded in the last ${now.days} days. ${now.left ? `${many(now.left, 'more kind is', 'more kinds are')} listed only in the log folder. ` : ''}No action is required while Northstar works normally.` : `No errors in the last ${now.days} days.`);
+    const gone = now.unread || [], unread = gone.length ? `The log can't be read completely (${gone.join(', ')}), so errors may be missing.` : '';
+    lead.hidden = false; words(lead, now.items.length ? `Errors recorded in the last ${now.days} days. ${now.left ? `${many(now.left, 'more kind is', 'more kinds are')} listed only in the log folder. ` : ''}No action is required while Northstar works normally.${unread && ' ' + unread}` : unread ? unread : `No errors in the last ${now.days} days.`);
     rows.set(now.items); if (now.items.length) reveal(card); else card.hidden = true;
     get.hidden = !now.items.length; open.hidden = !now.folder; if (!get.hidden || !open.hidden) reveal(acts); else acts.hidden = true;
   }

@@ -184,7 +184,7 @@ async fn the_logs_in_plain_words_without_a_name() {
     let m = room_with("new", |_| {}).await;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
     let root = m.r.0.display().to_string();
-    m.r.write("logs/gateway.log", &format!("2001-01-01 00:00:00 task t0 failed: long ago\n2099-01-01 00:00:01 task t1 (music) failed: music generation failed: OutOfMemoryError\n2099-01-01 00:00:02 gallery: {root}{}a.png could not be read\n2099-01-01 00:00:03 task t2 (music) failed: Cancelled.\n", std::path::MAIN_SEPARATOR));
+    m.r.write("logs/gateway.log", &format!("2001-01-01 00:00:00 task t0 failed: long ago\n2099-01-01 00:00:01 task music_1a2b failed: OutOfMemoryError\n2099-01-01 00:00:02 gallery: {root}{}a.png could not be read\n2099-01-01 00:00:03 task music_3c4d failed: Cancelled\n", std::path::MAIN_SEPARATOR));
     let (c, v) = m.get("logs").await;
     let l: Vec<(String, i64)> = v["items"].as_array().unwrap().iter().map(|i| (i["text"].as_str().unwrap().to_string(), i["times"].as_i64().unwrap())).collect();
     assert!(c == 200 && v["items"][0]["at"].as_i64() > Some(now), "{v}");
@@ -193,6 +193,13 @@ async fn the_logs_in_plain_words_without_a_name() {
     assert!(v["folder"].as_str().unwrap().ends_with("logs"), "at the computer itself the folder is named: {v}");
     assert_eq!((m.get("logs/x").await.0, m.post("logs", json!({})).await.0, m.get("logs/open").await.0), (404, 405, 405));
     if !cfg!(windows) { assert_eq!(m.post("logs/open", json!({})).await.0, 409, "no window here: the path to copy"); }
+    // A log that can't be read is no good week (M12).
+    assert_eq!(v["unread"], json!([]));
+    std::fs::remove_file(m.r.0.join("logs/gateway.log")).unwrap();
+    std::fs::create_dir(m.r.0.join("logs/gateway.log")).unwrap();
+    assert_eq!(m.get("logs").await.1["unread"], json!(["gateway.log"]));
+    let h = m.get("health").await.1;
+    assert!(h["lines"].as_array().unwrap().iter().any(|l| l["is"] == "look" && l["text"].as_str().unwrap().contains("recent errors are unknown")), "{h}");
 }
 /// H5 of the independent check: these came out with the names in them. The rule itself has more of them: tests\clean_cases.json.
 #[tokio::test(flavor = "multi_thread")]

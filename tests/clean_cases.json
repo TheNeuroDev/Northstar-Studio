@@ -49,7 +49,7 @@
     ["annabels-iphone did not answer", "<you> did not answer"],
     ["task ab12 failed: CadQuery: NameError: name 'gift_for_anna' is not defined", "task ab12 failed: NameError"],
     ["task ab13 failed: the song about Anna could not be made", "task ab13 failed"],
-    ["task t1 (music) failed: music generation failed: OutOfMemoryError: a song about Anna", "task t1 (music) failed: OutOfMemoryError"],
+    ["task music_1a2b failed: music generation failed: OutOfMemoryError: a song about Anna", "task music_1a2b failed: OutOfMemoryError"],
     ["task t9 failed: HTTP 500 a song about Anna", "task t9 failed: HTTP 500"],
     ["job 12 failed: The image engine said why, and the page showed it", "job 12 failed: The image engine said why, and the page showed it"],
     ["é Al é xx", "é <you> é xx"]

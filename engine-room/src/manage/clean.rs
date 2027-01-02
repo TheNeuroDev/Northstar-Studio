@@ -167,7 +167,7 @@ fn addresses(t: &str) -> String {
 }
 /// Why a task failed is what an engine or a library said, and may repeat what it was asked for. Only its kind stays.
 fn task(t: &str) -> String {
-    let Some(c) = re(r"^(task \S+(?: \([a-z]+\))? failed): (.*)$").and_then(|r| r.captures(t).map(|c| (c.get(1).map_or("", |m| m.as_str()).to_string(), c.get(2).map_or("", |m| m.as_str()).to_string()))) else { return t.into() };
+    let Some(c) = re(r"^(task \S+ failed): (.*)$").and_then(|r| r.captures(t).map(|c| (c.get(1).map_or("", |m| m.as_str()).to_string(), c.get(2).map_or("", |m| m.as_str()).to_string()))) else { return t.into() };
     let kind = crate::log::of_an_engine(&c.1).filter(|k| k.len() < 60).or_else(|| re(r"\bHTTP \d{3}\b").and_then(|r| r.find(&c.1).map(|m| m.as_str().to_string())));
     match kind { Some(k) => format!("{}: {k}", c.0), None => c.0 }
 }
