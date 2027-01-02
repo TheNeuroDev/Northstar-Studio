@@ -96,11 +96,12 @@ impl Now {
         if self.seen.back().is_none_or(|(at, _)| t - *at > Duration::from_millis(250)) { self.seen.push_back((t, self.arrived)); }
         while self.seen.front().is_some_and(|(at, _)| t - *at > Duration::from_secs(10)) { self.seen.pop_front(); }
     }
-    /// Bytes a second over the last ten seconds. None: it doesn't move, or it is too early to tell.
+    /// Bytes a second over the last ten seconds. 0: nothing has arrived for five. None: too early to tell.
     fn speed(&self) -> Option<u64> {
         let ((a, x), (b, _)) = (self.seen.front()?, self.seen.back()?);
         let t = a.elapsed().as_secs_f64();
-        (b.elapsed() < Duration::from_secs(5) && t >= 1.0).then(|| ((self.arrived - x) as f64 / t) as u64).filter(|s| *s > 0)
+        if b.elapsed() >= Duration::from_secs(5) { return Some(0); }
+        (t >= 1.0).then(|| ((self.arrived - x) as f64 / t) as u64).filter(|s| *s > 0)
     }
 }
 
@@ -226,6 +227,7 @@ impl Fetch {
         let same = all.iter().find(|d| set.as_ref().is_some_and(|(name, _)| d.state != State::Finishing && d.then.get("set").and_then(Value::as_str) == Some(name)))
             .or_else(|| all.iter().find(|d| d.state != State::Finishing && o.parts.iter().all(|p| has(d, p))));
         let mut then = o.then.clone();
+        if let (Some(y), Some(t)) = (o.open, then.as_object_mut()) { t.insert("open".into(), y.into()); }
         if let (Some((name, count)), Some(t)) = (&set, then.as_object_mut()) { t.insert("set".into(), name.as_str().into()); t.insert("count".into(), (*count).into()); }
         if let Some(d) = same {
             let changed = self.data.change_download(&d.id, |d| {
@@ -341,7 +343,7 @@ fn show(d: &Download, now: Option<&Now>, off: bool) -> Value {
     let of = |i: usize, p: &Part| match live { Some(n) if n.file == i && !p.whole => n.have, _ => if p.whole { p.bytes.unwrap_or(p.have) } else { p.have } };
     let have: u64 = d.parts.iter().enumerate().map(|(i, p)| of(i, p)).sum();
     let speed = live.filter(|n| d.state == State::Getting && n.trying.is_none()).and_then(Now::speed);
-    let left = speed.zip(d.bytes()).map(|(s, b)| b.saturating_sub(have) / s);
+    let left = speed.zip(d.bytes()).and_then(|(s, b)| b.saturating_sub(have).checked_div(s)); // never a guess: none without a speed
     let file = live.map_or_else(|| d.parts.iter().filter(|p| p.whole).count(), |n| n.file) + 1;
     let can: &[&str] = match d.state { State::Waiting | State::Looking | State::Getting | State::Checking => &["pause", "stop"], State::Finishing => &[], State::Paused | State::Failed if off => &["stop"], State::Paused | State::Failed => &["go-on", "stop"], State::Done | State::Stopped => &["clear"], State::Newer => &[] };
     // The page knows no such state. It is over for this program, and it can say why.

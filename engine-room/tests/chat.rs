@@ -138,6 +138,11 @@ async fn off_until_it_is_switched_on() {
     let l = m.get("/api/v1/chat/models").await;
     assert_eq!((&l["coming"], &l["models"][0]["file"], &l["models"][0]["current"], &l["models"][0]["ready"]), (&json!(false), &json!("chat.gguf"), &json!(true), &json!(true)), "{l}");
     assert_eq!((&l["models"][0]["ctx"], &l["models"][1]["ctx"]), (&json!(32768), &json!(40000)), "{l}");
+    // A length that the person set for a model in Settings is the one it gets when it is picked here.
+    std::fs::copy(m.r.0.join("models/chat.gguf"), m.r.0.join("models/third.gguf")).unwrap();
+    m.r.set("model-notes.json", &json!({ "llm/third.gguf": { "ctx": 12_288 } }));
+    let l = m.get("/api/v1/chat/models").await;
+    assert_eq!(l["models"].as_array().unwrap().iter().find(|x| x["file"] == "third.gguf").map(|x| &x["ctx"]), Some(&json!(12_288)), "{l}");
     m.r.set("engine-room.json", &json!({ "door": "new", "data": "new", "engines": "new", "chat": "old" }));
     assert_eq!(m.ask("GET", "/api/v1/chat/list", Value::Null).await.0, 404, "and off again, without a restart");
 }
