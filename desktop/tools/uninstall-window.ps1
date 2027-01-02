@@ -184,7 +184,7 @@ function Look-Again {
     foreach ($k in @($r.is.Keys)) { Set-Step $k $r.is[$k] }
     if ($r.end) {
         $timer.Stop(); $S.end = $r.end
-        if ([string]$r.end.end -eq 'no') { $S.end = $null; $S.why = "$($r.end.why) Northstar is still here and works as before."; Put-Word 'no'; Show-Screen 'no' } else { Show-Screen ([string]$r.end.end) }
+        if ([string]$r.end.end -eq 'no') { $S.end = $null; $S.why = [string]$r.end.why; Put-Word 'no'; Show-Screen 'no' } else { Show-Screen ([string]$r.end.end) }
         return
     }
     # It ended without its last word. (A program of another account may not say whether it still runs.)

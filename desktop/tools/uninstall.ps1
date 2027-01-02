@@ -221,11 +221,13 @@ $AgentUser = 'NorthstarAgent'
 # A JSON object as a table. $null: no such file, or it can't be read as one.
 function Read-Table([string]$f) { try { $d = $Ser.DeserializeObject([IO.File]::ReadAllText($f)); if ($d -is [Collections.IDictionary]) { return $d } } catch {}; return $null }
 # Where yours are: config\paths.json, else the usual places beside the engine folder (in Northstar, when that one is at the top of a
-# drive). engine-room\src\settings.rs has the same rule.
+# drive). engine-room\src\settings.rs has the same rule. $null: the file is there and can't be read, so nobody knows where they are; the
+# usual places could be those of another Northstar.
 function Get-Places([string]$root) {
     $up = Split-Path $root; if (-not $up -or (Test-DriveRoot $up)) { $up = "$([IO.Path]::GetPathRoot($root))Northstar" }
     $p = [ordered]@{ code = "$up\Code"; studio = "$up\Studio"; chats = "$up\Chats" }
-    $d = Read-Table "$root\config\paths.json"
+    $f = "$root\config\paths.json"; $d = Read-Table $f
+    if (-not $d -and (Test-Here $f)) { return $null }
     if ($d) { foreach ($k in 'code', 'studio', 'chats', 'data') { if ($d.ContainsKey($k) -and ([string]$d[$k]).Trim()) { $p[$k] = ([string]$d[$k]).Trim() } } }
     if (-not $p.Contains('data')) { $up = [IO.Path]::GetDirectoryName($p.chats.TrimEnd('\', '/')); $p.data = if ($up) { Join-Path $up $(if (Test-DriveRoot $up) { 'Northstar Data' } else { 'Data' }) } else { '' } }
     return $p
@@ -323,6 +325,10 @@ if (-not $Root) {
 }
 $NorthstarRoot = $Root.TrimEnd('\')
 $paths = Get-Places $NorthstarRoot
+if (-not $paths) {
+    $why = "$NorthstarRoot\config\paths.json can't be read, so the location of your files is unknown. Nothing was changed. Correct that file, then run the uninstaller again."
+    Tell ([ordered]@{ end = 'no'; why = $why }); Write-Output $why; exit 1
+}
 $sb = Read-Table "$NorthstarRoot\config\agent-sandbox.json"; if ($sb -and -not ($sb.ContainsKey('sid') -and $sb['sid'])) { $sb = $null }   # the agent's account, and where it has rules
 $engItem = Get-Item -LiteralPath $NorthstarRoot -ErrorAction SilentlyContinue
 $eng = $null; $link = $null
@@ -419,7 +425,7 @@ Write-Output "  your files are KEPT: $(if ($stays.Count) { $stays -join ', ' } e
 
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; exit 0 }
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Tell ([ordered]@{ end = 'no'; why = 'Removing Northstar needs an administrator''s permission.' })
+    Tell ([ordered]@{ end = 'no'; why = 'Uninstalling requires administrator permission. Nothing was changed.' })
     Write-Output 'Nothing changed. Removing needs an administrator PowerShell (the plan above does not).'; exit 1
 }
 if (-not $Yes) {
