@@ -1,0 +1,22 @@
+# Throwaway: an independent check of Part 7 on a real Windows. Never merge.
+name: Check part 7
+on: { push: { branches: ['check/part-7-windows'] } }
+permissions: { contents: read, actions: read }
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The program that the builder's run made
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh run download 53221327500 -R ${{ github.repository }} -n northstar-Windows -D $env:RUNNER_TEMP\built
+          & $env:RUNNER_TEMP\built\northstar.exe version
+      - name: Look
+        shell: powershell
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\check_part7.ps1 -Exe $env:RUNNER_TEMP\built\northstar.exe; exit 0
