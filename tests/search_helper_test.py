@@ -10,6 +10,7 @@ off, capped per minute, and answered from a stand-in SearXNG; nothing is logged.
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -163,6 +164,20 @@ with redirect_stderr(srv_err):
     th.join(10)
     check(not th.is_alive(), 'stop ends the helper')
 check(srv_err.getvalue() == '', 'nothing logged (search words never written out)')
+
+# ---- SearXNG's own log: what it says while starting, and nothing of a search afterwards (a made-up SearXNG) ----
+with tempfile.TemporaryDirectory() as d:
+    os.makedirs(os.path.join(d, 'searx'))
+    with open(os.path.join(d, 'searx', '__init__.py'), 'w') as f:
+        f.write('import logging\nlogging.basicConfig()\nlogging.getLogger("searx").error("said while starting")\n')
+    with open(os.path.join(d, 'searx', 'webapp.py'), 'w') as f:
+        f.write('import logging\ndef run():\n    for n in ("searx.network", "werkzeug", "searx.webapp"):\n'
+                '        logging.getLogger(n).warning("HTTP Request failed: GET https://example.test/?q=PLANTED")\n'
+                '        try: raise OSError("q=PLANTED")\n        except OSError: logging.getLogger(n).exception("engine PLANTED")\n    print("up")\n')
+    r = subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'desktop', 'tools', 'searxng_launch.py'), '--src', d, '--settings', os.path.join(d, 's.yml')],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    out = r.stdout.decode('utf-8', 'replace')
+    check('said while starting' in out and 'up' in out and 'PLANTED' not in out, 'a refused search leaves no words in SearXNG\'s log')
 
 # ---- a real fetch through curl_cffi against a local page (address check off for the test only) ----
 try:

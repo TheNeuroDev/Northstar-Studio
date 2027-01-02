@@ -137,6 +137,12 @@ fn with_head(frame: &str, index: &str) -> Option<String> {
     let (before, rest) = frame.split_once("<!-- The head of index.html")?;
     Some([before, head, rest.split_once("-->")?.1].concat())
 }
+/// The new look's own color, until you choose one: the first in the list of frame-look.js. Today's page keeps its three.
+const COLOR: &str = "#9a6bff";
+/// The color on <html>, or nothing. Only a plain #rrggbb ever gets into the page.
+fn color(set: &str, new: bool) -> Option<&str> {
+    if set.len() == 7 && set.strip_prefix('#').is_some_and(|c| c.bytes().all(|b| b.is_ascii_hexdigit())) { Some(set) } else if new { Some(COLOR) } else { None }
+}
 async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Response<Body>> {
     let word = frame_word(door);
     let mut html = tokio::fs::read_to_string(web.join("index.html")).await.ok()?;
@@ -162,10 +168,8 @@ async fn page(door: &Door, web: &Path, query: &str, h: &HeaderMap) -> Option<Res
     if word != "old" && crate::manage::on(door) { out = out.replacen("<html lang=\"en\"", "<html lang=\"en\" data-manage=\"new\"", 1); } // both pages: the one inside leaves Manage to the frame
     let ui = look(door).await;
     out = out.replacen(TAG, &match &ui { _ if frame => ASKS.to_string(), _ if inside => HANDED.to_string(), Some(ui) => format!("<script>window.NORTHSTAR_UI = {};</script>", ui.to_string().replace('<', "\\u003c")), None => WAITS.to_string() }, 1); // no "</script>" from a model's name
-    if let Some(ui) = ui {
-        let accent = ui.pointer("/brand/accent").and_then(Value::as_str).unwrap_or_default();
-        if accent.len() == 7 && accent.strip_prefix('#').is_some_and(|c| c.bytes().all(|b| b.is_ascii_hexdigit())) { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-accent style=\"--accent:{accent}\""), 1); } // as setAccent does (core.js)
-    }
+    let set = ui.as_ref().and_then(|u| u.pointer("/brand/accent")).and_then(Value::as_str).unwrap_or_default();
+    if let Some(accent) = color(set, frame || inside || word != "old" && query == "full=1") { out = out.replacen("<html lang=\"en\"", &format!("<html lang=\"en\" data-accent style=\"--accent:{accent}\""), 1); } // as setAccent does (core.js)
     if !frame && let Some(l) = crate::engines::parts::line(&door.settings.root) { // from the first picture on, before a script has run
         out = out.replacen("<p id=\"splashText\"></p>", &format!("<p id=\"splashText\">{}</p>", l.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")), 1);
     }
@@ -214,6 +218,12 @@ pub async fn made(door: &Door, method: &Method, path: &str, h: &HeaderMap) -> Op
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    #[test]
+    fn your_color_and_else_the_new_look_is_purple() {
+        assert_eq!((color("#a1b2c3", false), color("#a1b2c3", true)), (Some("#a1b2c3"), Some("#a1b2c3")));
+        assert_eq!((color("", false), color("", true)), (None, Some("#9a6bff")));
+        for bad in ["#fff", "red;}", "#12345g", "#1234567", "#\u{e9}1234"] { assert_eq!((color(bad, false), color(bad, true)), (None, Some(COLOR)), "{bad}"); }
+    }
     #[test]
     fn who_gets_the_new_frame() {
         let c = |v: &str| { let mut h = HeaderMap::new(); if !v.is_empty() { h.insert(header::COOKIE, v.parse().unwrap()); } h };
