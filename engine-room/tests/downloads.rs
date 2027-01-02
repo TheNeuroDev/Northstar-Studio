@@ -50,6 +50,7 @@ impl Room {
     fn start(&mut self) { (self.door, self.port) = start(&self.r, &self.to, self.old, &self.site.at); }
     async fn ask(&self, method: &str, path: &str, v: Value) -> (u16, Value) { self.ask_as(&[], method, path, v).await }
     /// The first messages of the stream.
+    #[cfg(unix)]
     async fn stream(&self, h: &[(&str, &str)]) -> String {
         let c: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
         let mut q = Request::builder().uri(format!("http://127.0.0.1:{}/api/v1/live", self.port));
