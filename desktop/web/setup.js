@@ -6,9 +6,9 @@
 const Setup = (() => {
   const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
   const STEPS = [['Welcome', hello], ['Your computer', pc], ['Chat model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
-  let step = 0, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
+  let step = 0, drawn = -1, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
   // Features ticked on Your computer. Nothing of them is downloaded until Next there. Chat is ticked at first, the others aren't.
-  const ticked = new Set(), PC = 1; let offered = false, passed = false;   // passed: gone on from there since the page opened
+  const ticked = new Set(), PC = 1; let offered = false, passed = false, icons = null;   // passed: gone on from there since the page opened
   const picks = () => info.checks.filter(c => ticked.has(c.key) && !c.ok && !Install.part(c.key));
   const noChat = () => !Install.part('llm') && info.checks.some(c => c.key === 'llm' && !c.ok);
   const GB = b => Math.round(b / 1073741824) + ' GB';
@@ -17,9 +17,9 @@ const Setup = (() => {
 
   async function open(opts = {}) {
     again = !!opts.again; feature = opts.feature || ''; step = Math.max(!again && store.get('setupAtPc') ? PC : 0, STEPS.findIndex(x => x[1].name === opts.step));   // closed there before Next: there again
-    name0 = BRAND.appName; box.hidden = false; $('.shell').inert = true;
+    name0 = BRAND.appName; drawn = -1; box.hidden = false; $('.shell').inert = true;
     box.replaceChildren(el('p', 'wc-wait', 'Checking this computer…'));
-    try { info = await req('/gw/setup'); models = await req('/gw/models'); if (!offered) { offered = true; if (noChat()) ticked.add('llm'); } draw(); sizes(); }
+    try { info = await req('/gw/setup'); models = await req('/gw/models'); if (!offered) { offered = true; if (noChat()) ticked.add('llm'); } icons = null; draw(); sizes(); }
     catch (e) {
       const retry = btn('Try again', () => open({ again })), later = btn('Close', hide);
       box.replaceChildren(el('p', 'wc-wait', 'Setup could not start: ' + e.message), retry, later);
@@ -32,7 +32,7 @@ const Setup = (() => {
     } catch { return; }
     if (!box.hidden && $('[data-part]', box) && !$('.wc-rm.armed', box)) draw();
   }
-  function hide() { clearTimeout(poll); box.hidden = true; $('.shell').inert = false; }
+  function hide() { clearTimeout(poll); box.hidden = true; $('.shell').inert = false; if (typeof Entrance !== 'undefined') Entrance.come(true); }
   // Finished or skipped: it won't open by itself again. A new app name is in the page's text, so that needs a reload.
   async function close(view) {
     try { await post('/gw/setup', { done: true }); } catch (e) { say(e); return; }
@@ -52,13 +52,13 @@ const Setup = (() => {
 
   function draw() {
     clearTimeout(poll);
-    const card = el('div', 'wc-card'), head = el('div', 'wc-head'), dots = el('ol', 'wc-steps'), body = el('div', 'wc-body'), foot = el('div', 'wc-foot');
+    const card = el('div', 'wc-card' + (drawn < 0 ? ' come' : '')), head = el('div', 'wc-head'), dots = el('ol', 'wc-steps'), body = el('div', 'wc-body' + (drawn < 0 || step === drawn ? '' : ' come')), foot = el('div', 'wc-foot');   // .come: comes in, not on a redraw of the same step
+    drawn = step;
     STEPS.forEach(([label], i) => { const li = el('li', null), b = btn(label, () => go(i), ''); b.setAttribute('aria-label', `Step ${i + 1} of ${STEPS.length}: ${label}`); b.dataset.step = i; if (i === step) b.setAttribute('aria-current', 'step'); li.append(b); dots.append(li); });
-    head.append(dots, btn('Skip setup', () => close(), 'wc-skip'));
+    const skip = btn('Skip', () => askIcons() ? lastQuestion() : close(), 'wc-skip'); skip.append(el('span', null, ' setup')); skip.setAttribute('aria-label', 'Skip setup');
+    head.append(dots, skip, Install.activity());   // what is being installed and downloaded: there, and nowhere in the middle
     if (step) foot.append(btn('Back', () => { step--; draw(); }));
-    const sky = el('div', 'starfield'); sky.append(el('i'));
-    const inst = el('div', 'inst wc-inst'), s = Install.strip(true); inst.hidden = !s; if (s) inst.append(s);   // what is still being installed
-    card.append(head, body, inst, foot); box.replaceChildren(sky, card);
+    card.append(head, body, foot); box.replaceChildren(card);
     STEPS[step][1](body, foot);
     if (step < STEPS.length - 1) { const next = btn(step ? 'Next' : 'Get started', () => go(step + 1), 'btn primary'); next.id = 'wcNext'; foot.append(next); }
     if (step === PC) sum();
@@ -71,9 +71,33 @@ const Setup = (() => {
     if (step === PC && to > step) {
       const b = $('#wcNext'); if (b) b.disabled = true;
       for (const c of picks()) { if (await Install.act(c.key, 'add')) ticked.delete(c.key); else { draw(); return; } }
-      passed = true; store.set('setupAtPc', false);
+      await saveIcons(); passed = true; store.set('setupAtPc', false);
     }
     step = to; draw();
+  }
+  // How to open Northstar next time: an icon on this computer's Desktop and in its Start menu. Asked here once, with both on,
+  // and made on Next. After that the switches say what is there. Only at the computer itself: a phone has no say in it.
+  const askIcons = () => !!info && !!info.shortcuts && info.shortcuts.here && !info.shortcuts.asked;
+  const NOTE = { desktop: 'An icon on this computer\'s desktop.', start: 'So you can also find it by typing its name.' };
+  function iconRows(now, fn) {
+    const g = el('div', 'wc-icons');
+    for (const [k, label] of [['desktop', 'Desktop'], ['start', 'Start menu']]) g.append(toggle(label, NOTE[k], now[k], on => fn(k, on)));
+    if (now.taken) g.append(el('small', 'md-note', 'You already have a "Northstar" icon that opens something else. It stays as it is, and this one is called "Northstar on this computer".'));
+    return g;
+  }
+  function iconChoice() {
+    if (!icons) { const s = info.shortcuts; icons = s.asked ? { desktop: s.desktop, start: s.start } : { desktop: true, start: true }; icons.taken = s.taken; }
+    return iconRows(icons, (k, on) => { icons[k] = on; });
+  }
+  async function saveIcons() {
+    const s = info.shortcuts; if (!icons || !s.here || (s.asked && s.desktop === icons.desktop && s.start === icons.start)) return;
+    try { info.shortcuts = await post('/gw/shortcuts', { desktop: icons.desktop, start: icons.start }); icons = null; } catch (e) { say(e); }
+  }
+  // Setup skipped before that question: it is asked on its own, or there is no way back in but the address.
+  function lastQuestion() {
+    const card = el('div', 'wc-card'), body = el('div', 'wc-body come'), foot = el('div', 'wc-foot'), b = btn('Open Northstar', async () => { b.disabled = true; await saveIcons(); await close(); b.disabled = false; }, 'btn primary');
+    b.id = 'wcOpen'; title(body, 'How do you want to open Northstar next time?', 'Tick what you want. You can change it later in Manage.'); body.append(iconChoice()); foot.append(b); card.append(body, foot);
+    box.replaceChildren(card); b.focus();
   }
   // Under the list and on Next: how much the ticked features download, before anything of them is. Only Next starts them, so
   // the names of the later steps wait for it too.
@@ -134,28 +158,27 @@ const Setup = (() => {
     const r = el('div', 'md-row wc-check'), t = el('div', 'md-t'), head = el('div', 'wc-part-head'), acts = el('div', 'md-acts'), name = el('b'); r.dataset.ok = false; r.dataset.part = c.key; r.dataset.inst = p.state;
     name.append(c.label, el('span', 'wc-tag', { running: 'Installing', waiting: 'Waiting', failed: 'Not installed' }[p.state]));
     head.append(name, acts); t.append(head, el('small', null, c.about));
-    if (p.state === 'running') t.append(el('small', 'wc-model', Install.how(p)), Install.bar(p));
     if (p.state === 'failed') t.append(el('small', 'wc-how bad', p.error), ...(p.again === 'line' ? [el('small', 'wc-how', 'Paste the install line from the Northstar GitHub page again: this part needs an administrator.')] : []));
     if (p.state === 'failed' && p.again === 'page') acts.append(btn('Try again', () => Install.act(c.key, 'add')));
     if (p.state !== 'running') { const b = btn('Leave out', () => Install.act(c.key, 'skip')); b.setAttribute('aria-label', 'Leave out ' + c.label); acts.append(b); }
     r.append(t); return r;
   }
-  // Once per status answer: the strip above the buttons, and on the features step the rows. A part that came in, was added or
+  // Once per status answer, on the features step: the rows. How far each is, is in Activity. A part that came in, was added or
   // left out changes what this computer has, so that is asked again. Not under someone's finger: a button that has the
   // focus or waits for its second tap is left alone.
-  let was = '';
+  let was = '', stale = false;
   document.addEventListener('northstar-install', async () => {
     if (box.hidden || !info) return;
-    const line = $('.wc-inst', box); if (line) { const s = Install.strip(true); line.hidden = !s; line.replaceChildren(...(s ? [s] : [])); }
     const now = JSON.stringify((S.st && S.st.install && S.st.install.parts || []).map(p => [p.key, p.state])), changed = was !== now; was = now;
     if (changed) { try { info = Object.assign(await req('/gw/setup'), { appName: info.appName }); } catch {} }
-    if (STEPS[step][1] !== pc || $('.wc-rm.armed', box)) return;
-    if (changed) { const at = box.scrollTop; draw(); box.scrollTop = at; sizes(); return; }
-    for (const p of (S.st && S.st.install && S.st.install.parts) || []) { const r = $(`.wc-check[data-part="${p.key}"]`, box), c = info.checks.find(x => x.key === p.key); if (r && c && p.state === 'running') r.replaceWith(partRow(c, p)); }
+    stale = stale || changed; if (!stale || STEPS[step][1] !== pc || $('.wc-rm.armed', box) || $('.act.on', box)) return;   // nor while Activity's list is open
+    stale = false;
+    const at = box.scrollTop; draw(); box.scrollTop = at; sizes();
   });
   function pc(body) {
     title(body, 'Pick your features', 'Each feature runs on its own engine, a program on this computer. Tick what you want. Nothing is downloaded until you press Next, and then it is installed while you go on.'); if (!again) store.set('setupAtPc', true);
     body.append(el('p', 'wc-hw', [info.gpu ? `${info.gpu}${info.vram_gb ? ` (${info.vram_gb} GB)` : ''}` : 'No NVIDIA GPU found', info.ram_gb ? `${info.ram_gb} GB RAM` : '', info.free != null ? `${GB(info.free)} free` : ''].filter(Boolean).join(' · ')));
+    if (info.sac) body.append(el('p', 'wc-how wc-sac', 'Smart App Control is on in Windows. It blocks programs that Microsoft doesn\'t know yet, and many engines are made by small teams whose programs aren\'t signed. So a feature may not install or not start here, and Windows then shows a notice of its own. Northstar can\'t let a program through. The setting is in Windows Security > App & browser control.'));
     const list = el('div', 'md-list');
     for (const c of info.checks) {
       const p = Install.part(c.key);
@@ -187,9 +210,10 @@ const Setup = (() => {
       }
       r.append(t); list.append(r);
     }
+    const ask = info.shortcuts && info.shortcuts.here ? [el('h3', null, 'How do you want to open Northstar next time?'), iconChoice()] : [];
     const sumLine = el('p', 'wc-sum'); sumLine.id = 'wcSum'; sumLine.setAttribute('role', 'status');
     body.append(list, sumLine, el('small', 'md-note', 'Code, Clip and 3D CAD need Chat too. Removing a feature deletes its engine and its downloaded models; what you made with it stays.'),
-      btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }));
+      btn('Check again', async e => { e.target.disabled = true; try { info = await req('/gw/setup'); sizes(); } catch (x) { say(x); } draw(); }), ...ask);
   }
 
   // Studio's models, searched live for this computer (picker.js, gw\picker.ps1; Music and Voice: gw\picker-audio.ps1): one section per feature, in Studio's order.
@@ -401,5 +425,9 @@ const Setup = (() => {
       if (run) poll = setTimeout(show, 2000);
     })();
   }
-  return { open };
+  // Manage: the same two switches, at once.
+  async function manage(at) {
+    try { const now = await req('/gw/shortcuts'); at.hidden = !now.here; if (now.here) at.replaceChildren(el('b', 'md-sub', 'Open Northstar from'), iconRows(now, (k, on) => post('/gw/shortcuts', { [k]: on }))); } catch { at.hidden = true; }
+  }
+  return { open, icons: manage };
 })();
