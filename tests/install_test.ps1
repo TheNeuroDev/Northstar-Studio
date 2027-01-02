@@ -49,7 +49,7 @@ if ($env:OS -eq 'Windows_NT') {
         $srv = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0; $srv.Start(); $port = $srv.LocalEndpoint.Port
         $ps0 = [PowerShell]::Create().AddScript({ param($srv, $no) while ($true) { try { $c = $srv.AcceptTcpClient(); $st = $c.GetStream(); $b = New-Object byte[] 4096; [void]$st.Read($b, 0, 4096); $o = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $no`r`nRetry-After: 3600`r`nContent-Length: 2`r`nConnection: close`r`n`r`n{}"); $st.Write($o, 0, $o.Length); $c.Close() } catch { return } } }).AddArgument($srv).AddArgument($no)
         $null = $ps0.BeginInvoke(); $w = [Diagnostics.Stopwatch]::StartNew(); $said = try { Get-Json "http://127.0.0.1:$port/x"; '' } catch { "$($_.Exception.Message)" }; $srv.Stop()
-        Check "refused with $($no): known after $([int]$w.Elapsed.TotalSeconds) s, not in an hour" ($said -match 'no answer from GitHub' -and $w.Elapsed.TotalSeconds -lt 45)
+        Check "refused with $($no): known after $([int]$w.Elapsed.TotalSeconds) s, not in an hour" ($said -match 'no answer from GitHub' -and $w.Elapsed.TotalSeconds -lt 45); "    $said"
     }
 }
 

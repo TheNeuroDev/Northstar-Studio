@@ -35,8 +35,9 @@ $Engines = @(
 # Runs a program. Windows PowerShell turns a program's error output into an error, which 'Stop' would end this script
 # on (llama-server prints its version there): inside here it is plain text, and $LASTEXITCODE says how it went.
 function Native([scriptblock]$run) { $ErrorActionPreference = 'Continue'; & $run }
+# One question to GitHub, asked once: there is a version to fall back on. No --retry: GitHub can say "come back in an hour".
 function Get-Json($url) {
-    $t = Native { & curl.exe -fsSL --connect-timeout 15 --max-time 30 --retry 2 --retry-max-time 30 -H 'Accept: application/vnd.github+json' -H 'User-Agent: northstar-install' $url 2>&1 }
+    $t = Native { & curl.exe -fsSL --connect-timeout 15 --max-time 30 -H 'Accept: application/vnd.github+json' -H 'User-Agent: northstar-install' $url 2>&1 }
     if ($LASTEXITCODE) { throw "no answer from GitHub (curl $LASTEXITCODE): $(@($t)[-1])" }
     return (($t -join "`n") | ConvertFrom-Json)
 }
