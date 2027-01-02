@@ -171,6 +171,9 @@ $mid = $false; $w = [Diagnostics.Stopwatch]::StartNew(); while (-not $mid -and $
 Set-NetFirewallRule -DisplayName 'ns-cut' -Enabled True; $x = St 'llm'; "    cut at: $($x | ConvertTo-Json -Compress)"
 $cut = Wait-For { (St 'llm').state -ne 'running' } 600; $x = St 'llm'; "    then: $($x | ConvertTo-Json -Compress)"
 Check 'using Chat before its engine is there waits instead of failing' ($u.code -eq 409 -and $u.said -match '"installing"' -and $u.said -match '"part":"llm"'); "    $($u.said)"
+# The watcher above looks every 700 ms, and a look takes time on a busy computer: without this wait the check could ask
+# before the download's source was in its list, and failed although everything was right (three times in 170 runs).
+$null = Wait-For { (Sources).Count } 15
 Check 'Next brings what was ticked and nothing else (and this test sees where it comes from)' ($a.code -eq 200 -and (Sources).Count -and @(Get-ChildItem "$eng\install\*.json").Count -eq 1); "    $((Sources) -join ', ')"
 Stop-Process -Id $watch.Id -Force
 $part = @(Get-ChildItem "$eng\install\download" -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending)[0]
