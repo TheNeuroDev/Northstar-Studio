@@ -1,7 +1,7 @@
 //! Chat and Code models. llmfit (a small program, github.com/AlexsJones/llmfit) knows thousands by name and where their files are. What
 //! suits this computer is worked out here: llmfit's own guess called a 35B model fast on a 6 GB card, and nobody had measured it.
 use super::site::Repo;
-use crate::{data::json, models::{beside, config::write_whole, fit::{Room, Runs}}, platform};
+use crate::{data::json, models::{beside, config::write_whole, fit::{Room, Runs}, tags}, platform};
 use serde_json::{Value, json};
 use std::{path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime}};
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -30,10 +30,25 @@ pub fn coarse(room: Room, m: &About) -> Suits {
     Suits { runs, why: why.into(), contexts: Vec::new() }
 }
 /// Bytes of a model of so many billion parameters, from how far it was made smaller.
-fn guess(params_b: f64, quant: &str) -> u64 {
+pub fn guess(params_b: f64, quant: &str) -> u64 {
     let q = quant.to_ascii_uppercase();
     let bits = [("F32", 32.0), ("F16", 16.0), ("Q8", 8.5), ("Q6", 6.6), ("Q5", 5.7), ("Q4", 4.85), ("Q3", 3.9), ("Q2", 3.0), ("Q1", 2.0)].iter().find(|(k, _)| q.contains(k)).map_or(4.85, |(_, b)| *b);
     (params_b.max(0.0) * 1e9 * bits / 8.0) as u64
+}
+
+/// Which file of a model suits this computer: its quantization, and how it runs. llmfit takes the biggest file that goes into all of the memory,
+/// as if nothing else needed any: for a 26B mixture on a laptop with 23 GB, a file of about 23 GB. It then had 0.3 GB left and wrote 3 to 5 words a second. So
+/// here: the biggest one that runs well, else the usual Q4, which is the quickest that is still as good. A file made smaller than that only when
+/// nothing else runs.
+fn file(room: Room, rule: Rule, m: &About, theirs: &str) -> (String, Suits) {
+    const USUAL: [&str; 4] = ["Q8_0", "Q6_K", "Q5_K_M", "Q4_K_M"];
+    let of = |q: &str| (q.to_string(), rule(room, &About { bytes: guess(m.params_b, q), ..*m }));
+    // Made in one size only (MXFP4, I2_S): there is nothing to choose.
+    if !USUAL.contains(&theirs) && !["IQ4_XS", "Q3_K_M", "IQ3_M", "Q2_K"].contains(&theirs) { return of(theirs); }
+    if let Some(x) = USUAL.iter().map(|q| of(q)).find(|x| x.1.runs == Runs::Well) { return x; }
+    let usual = of("Q4_K_M");
+    if usual.1.runs == Runs::No && !USUAL.contains(&theirs) { let x = of(theirs); if x.1.runs != Runs::No { return x; } }
+    usual
 }
 
 // ---- the program ----
@@ -103,16 +118,9 @@ pub fn values(b: &[u8]) -> Vec<(&[u8], &[u8])> {
     out
 }
 
-/// One model of llmfit's list, as the page gets it, with what it takes to say more once its files are read.
+/// One model of llmfit's list, as the page gets it.
 #[derive(Clone, Debug)]
-pub struct Model { pub shown: Value, pub open: Option<bool>, quant: String, params_b: f64, active: f64, ctx: u64 }
-impl Model {
-    /// Works out the label. Nobody is asked how big the files are before somebody presses Download, so that is worked out too.
-    fn suit(&mut self, room: Room, rule: Rule) {
-        let s = rule(room, &About { bytes: guess(self.params_b, &self.quant), params_b: self.params_b, active: self.active, ctx: self.ctx });
-        if let Some(o) = self.shown.as_object_mut() { o.insert("runs".into(), s.runs.word().into()); o.insert("why".into(), s.why.into()); o.insert("contexts".into(), s.contexts.into()); }
-    }
-}
+pub struct Model { pub shown: Value, pub open: Option<bool> }
 /// llmfit's answer: what it says of this computer, and the models that have files for llama.cpp and that it thinks can run at all.
 pub fn read(b: &[u8], room: Room, rule: Rule, open: &super::open::Open) -> Result<(Value, Vec<Model>), String> {
     let top = values(b);
@@ -127,16 +135,24 @@ pub fn read(b: &[u8], room: Room, rule: Rule, open: &super::open::Open) -> Resul
         let g = |k: &str| m.get(k).cloned().unwrap_or_default();
         let free = open.of([t("name")].into_iter().chain(repos.first().map(String::as_str)));
         let caps: Vec<&str> = m.get("capability_ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        // tps is llmfit's guess of the speed. It isn't passed on: only a measured one is.
-        let shown = json!({ "name": t("name"), "params": t("parameter_count"), "params_b": g("params_b"), "moe": json::yes(m.get("is_moe")), "category": t("category"), "fit": t("fit_level"), "run": t("run_mode"), "score": g("score"), "tps": null,
-            "mem": g("memory_required_gb"), "quant": t("best_quant"), "ctx": g("context_length"), "date": t("release_date"), "license": t("license"), "caps": caps, "repos": repos, "quality": m.pointer("/score_components/quality"), "measured": g("measured_tps"), "runs": null, "why": null, "open": free, "bytes": null, "contexts": [] });
         let billions = json::number(m.get("params_b")).unwrap_or(0.0);
         // The name says it (35B-A3B). A mixture whose name doesn't: an eighth, as in most of them.
         let active = if json::yes(m.get("is_moe")) { t("name").split(['-', '_', ' ']).find_map(|w| w.strip_prefix(['A', 'a'])?.strip_suffix(['B', 'b'])?.parse::<f64>().ok()).unwrap_or(billions / 8.0) } else { 0.0 };
-        let mut m = Model { open: free, quant: t("best_quant").into(), params_b: billions, active, ctx: json::number(m.get("context_length")).map_or(0, |n| n.max(0.0) as u64), shown };
-        m.suit(room, rule);
-        l.push(m);
+        // Nobody is asked how big the files are before somebody presses Download, so that is worked out.
+        let about = About { bytes: 0, params_b: billions, active, ctx: json::number(m.get("context_length")).map_or(0, |n| n.max(0.0) as u64) };
+        let (quant, s) = file(room, rule, &about, t("best_quant"));
+        // llmfit rated its own file: what another one loses, or doesn't.
+        let quality = json::number(m.pointer("/score_components/quality")).map(|q| (q + tags::lost(&quant) - tags::lost(t("best_quant"))).clamp(0.0, 100.0));
+        // tps is llmfit's guess of the speed. It isn't passed on: only a measured one is.
+        let mut shown = json!({ "name": t("name"), "params": t("parameter_count"), "params_b": g("params_b"), "moe": json::yes(m.get("is_moe")), "category": t("category"), "fit": t("fit_level"), "run": t("run_mode"), "score": g("score"), "tps": null,
+            "mem": g("memory_required_gb"), "quant": quant, "ctx": g("context_length"), "date": t("release_date"), "license": t("license"), "caps": caps, "repos": repos, "quality": quality, "measured": g("measured_tps"), "runs": s.runs.word(), "why": s.why, "open": free, "known": open.knows(t("name")), "bytes": null, "contexts": s.contexts });
+        let takes = tags::takes("chat", &shown);
+        if let Some(o) = shown.as_object_mut() { o.insert("takes".into(), takes); }
+        l.push(Model { open: free, shown });
     }
+    let mut all: Vec<Value> = l.iter_mut().map(|m| m.shown.take()).collect();
+    tags::chat(&mut all);
+    for (m, v) in l.iter_mut().zip(all) { m.shown = v; }
     let system = json!({ "gpu": json::text(system.get("gpu_name")), "vram_gb": system.get("gpu_vram_gb"), "ram_gb": system.get("total_ram_gb"), "backend": json::text(system.get("backend")) });
     Ok((system, l))
 }
