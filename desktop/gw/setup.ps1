@@ -284,7 +284,7 @@ function Handle-Uninstall($ctx, $m, $path) {
     # the task (the uninstaller's first step) doesn't stop it too.
     $dir = Join-Path $env:TEMP "northstar-uninstall-run-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Copy-Item -LiteralPath $file, "$Root\tools\agent-lsa.ps1" -Destination $dir -ErrorAction SilentlyContinue
+    Copy-Item -LiteralPath $file -Destination $dir -ErrorAction SilentlyContinue
     $cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dir\uninstall.ps1`" -Root `"$Root`" -Yes$(if ($data['deleteMyFiles']) { ' -DeleteMyFiles' })"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $env:TEMP }
     if ($r.ReturnValue -ne 0) { Send-Json $ctx 500 @{ error = "The uninstaller did not start (Windows error $($r.ReturnValue)). Run the command instead."; command = $UninstallCmd }; return $true }
