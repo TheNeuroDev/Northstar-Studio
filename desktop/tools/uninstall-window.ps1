@@ -35,7 +35,7 @@ function Get-Words([string]$at, $end, [bool]$admin, [string]$why) {
         'run' { return @{ title = 'Uninstalling Northstar'; text = 'This can take several minutes. Keep the PC on until it finishes.' } }
         'good' {
             if ($end -and $end.found -eq $false) { return @{ title = 'No Northstar was found'; text = 'There is no Northstar in its folder on this PC.' } }
-            return @{ title = 'Northstar is uninstalled'; text = $(if (@($end.kept).Count) { 'All its components were removed from this PC. These items were kept:' } else { 'All its components were removed from this PC.' }) } }
+            return @{ title = 'Northstar is uninstalled'; text = $(if (@($end.kept).Count) { 'All its components were removed from this PC. The items that were kept are listed below.' } else { 'All its components were removed from this PC.' }) } }
         'part' { return @{ title = 'Not everything could be removed'; text = 'Northstar no longer runs. Close the programs that use the items below or restart the PC, then delete the items:' } }
         default { return @{ title = 'The uninstaller stopped before completion'; text = 'Parts of Northstar may remain on this PC. Open Northstar and uninstall again. If it no longer opens, run the install line again, then uninstall.' } }
     }
