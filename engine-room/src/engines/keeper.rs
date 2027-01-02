@@ -298,7 +298,7 @@ impl Keeper {
         let job = self.line.iter().find(|j| matches!(j.state, State::Waiting | State::Loading) && !j.need().is_some_and(|n| parts::coming(&self.e.root, &n)));
         let need = job.and_then(Job::need);
         // A job whose need can't be read any more would hold up all the others.
-        if let (Some(j), None) = (job, &need) { let id = j.id.clone(); let _ = self.store(move |d| d.fail_job(&id, "What this needs is not known to this Northstar.")).await; self.look().await; self.publish(); return; }
+        if let (Some(j), None) = (job, &need) { let id = j.id.clone(); let _ = self.store(move |d| d.fail_job(&id, "This version of Northstar doesn't know this job's engine.")).await; self.look().await; self.publish(); return; }
         let mut wants = Vec::new();
         if let (Some(j), Some(n)) = (job, &need) { wants.push((Want { place: j.place, fits: self.fits(n), holder: false, person: false, waits: self.e.talks.busy(None) }, n.clone(), Some(j.id.clone()))); }
         for w in &self.wishes { wants.push((Want { place: w.place, fits: self.fits(&w.need) && self.same_as_set(&w.need), holder: self.holds.contains(&w.by.who), person: w.by.person, waits: self.e.talks.busy(Some(&w.by)) }, w.need.clone(), None)); }
@@ -409,7 +409,7 @@ impl Keeper {
                     finish(&e, job, made, &stop).await
                 }
                 Ok(Ok((None, _))) => Done::Stopped { clean: true },
-                Ok(Ok((Some(_), None))) => { let why = "What was asked for can't be read any more."; let (d, i) = (e.data.clone(), id.clone()); let j = tokio::task::spawn_blocking(move || d.fail_job(&i, why)).await; Done::Failed(j.ok().and_then(Result::ok).flatten(), why.into()) }
+                Ok(Ok((Some(_), None))) => { let why = "This job's request can no longer be read."; let (d, i) = (e.data.clone(), id.clone()); let j = tokio::task::spawn_blocking(move || d.fail_job(&i, why)).await; Done::Failed(j.ok().and_then(Result::ok).flatten(), why.into()) }
                 Ok(Err(f)) => Done::NotNow(f.0),
                 Err(_) => Done::NotNow("the store did not answer".into()),
             };

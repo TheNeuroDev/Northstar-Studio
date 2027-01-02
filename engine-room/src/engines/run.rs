@@ -74,7 +74,7 @@ async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken, not: &[u16]) -
     let port = free_port(not).await.ok_or((0, "No free port on this computer for the engine.".to_string()))?;
     let no = |t: String| (port, t);
     let key = key();
-    if key.is_empty() { return Err(no("Windows gave no random number for the engine's key.".into())); }
+    if key.is_empty() { return Err(no("Windows returned no random number for the engine's key.".into())); }
     let fill = |t: &str| match t { PORT => port.to_string(), KEY => key.clone(), t => t.to_string() };
     if let Some(d) = s.log.parent() { let _ = std::fs::create_dir_all(d); }
     let _ = std::fs::rename(&s.log, s.log.with_extension("log.1")); // the one before is what tells why it ended
@@ -146,7 +146,7 @@ pub fn reason(title: &str, log: &str, end: &str) -> String {
     if port_was_taken(log) { return format!("{title} found no free port. Another program took it."); }
     // Its own last words: usually the reason.
     let last = log.lines().rev().map(str::trim).find(|l| { let t = l.to_ascii_lowercase(); ["error", "failed", "exception", "fatal", "abort"].iter().any(|w| t.contains(w)) }).map(|l| l.chars().filter(|c| !c.is_control()).take(200).collect::<String>());
-    match last { Some(t) => format!("{title} stopped by itself ({end}). It said: {t}"), None => format!("{title} stopped by itself ({end}) and didn't say why.") }
+    match last { Some(t) => format!("{title} stopped unexpectedly ({end}). Last error: {t}"), None => format!("{title} stopped unexpectedly ({end}) without an error message.") }
 }
 #[cfg(test)]
 #[path = "run_test.rs"]
