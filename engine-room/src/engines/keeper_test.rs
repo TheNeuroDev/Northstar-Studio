@@ -108,6 +108,7 @@ async fn a_job_that_goes_wrong_says_why_and_the_next_one_goes_on() {
         let j = m.ends(1).await;
         assert_eq!(j.state, State::Failed, "{does}");
         assert!(j.text("why").contains(says), "{does}: {}", j.text("why"));
+        assert!(!crate::log::kind(j.text("why")).contains("something new"), "the engine's own words stay out of the log: {}", j.text("why"));
         m.r.do_this(&json!({}));
         m.ask(2, "fast").await;
         assert_eq!(m.ends(2).await.state, State::Done, "{does}");
