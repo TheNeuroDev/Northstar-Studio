@@ -8,10 +8,12 @@ const tidy = p => p.evaluate(() => { const own = document.querySelector('#own-ma
 const PARTS = {
   async storage() {
     for (const [name, dev] of SETS) await part('storage, ' + name, dev, async ({ p, G, f, ok, until, shot, text }) => {
-      const S = '#mg-storage ', kind = k => p.locator(`${S}[data-k="${k}"]`); await until('it is there', () => p.locator(S + '.disk').count().then(n => n === 2));
+      const S = '#mg-storage ', kind = k => p.locator(`${S}[data-k="${k}"]`); await until('it is there', () => p.locator(S + '.disk').count().then(n => n === 3));
       const said = await p.locator(S + '.card.pad').first().innerText(); ok('a disk says in words what its bar shows', /C:/.test(said) && /212 GB free of 1000 GB/.test(said) && /Northstar 137 GB/.test(said) && /Everything else 65\d GB/.test(said), said);
       ok('and to somebody who can\'t see it', /Northstar uses 137 GB/.test(await p.locator(S + '.disk').first().getAttribute('aria-label')));
       const w = await p.locator(S + '.disk').first().evaluate(b => [b.offsetWidth, ...[...b.children].map(i => i.offsetWidth)]); ok('the bar is right', Math.abs(w[1] / w[0] - .1365) < .02 && Math.abs(w[2] / w[0] - .6515) < .02, w);
+      const IN = S + '[data-part="share"]', inside = await text(IN); ok('a bar of its own says what is inside Northstar\'s share', ['Models 111 GB', 'Engines 21', 'Your creations 64', 'Code projects 3.1 GB', 'Chats and memory 400 MB', 'Other 3.2 GB'].every(t => inside.includes(t)) && /Northstar\s+203 GB/.test(inside), inside);
+      const share = await p.locator(IN + ' .disk').evaluate(b => [b.offsetWidth, ...[...b.children].map(i => i.offsetWidth)]); ok('and the two never say the same thing twice: this one is full', share.slice(1).reduce((a, x) => a + x, 0) > share[0] - 14 && Math.abs(share[1] / share[0] - .547) < .03, share); ok('in words too', /^Northstar, 203 GB: Models 111 GB, /.test(await p.locator(IN + ' .disk').getAttribute('aria-label')));
       ok('every kind has its line', await p.locator(S + '[data-k]').count() === 11 && /64 GB/.test(await kind('studio').innerText()), await kind('studio').innerText()); await shot(`storage-${name}`); ok('tidy', !(await tidy(p)).length, await tidy(p));
       // Counted again: the last numbers stay, the rows stay the same ones, and the end is told.
       await kind('models').evaluate(r => { r.mine = true; }); G.m.countMs = 900; await p.click(S + '>> text=Recalculate'); await until('it says that it counts', async () => /Recalculating/.test(await text(S)) && await p.locator(S + 'button:has-text("Recalculate")').isDisabled());

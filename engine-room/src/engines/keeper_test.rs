@@ -572,8 +572,8 @@ async fn a_price_in_any_currency() {
     { let _a = m.e.talking("chat", CancellationToken::new()); tokio::time::sleep(Duration::from_millis(600)).await; }
     let v = m.e.measured().unwrap();
     let wh = |k: &str| v["sums"][k]["chat"].as_f64().unwrap();
-    assert!(v["price"] == 31.0 && v["own"] == true && wh("today") > 0.0 && wh("today") == wh("year") && wh("week") == wh("month") && v["days"].as_array().unwrap().len() == 30 && v["days"][29]["wh"]["chat"].as_f64() == Some(wh("today")) && v["days"][0]["wh"] == json!({}), "{v}");
-    assert!(v.get("all").is_none() && v["guessed"] == false && v["since"] == v["days"][29]["day"]);
+    assert!(v["price"] == 31.0 && v["own"] == true && wh("today") > 0.0 && wh("today") == wh("all") && wh("week") == wh("month") && v["days"].as_array().unwrap().len() == 31 && v["days"][30]["wh"]["chat"].as_f64() == Some(wh("today")) && v["days"][0]["wh"] == json!({}), "{v}");
+    assert!(v.get("all").is_none() && v["guessed"] == false && v["since"] == v["days"][30]["day"] && v["from"]["today"] == v["since"]);
     set(json!({ "on": false })).unwrap();
     assert!(m.e.cost().is_null() && m.e.measured().unwrap()["on"] == false, "off hides it in the Status window too");
 }

@@ -12,7 +12,7 @@ const OLD: i64 = 10 * 60_000;
 /// Key, name, the section of the page where you can do something about it. In the order of the page.
 const KINDS: [(&str, &str, &str); 11] = [
     ("studio", "Your creations", "gallery"), ("chats", "Chats and memory", "chat"), ("code", "Code projects", "code"), ("models", "Chat and Code models", "models"), ("image-models", "Image and video models", "models"),
-    ("sound-models", "Voice, Music and Clip models", "models"), ("features", "Features", ""), ("deleted", "Recently deleted", ""), ("copies", "Copies and backups", ""), ("logs", "Logs", ""), ("northstar", "Northstar itself", ""),
+    ("sound-models", "Voice, Music and Clip models", "models"), ("features", "Engines", ""), ("deleted", "Recently deleted", ""), ("copies", "Recovery copies", ""), ("logs", "Logs", ""), ("northstar", "Northstar", ""),
 ];
 /// A folder that belongs to one kind, with all below it that no other line here names.
 struct Spot { dir: PathBuf, kind: &'static str }

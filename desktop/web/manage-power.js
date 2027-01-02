@@ -5,7 +5,7 @@ import { live } from 'live';
 import { ask, post, row, words, list, note, there, wrong } from 'manage-kit';
 
 const NAME = { chat: 'Chat', code: 'Code', image: 'Images', video: 'Videos', voice: 'Voice', music: 'Music', clip: 'Clips', cad: '3D models', load: 'Loading models', other: 'Other', idle: 'Idle' };
-const SPANS = [['today', 'Today'], ['week', '7 days'], ['month', '30 days'], ['year', '12 months']];
+export const SPANS = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['all', 'All time']];
 export const power = wh => wh >= 1000 ? (wh / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' kWh' : (wh >= 10 || !wh ? Math.round(wh) : wh.toFixed(1)) + ' Wh';
 const dated = (d, long) => new Date(d + 'T12:00').toLocaleDateString(undefined, long ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'short' });
 
@@ -17,8 +17,10 @@ export function choice(name, all, pick) {
   arrows(r, () => [...r.children]); f.set = v => { is = v; set(v); }; return f;
 }
 
+const LAST = 30;   // today, the last of the 31 days
+
 export default { id: 'power', title: 'Power and cost', make(body, m, sec) {
-  let p = null, span = 'month', at = 0, day = 29, seen = false; sec.show(false);
+  let p = null, span = 'month', at = 0, day = LAST, seen = false; sec.show(false);
   const see = is => { if (is !== seen) sec.show(seen = is); };
   const money = wh => cash(wh / 1000 * p.price, p.currency), all = () => p.count === 'all';
   const sum = o => Object.entries(o).reduce((n, [k, wh]) => n + (k !== 'idle' || all() ? wh : 0), 0);
@@ -45,10 +47,10 @@ export default { id: 'power', title: 'Power and cost', make(body, m, sec) {
 
   // One bar a day. The slider over them is the browser's own: arrow keys, a finger, the mouse and a screen reader all read the days with it.
   const chart = el('div', 'pw-chart'), bars = el('div', 'pw-bars'), pick = el('input'), read = el('p', 'pw-read'), ends = el('div', 'pw-ends'); bars.setAttribute('aria-hidden', 'true'); read.setAttribute('aria-hidden', 'true');
-  Object.assign(pick, { type: 'range', min: 0, max: 29, step: 1, value: 29 }); pick.setAttribute('aria-label', 'Cost by day, the last 30 days');
-  for (let i = 0; i < 30; i++) bars.append(el('i')); ends.append(el('span'), el('span', null, 'Today')); ends.setAttribute('aria-hidden', 'true');
+  Object.assign(pick, { type: 'range', min: 0, max: LAST, step: 1, value: LAST }); pick.setAttribute('aria-label', 'Cost by day, the last 31 days');
+  for (let i = 0; i <= LAST; i++) bars.append(el('i')); ends.append(el('span'), el('span', null, 'Today')); ends.setAttribute('aria-hidden', 'true');
   pick.oninput = () => { day = +pick.value; drawDay(); };
-  pick.onpointerdown = pick.onpointermove = e => { const b = pick.getBoundingClientRect(), n = Math.max(0, Math.min(29, Math.floor((e.clientX - b.left) / b.width * 30))); if (n !== day) { pick.value = day = n; drawDay(); } };   // an iPhone's own slider only moves when its knob is held
+  pick.onpointerdown = pick.onpointermove = e => { const b = pick.getBoundingClientRect(), n = Math.max(0, Math.min(LAST, Math.floor((e.clientX - b.left) / b.width * (LAST + 1)))); if (n !== day) { pick.value = day = n; drawDay(); } };   // an iPhone's own slider only moves when its knob is held
   const plot = el('div', 'pw-plot'); plot.append(bars, pick); chart.append(read, plot, ends);
   const card = el('div', 'card pad'); card.append(chart);
   const head = el('h3'), by = el('div', 'card'), none = note('No data for this period.'), since = note('');
@@ -56,7 +58,7 @@ export default { id: 'power', title: 'Power and cost', make(body, m, sec) {
   rest.append(tiles, card, head, by, none, since, bill);
 
   function drawDay() {
-    const d = p.days[day]; if (!d) return; const wh = sum(d.wh), t = `${day === 29 ? 'Today' : dated(d.day, true)}: ${money(wh)}, ${power(wh)}`;
+    const d = p.days[day]; if (!d) return; const wh = sum(d.wh), t = `${day === LAST ? 'Today' : dated(d.day, true)}: ${money(wh)}, ${power(wh)}`;
     pick.setAttribute('aria-valuetext', t); read.textContent = t; [...bars.children].forEach((b, i) => b.classList.toggle('at', i === day));
   }
   function currencies() {
@@ -72,8 +74,8 @@ export default { id: 'power', title: 'Power and cost', make(body, m, sec) {
     currencies(); cur.value = p.currency; if (anew || document.activeElement !== price) price.value = p.price.toLocaleString(undefined, { useGrouping: false, maximumFractionDigits: 6 });
     if (!priceSays.textContent) priceSays.textContent = p.own ? 'Total amount on the bill divided by the kWh used.' : 'Example value. The actual price is the total amount on the bill divided by the kWh used.';
     for (const [k] of SPANS) { const wh = sum(p.sums[k]); words(shown[k].n, money(wh)); words(shown[k].e, power(wh)); shown[k].b.setAttribute('aria-pressed', k === span); }
-    const most = Math.max(...p.days.map(d => sum(d.wh)), 1e-9), first = { today: 29, week: 23 }[span] || 0;
-    [...bars.children].forEach((b, i) => { const wh = p.days[i] ? sum(p.days[i].wh) : 0; b.style.height = wh ? Math.max(3, wh / most * 100) + '%' : '2px'; b.classList.toggle('none', !wh); b.classList.toggle('out', i < first); });
+    const most = Math.max(...p.days.map(d => sum(d.wh)), 1e-9), first = p.from[span] || '';
+    [...bars.children].forEach((b, i) => { const wh = p.days[i] ? sum(p.days[i].wh) : 0; b.style.height = wh ? Math.max(3, wh / most * 100) + '%' : '2px'; b.classList.toggle('none', !wh); b.classList.toggle('out', !!p.days[i] && p.days[i].day < first); });
     card.hidden = most <= 1e-9; ends.firstChild.textContent = dated(p.days[0].day); drawDay();
     words(head, 'Usage by feature: ' + SPANS.find(s => s[0] === span)[1].toLowerCase());
     const l = Object.entries(p.sums[span]).filter(([k, wh]) => wh > 0 && (k !== 'idle' || all())).sort((a, b) => b[1] - a[1]).map(([k, wh]) => ({ k, wh })); rows.set(l); by.hidden = !l.length; none.hidden = !!l.length;

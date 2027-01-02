@@ -1,6 +1,6 @@
 // Northstar's frame: Status (what is loaded, free the graphics card, today's cost) and Activity (what is being made, what waits,
 // downloads, what went wrong), each a button in the top bar on every page. Map: AGENTS.md "Code map".
-import { $, el, icon, button, get, sheet, cash, come, leave, word, motion, IN } from 'kit';
+import { $, el, icon, button, get, sheet, cash, come, leave, word, motion, arrows, store, IN } from 'kit';
 import { live } from 'live';
 import { say, question } from 'say';
 import { moves } from 'look';
@@ -46,9 +46,30 @@ function drawStatus() {
     if (st.switching && st.switching.stage === 'error') list.push(row(el('p', 'note', st.switching.error || ''), 'why'));
     if (st.memory && st.memory.total) { const f = fact('Graphics memory', `${GB(st.memory.used)} of ${GB(st.memory.total)} GB`), m = el('div', 'meter'), i = el('i'); i.style.width = Math.min(100, st.memory.used / st.memory.total * 100) + '%'; m.append(i); f.append(m); list.push(f); }
     if (st.engine !== 'off' || st.llm) list.push(row(button('btn wide', 'Free the graphics card', free, '<path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1011.2 0"/>'), 'free'));
-    if (st.cost) { const c = row(button('row', 'Today\'s cost', () => { status.close(); to.act('cost'); }), 'cost'); c.append(el('b', null, cash((st.cost.count === 'all' ? st.cost.all_c : st.cost.today_c) / 100, st.cost.currency)), chev()); list.push(c); }
+    if (st.cost) list.push(energy(st.cost));
   }
   keep(status.body, list);
+}
+// What the graphics card used, for the period you choose: today, this week (since Monday), this month or all of it. It stays one and the same
+// while the rest of this window is drawn anew. The numbers are those of Settings > Power and cost; a computer that doesn't have them yet shows today.
+const PERIODS = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['all', 'All time']];
+let use = null;
+function energy(cost) {
+  if (!use) {
+    use = row(el('div', 'use'), 'cost'); const name = el('b'), about = el('small'), pick = el('div', 'choice-row'), more = button('row', 'Power and cost', () => { status.close(); to.act('cost'); }); let p = null, at = -1e9, is = store.get('period', 'today');
+    more.append(chev()); pick.setAttribute('role', 'group'); pick.setAttribute('aria-label', 'Period'); name.setAttribute('role', 'status'); pick.hidden = true;
+    for (const [k, l] of PERIODS) { const b = button('', l, () => { is = k; store.set('period', k); use.set(); }); b.dataset.k = k; b.dataset.key = 'use-' + k; pick.append(b); } arrows(pick, () => [...pick.children]);
+    use.append(name, about, pick, more);
+    use.set = (c = use.cost) => {
+      use.cost = c; const all = c.count === 'all', k = p ? is : 'today', wh = p && Object.entries(p.sums[k] || {}).reduce((n, [kind, wh]) => n + (kind !== 'idle' || all ? wh : 0), 0);
+      name.textContent = `${PERIODS.find(x => x[0] === k)[1]}: ${k === 'today' || !p ? cash((all ? c.all_c : c.today_c) / 100, c.currency) : cash(wh / 1000 * p.price, p.currency)}`;
+      const first = p && { week: 'since Monday', month: 'since the 1st', all: p.since && 'since ' + new Date(p.since + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }[k];
+      about.textContent = p ? `${(wh / 1000).toLocaleString(undefined, { maximumFractionDigits: wh < 1000 ? 3 : 1 })} kWh${first ? ', ' + first : ''}` : all ? 'While Northstar was open' : 'During work';
+      for (const b of pick.children) b.setAttribute('aria-pressed', b.dataset.k === k); pick.hidden = !p;
+    };
+    use.look = async () => { if (performance.now() - at < 30000) return; at = performance.now(); try { const v = await get('/api/v1/manage/power'); if (v && v.sums && v.sums.all) { p = v; use.set(); } } catch { /* without Settings' numbers it shows today */ } };
+  }
+  use.set(cost); use.look(); return use;
 }
 const chev = () => icon('<path d="M9 6l6 6-6 6"/>');
 function fact(name, value) { const f = row(el('div', 'fact'), name); f.append(el('span', null, name), el('b', null, value)); return f; }
