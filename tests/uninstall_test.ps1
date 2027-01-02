@@ -61,7 +61,7 @@ try {
     '== only what the set-up has locked gets its usual rights again (independent check, M1)'
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $agentSid = 'S-1-5-21-1111111111-2222222222-3333333333-1098'
     function Ruled([string]$name, [string[]]$who, [switch]$Open) {
-        $d = "$tmp\$name"; New-Item -ItemType Directory -Force $d | Out-Null; $a = Get-Acl $d; if (-not $Open) { $a.SetAccessRuleProtection($true, $false) }
+        $d = "$tmp\$name"; New-Item -ItemType Directory -Force $d | Out-Null; $a = New-Object Security.AccessControl.DirectorySecurity; if (-not $Open) { $a.SetAccessRuleProtection($true, $false) }
         foreach ($s in $who) { $sid, $type = $s -split '='; $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($sid)), $(if ($type -eq 'read') { 'ReadAndExecute' } else { 'FullControl' }), 'ContainerInherit, ObjectInherit', 'None', $(if ($type -eq 'deny') { 'Deny' } else { 'Allow' })))) }
         [IO.Directory]::SetAccessControl($d, $a); return $d
     }
