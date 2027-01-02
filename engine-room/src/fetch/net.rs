@@ -1,4 +1,5 @@
-//! The one way out of this computer for everything about models: every connection goes through here, so the rules stand in one place.
+//! The one way out of this computer for everything about models, and for notifications to your phone: every connection goes through here,
+//! so the rules stand in one place.
 //! No address on this computer or the home network (a pasted link can't lead Northstar into its own services), no step from https to
 //! http, the Hugging Face token to huggingface.co only, and a line in the log of connections.
 use crate::{data::Data, log};
@@ -69,6 +70,8 @@ impl Opened {
     pub fn text(&self, n: header::HeaderName) -> &str { self.headers.get(n).and_then(|v| v.to_str().ok()).unwrap_or_default() }
 }
 
+/// What a site said to something that was sent. `wait`: how long it wants to be left alone.
+pub struct Sent { pub code: u16, pub wait: Option<Duration>, pub says: String }
 pub struct Net {
     /// With its own look at every address, and the way out that the computer's settings name (a company's proxy), which looks names up itself.
     direct: Client,
@@ -104,25 +107,40 @@ impl Net {
         let (d, host, why) = (self.data.clone(), host.to_string(), why.to_string());
         tokio::task::spawn_blocking(move || if let Err(f) = d.add_connection(&host, &why) { log::line(&format!("the connections: {f}")); });
     }
+    /// Where a connection may go, and which way: the rules at the top of this file, and the row in the log.
+    async fn way(&self, at: &Url, why: &str) -> Got<(String, Url, &Client)> {
+        let host = at.host_str().unwrap_or_default().to_ascii_lowercase();
+        if at.scheme() != "https" { return Err(Fail::new("address", "Only https:// links are supported.")); }
+        let home = self.home.load(SeqCst);
+        let number = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok();
+        if let Some(no) = number.and_then(|ip| refused(ip, home)) { return Err(Fail::new("address", no)); }
+        self.note(&host, why);
+        if let Some(m) = &self.made_up { let to = Url::parse(&format!("{m}/{host}{}{}", at.path(), at.query().map(|q| format!("?{q}")).unwrap_or_default())).map_err(|e| Fail::new("address", e.to_string()))?; return Ok((host, to, &self.through)); }
+        if at.as_str().parse::<axum::http::Uri>().is_ok_and(|u| self.proxies.intercept(&u).is_some()) {
+            // The proxy connects, so the look at the address is only as good as what this computer can look up.
+            if let Ok(l) = tokio::net::lookup_host((host.as_str(), 443)).await && let Some(no) = l.map(|a| refused(a.ip(), home)).find_map(|r| r) { return Err(Fail::new("address", no)); }
+            return Ok((host, at.clone(), &self.through));
+        }
+        Ok((host, at.clone(), &self.direct))
+    }
+    /// Sends something there: a notification to your phone (manage\push.rs), nothing else. By the same rules as `open`, and no step to
+    /// another address is followed. An answer that says no is an answer.
+    pub async fn send(&self, url: &str, more: &[(&str, &str)], body: Vec<u8>, why: &str) -> Got<Sent> {
+        let at = Url::parse(url).map_err(|_| Fail::new("address", "Invalid address."))?;
+        let (host, to, client) = self.way(&at, why).await?;
+        let mut r = client.post(to).body(body);
+        for (k, v) in more { r = r.header(*k, *v); }
+        let r = tokio::time::timeout(Duration::from_secs(30), r.send()).await.map_err(|_| Fail::passing(format!("{host} does not respond.")))?.map_err(|e| went_wrong(&host, &e))?;
+        let (code, wait) = (r.status().as_u16(), asked_to_wait(r.headers()));
+        let says = if r.status().is_success() { String::new() } else { tokio::time::timeout(Duration::from_secs(5), r.text()).await.ok().and_then(Result::ok).unwrap_or_default().chars().filter(|c| !c.is_control()).take(200).collect() };
+        Ok(Sent { code, wait, says })
+    }
     /// Asks for an address and follows it to where the file lies. `from`: only from this byte on.
     pub async fn open(&self, url: &str, from: Option<(u64, Option<u64>)>, why: &str) -> Got<Opened> {
         let mut at = Url::parse(url).map_err(|_| Fail::new("address", "Invalid address."))?;
         let mut about = About::default();
         for _ in 0..=HOPS {
-            let host = at.host_str().unwrap_or_default().to_ascii_lowercase();
-            if at.scheme() != "https" { return Err(Fail::new("address", "Only https:// links are supported.")); }
-            let home = self.home.load(SeqCst);
-            let number = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok();
-            if let Some(no) = number.and_then(|ip| refused(ip, home)) { return Err(Fail::new("address", no)); }
-            self.note(&host, why);
-            let mut to = at.clone();
-            let mut client = &self.direct;
-            if let Some(m) = &self.made_up { to = Url::parse(&format!("{m}/{host}{}{}", at.path(), at.query().map(|q| format!("?{q}")).unwrap_or_default())).map_err(|e| Fail::new("address", e.to_string()))?; client = &self.through; }
-            else if at.as_str().parse::<axum::http::Uri>().is_ok_and(|u| self.proxies.intercept(&u).is_some()) {
-                // The proxy connects, so the look at the address is only as good as what this computer can look up.
-                if let Ok(l) = tokio::net::lookup_host((host.as_str(), 443)).await && let Some(no) = l.map(|a| refused(a.ip(), home)).find_map(|r| r) { return Err(Fail::new("address", no)); }
-                client = &self.through;
-            }
+            let (host, to, client) = self.way(&at, why).await?;
             let mut r = client.get(to);
             if let Some((a, b)) = from { r = r.header(header::RANGE, format!("bytes={a}-{}", b.map(|b| b.to_string()).unwrap_or_default())); }
             r = r.header(header::ACCEPT_ENCODING, "identity");
@@ -172,12 +190,13 @@ fn went_wrong(host: &str, e: &reqwest::Error) -> Fail {
     if t.to_ascii_lowercase().contains("certificate") { return Fail::new("connection", format!("The certificate of {host} could not be verified: {t}. Possible causes: antivirus software or an incorrect system date.")); }
     Fail::passing(if e.is_connect() { format!("{host} is unreachable. Check the internet connection.") } else { "Connection lost.".to_string() })
 }
+fn asked_to_wait(h: &HeaderMap) -> Option<Duration> { h.get(header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.trim().parse().ok()).map(|s: u64| Duration::from_secs(s.min(900))) }
 fn said_no(host: &str, code: StatusCode, h: &HeaderMap) -> Option<Fail> {
     Some(match code.as_u16() {
         200..=299 | 416 => return None,
         401 | 403 => Fail::new("login", format!("{host} denied access. Gated models require accepted terms on the model page and a token in secrets\\huggingface-token.txt.")),
         404 | 410 => Fail::new("gone", format!("The file is no longer available on {host}.")),
-        408 | 429 | 500..=599 => Fail { wait: h.get(header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.trim().parse().ok()).map(|s: u64| Duration::from_secs(s.min(900))), ..Fail::passing(format!("{host} is temporarily unavailable.")) },
+        408 | 429 | 500..=599 => Fail { wait: asked_to_wait(h), ..Fail::passing(format!("{host} is temporarily unavailable.")) },
         c => Fail::new("gone", format!("{host} refused the request (HTTP {c}).")),
     })
 }

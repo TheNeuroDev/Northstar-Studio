@@ -130,8 +130,8 @@ const Inside = (() => {
 
   // Without the frame: the way into it while it is being tried, and the way back from a page of its own.
   function outside() {
-    // The frame's kept page (sw.js) has no place where the old look is chosen.
-    if (!how.has('full') && navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(l => { for (const r of l) r.unregister(); if (l.length) caches.delete('northstar-page'); }).catch(() => {});
+    // The frame's kept page (sw.js) has no place where the old look is chosen. Its helper stays where it brings notifications: there it asks your computer for this page every time.
+    if (!how.has('full') && navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(async l => { for (const r of l) if (!await r.pushManager?.getSubscription().catch(() => null)) r.unregister(); if (l.length) caches.delete('northstar-page'); }).catch(() => {});
     if (!root.dataset.frame) return;
     const b = el('button', 'btn', 'Try the new look on this device'); b.type = 'button';
     b.onclick = async () => { b.disabled = true; try { await post('/api/v1/frame', { use: 'new' }); history.replaceState(null, '', '/#' + V.view); location.reload(); } catch (e) { b.disabled = false; toast(e.message, 'error'); } };

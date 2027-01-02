@@ -48,8 +48,8 @@ async function save(c, before) {
 function keep(o) { Object.assign(own, o); store.set('look', own); use(); now.forEach(f => f()); }
 less.addEventListener('change', () => { use(); now.forEach(f => f()); });
 
-// The page that is kept on this device (sw.js) is the new look: gone before the old one opens.
-async function forget() { try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); await caches.delete('northstar-page'); } catch {} }
+// The page that is kept on this device (sw.js) is the new look: gone before the old one opens. Its helper stays where it brings notifications.
+async function forget() { try { for (const r of await navigator.serviceWorker.getRegistrations()) if (!await r.pushManager?.getSubscription().catch(() => null)) await r.unregister(); await caches.delete('northstar-page'); } catch {} }
 
 // The way back for this device. Where the computer has no new look any more, today's page comes anyway.
 export async function leave() {

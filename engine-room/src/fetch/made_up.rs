@@ -14,12 +14,14 @@ pub struct Made { pub body: Vec<u8>, /// Hugging Face says the checksum before i
     pub off: usize, pub code: u16, pub more: String, /// Says it is this long.
     pub says: Option<usize>, pub slow: Duration }
 impl Made { pub fn of(body: &[u8]) -> Made { Made { body: body.into(), sha: None, tag: "v1".into(), cut: None, cuts: usize::MAX, whole_only: false, off: 0, code: 200, more: String::new(), says: None, slow: Duration::ZERO } } }
+pub type Post = (String, String, Vec<u8>);
 #[derive(Clone)]
-pub struct Site { pub at: String, files: Arc<Mutex<HashMap<String, Made>>>, pub asked: Arc<Mutex<Vec<String>>> }
+pub struct Site { pub at: String, files: Arc<Mutex<HashMap<String, Made>>>, pub asked: Arc<Mutex<Vec<String>>>, /// What was sent here: the path, the head, the content.
+    pub sent: Arc<Mutex<Vec<Post>>> }
 impl Site {
     pub async fn new() -> Site {
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let s = Site { at: format!("http://{}", l.local_addr().unwrap()), files: Arc::default(), asked: Arc::default() };
+        let s = Site { at: format!("http://{}", l.local_addr().unwrap()), files: Arc::default(), asked: Arc::default(), sent: Arc::default() };
         let me = s.clone();
         tokio::spawn(async move { while let Ok((c, _)) = l.accept().await { let me = me.clone(); tokio::spawn(async move { let _ = me.talk(c).await; }); } });
         s
@@ -37,6 +39,7 @@ impl Site {
         self.asked.lock().unwrap().push(format!("{path} {} {}", range.clone().unwrap_or_default(), line("authorization").unwrap_or_default()));
         // As Hugging Face does it: the first address says what it is, and sends you on to where it lies.
         let known = self.files.lock().unwrap().get(&path).cloned();
+        if head.starts_with("POST ") { let mut b = vec![0; line("content-length").and_then(|n| n.parse().ok()).unwrap_or(0)]; c.read_exact(&mut b).await?; self.sent.lock().unwrap().push((path.clone(), head.clone(), b)); }
         if let Some(name) = path.strip_prefix("/huggingface.co/") && let Some(m) = known.clone() && m.code == 200 && !name.is_empty() {
             let sha = m.sha.clone().unwrap_or_default();
             let mut s = m.clone();
