@@ -69,7 +69,8 @@ function draw() {
 // from its side, and the sky moves along. Settings is a window over a section and comes by itself. Only what you do moves you: where a start puts you
 // (a section from last time, Settings that was open) is simply where you are.
 let was = '', yours = false;
-const press = () => { yours = yours || came; }; function hears(w) { sky.hears(w); for (const k of ['pointerdown', 'keydown']) w.addEventListener(k, press, true); } hears(window);
+// A click without a pointer before it is a screen reader's or voice control's. One that the page inside makes itself, to open what a start asks for, is none of yours.
+const press = () => { yours = yours || came; }; function hears(w) { sky.hears(w); for (const k of ['pointerdown', 'keydown', 'click']) w.addEventListener(k, e => { if (k !== 'click' || w === window || e.isTrusted) press(); }, true); } hears(window);
 let came = false; heard.addEventListener('open', () => { came = true; });
 function move(at) {
   if (at === was || !at) return; const n = k => nav.findIndex(b => b.dataset.go === k), by = Math.sign(n(at) - n(was)), flat = at === 'manage' || was === 'manage' || !was, to = (n(at) - 2) / 2, how = { now: !yours, up: !phone.matches }; was = at;
