@@ -87,7 +87,7 @@ addEventListener('error', function (e) {
 <div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg><div class="load"><i></i><p id="splashText"></p><p id="splashMore" aria-live="off"></p><button type="button" id="splashAgain" hidden>Try again</button></div></div>
 <script src="/space.js" data-files="43"></script>
 <!-- After the space on purpose: a browser draws what stands before a stylesheet without waiting for it, and nothing after it. -->
-<link rel="stylesheet" href="/fonts.css" data-step="Loading the design">
+<link rel="stylesheet" href="/fonts.css" data-step="Loading styles">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/views.css">
@@ -1119,6 +1119,7 @@ addEventListener('error', function (e) {
     </section>
     <section><h4>Your files</h4><div id="mdStorage" class="md-list"><div class="ag-empty">Loading…</div></div></section>
     <section class="md-uninstall"><h4>Setup &amp; uninstall</h4>
+      <div id="mdIcons" hidden></div>
       <div class="md-end"><button class="btn" id="mdFeatures" type="button">Add or remove features</button><button class="btn" id="mdSetup" type="button">Run setup again</button><button class="btn danger" id="mdUninstall" type="button">Uninstall Northstar</button><span class="md-version" id="mdVersion"></span></div>
       <small class="md-note">Setup shows this computer's parts, your model and your choices again, so you can change any of them. Uninstall asks before it removes anything.</small>
     </section>
@@ -1205,7 +1206,7 @@ addEventListener('error', function (e) {
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script src="/gw/ui.js"></script>
-<script src="/core.js" data-step="Loading the basics"></script>
+<script src="/core.js" data-step="Loading core components"></script>
 <script src="/sky.js"></script>
 <script src="/qr.js"></script>
 <script src="/status.js"></script>
@@ -1223,7 +1224,7 @@ addEventListener('error', function (e) {
 <script src="/dictate.js"></script>
 <script src="/code.js" data-step="Loading Code"></script>
 <script src="/voice-control.js"></script>
-<script src="/notify.js" data-step="Loading Manage"></script>
+<script src="/notify.js" data-step="Loading models and settings"></script>
 <script src="/cost.js"></script>
 <script src="/rank.js"></script>
 <script src="/fit.js"></script>

@@ -52,6 +52,7 @@
 #   GET  /gw/picker?feature=music|voice, POST /gw/picker/install-audio {id, language}   Music and Voice picks (gw\picker-audio.ps1)
 #   GET  /gw/setup, POST /gw/setup {done, appName, accent, density, startView, ctx, cpu_moe}, POST /gw/setup/remove {key}   the welcome screen; remove removes an optional part (gw\setup.ps1)
 #   POST /gw/install {key, do: add|skip}   parts still being installed; how far they are: /gw/status install (gw\install.ps1)
+#   GET  /gw/shortcuts, POST /gw/shortcuts {desktop, start}   this computer's icons on the Desktop and in the Start menu, its own user only (gw\setup.ps1)
 #   GET  /gw/uninstall, POST /gw/uninstall {confirm: 'REMOVE', deleteMyFiles}   Manage > Uninstall Northstar, this PC's own user only (gw\setup.ps1)
 #   POST /gw/code/upload?project=<name>&path=<relative>    raw body streamed into the project (<= 2 GB)
 #   POST /gw/code/import {url, name}  -> {task}            public GitHub repo (zip) into a new project

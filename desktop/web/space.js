@@ -203,7 +203,7 @@ const Entrance = (() => {
   const less = matchMedia('(prefers-reduced-motion: reduce)'), motion = () => root.dataset.motion || (less.matches ? 'calm' : 'full');
   const more = document.getElementById('splashMore'), name = document.createElement('span'), num = document.createElement('span');
   const installing = !!line.textContent, FILES = +document.currentScript.dataset.files, STALL = 3000, QUIET = 15000;   // this long with nothing coming in: the line says so; the page isn't coming
-  let sky = null, started = false, failed = false, inside = false, done = null, p = 0, now = 'Loading the page', turned = -1e9, quiet = 0, seen = performance.now(), stalled = false;
+  let sky = null, started = false, failed = false, inside = false, done = null, p = 0, now = 'Loading the interface', turned = -1e9, quiet = 0, seen = performance.now(), stalled = false;
 
   // The line: what is waited for right now, and how much of everything is in. Both only from what really arrived, never from a clock.
   // A name fades when it changes, a number just counts. What is being installed (the gateway puts it there) stays instead: that takes longest.
@@ -224,7 +224,7 @@ const Entrance = (() => {
     if (!started) { now = waitsFor() || now; if (quiet > QUIET) return fail(); }
     if (!installing && t - turned > 400 && name.to !== now) { turned = t; put(name, now); }   // long enough to read: what went by faster is left out
     if (quiet < STALL) return;
-    const text = `Nothing has arrived for ${Math.floor(quiet / 1000)} s. Still waiting.`;
+    const text = `No data received for ${Math.floor(quiet / 1000)} s`;
     if (stalled) { more.to = text; if (!more.classList.contains('turn')) more.textContent = text; } else { stalled = true; put(more, text); if (sky) sky.fail(); }   // the space stands still too, until something comes
   }
   const watch = setInterval(look, 100);
@@ -233,7 +233,7 @@ const Entrance = (() => {
     if (started || failed) return; failed = true; clearInterval(watch); if (sky) sky.fail(); const b = document.getElementById('splashAgain'); b.onclick = () => location.reload();
     for (const e of [name, num, more]) e.classList.add('turn'); setTimeout(() => { splash.classList.add('failed'); num.textContent = ''; b.hidden = false; }, 150);   // while the line is out of sight: it needs more room now
     put(installing ? line : name, "Northstar didn't load completely");
-    put(more, `It stopped at ${Math.floor(p * 100)}%, ${now[0].toLowerCase() + now.slice(1)}. The connection to your computer was cut off, or it is very busy.`);
+    put(more, `Stopped at ${Math.floor(p * 100)}% while ${now[0].toLowerCase() + now.slice(1)}. The connection to your computer was lost, or the computer is busy.`);
   }
   addEventListener('load', () => setTimeout(() => { if (!started) now = waitsFor() || now; fail(); }));
 
