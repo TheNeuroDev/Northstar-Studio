@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File C:\Northstar\Engine\tools\uninstall.ps1        shows what it would remove, then asks
 #   ... -Yes                                                                   removes Northstar without asking, KEEPS your files
 #   ... -Yes -DeleteModels                                                     also deletes the models you downloaded
-#   ... -Yes -DeleteMyFiles                                                    also deletes your files (see below), for good
+#   ... -Yes -DeleteMyFiles                                                    also deletes your files (see below), permanently
 #   ... -Plan                                                                  only shows the plan, changes nothing
 # Run without -Yes from a script (no console to ask in) it only shows the plan.
 # Removes: Northstar's scheduled tasks ("Northstar ..."), its processes, its tailscale serve entries (only those that
@@ -12,7 +12,10 @@
 # setup's C:\AI link, the install files in %LOCALAPPDATA%\Northstar\Setup (get.ps1 puts them there), the profile of Northstar's own window in ...\Northstar\Window, the test kit in %TEMP%
 # and the launcher's Desktop/Start menu shortcuts.
 # "Your files" = what Studio made, Chats, the store in Data, Code projects, and from the engine folder the voices you
-# cloned, your own Code skills and agent profile, Code's chat history and the models. Without -DeleteMyFiles all of that
+# cloned, your own Code skills and agent profile, Code's chat history and the models. -DeleteMyFiles deletes only what Northstar knows to be
+# its own: in Studio the files that the gallery's lists name, in Chats and Data the files that Northstar writes there, and what is in the
+# engine folder. Everything else in those folders stays and is named at the end, and so do the Code projects: Northstar keeps no list of which
+# it made. A folder goes only when it is empty. Without -DeleteMyFiles all of that
 # stays, with normal Windows permissions again; what lies in the engine folder is moved out of it first, to folders that end
 # in -kept beside Studio. Not touched: programs Northstar didn't install (Tailscale, NVIDIA driver, Python, Bun), anything in
 # or beside the engine folder that isn't on Northstar's own list ($Ours), and the repo itself.
@@ -72,7 +75,7 @@ function Get-No([string]$p) {
     if ($f -ne $top -and (Test-Link $top)) { return "it is behind a link ($top)" }
     return ''
 }
-function Remove-Ours([string]$p) {
+function Remove-Ours([string]$p, [switch]$Quiet) {
     $f = Get-Full $p
     if (-not (Test-Here $f)) { return }
     $no = Get-No $p
@@ -89,7 +92,7 @@ function Remove-Ours([string]$p) {
                 if (Test-Here $f) { & "$env:SystemRoot\System32\cmd.exe" /d /c rmdir /s /q "`"\\?\$f`"" 2>$null | Out-Null }
             }
         } catch {}
-        if (-not (Test-Here $f)) { Say "removed $f"; return }
+        if (-not (Test-Here $f)) { if (-not $Quiet) { Say "removed $f" }; return }
     }
     $x = Get-Stuck $f
     Leave-Behind $x.path $x.why $x.path
@@ -103,6 +106,66 @@ function Get-Stuck([string]$f) {
     catch { return @{ path = $one; why = 'another program is still using it' } }
 }
 function Remove-Empty([string]$p) { $f = Get-Full $p; if ($f -and (Test-Folder $f) -and -not (Test-Link $f) -and -not (Test-DriveRoot $f) -and $Fixed -notcontains $f) { try { [IO.Directory]::Delete($f, $false); Say "removed the empty folder $f" } catch {} } }
+
+# ---- -DeleteMyFiles: what Northstar knows to be its own ----
+# A path in the gallery's list, whole. '' for one that would lead out of the folder.
+function Get-Inside([string]$dir, [string]$rel) {
+    if (-not $rel -or $rel -match '[<>:"|?*\x00-\x1f]' -or @($rel -split '[\\/]' | Where-Object { -not $_ -or $_ -match '^\.+$|[. ]$' }).Count) { return '' }
+    return "$dir\$($rel -replace '/', '\')"
+}
+# Every file in it, and every link as one. What a link leads to is not in it.
+function Get-Files([string]$dir) {
+    foreach ($x in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) { if ($x.PSIsContainer -and -not (Test-Link $x.FullName)) { Get-Files $x.FullName } else { $x.FullName } }
+}
+# Studio: the pictures, videos and songs that the gallery's lists name, with their small pictures and parts, also those in its trash. A line
+# that can't be read names nothing.
+function Get-GalleryFiles([string]$dir) {
+    foreach ($n in 'gallery.jsonl', 'gallery-new.jsonl', 'deleted.jsonl') {
+        $lines = @(); try { $lines = [IO.File]::ReadAllLines("$dir\$n") } catch {}
+        foreach ($l in $lines) {
+            $e = $null; try { $e = $Ser.DeserializeObject($l) } catch {}; if ($e -isnot [Collections.IDictionary]) { continue }
+            if ($n -eq 'deleted.jsonl') { foreach ($m in @($e['moved'])) { if ($m -is [Collections.IDictionary]) { $f = [string]$m['trash']; if ($f) { Get-Inside $dir ".trash/$f" } } }; $e = $e['entry']; if ($e -isnot [Collections.IDictionary]) { continue } }
+            foreach ($r in @($e['file'], $e['thumb'], $e['mesh']) + @(if ($e['files'] -is [Collections.IDictionary]) { $e['files'].Values })) { if ($r -is [string]) { Get-Inside $dir $r } }
+        }
+    }
+}
+# The names of the files that Northstar itself writes, from the top of each folder (engine-room\src\data; .half and .tmp: cut off in the middle).
+$StoreNames = @{
+    studio = '^(gallery|gallery-new|deleted)\.jsonl(\.[\w.-]+)?$'
+    chats = '^(\.trash\\)?c_[A-Za-z0-9]{6,40}\.json(\.[\d-]+\.half)?$|^memory\.json(\.tmp|\.[\d-]+\.half)?$'
+    data = '^northstar(-newer-\d+|\.damaged-\d+)?\.(db|db-wal|db-shm|half)$|^(backups\\)?northstar\.key(\.[\d-]+\.half)?$|^(in-use|key-in-use|ledger\.json)$|^backups\\northstar-[\d-]+\.(db|half)$|^attachments\\[0-9a-f]{2}\\[0-9a-f]{64}(\.[\w.-]+)?$|^unreadable\\[0-9a-f/]{6,}-[\w.-]+$|^reports\\import-\d+\.txt$|^before\\\d{10,}(-way-back)?\\(Chats|Studio|config|cloned voices)\\|^from-a-copy\\'
+}
+# A chat's file says its own name, and the notes' file has its switches: a file that only has such a name is somebody's own.
+function Test-ChatFile([string]$f) {
+    $n = Split-Path $f -Leaf; if ($n -match '\.(half|tmp)$') { return $true }
+    try { $t = [IO.File]::ReadAllText($f) } catch { return $false }
+    if ($n -eq 'memory.json') { return ($t -match '"items"\s*:' -and $t -match '"enabled"\s*:') }
+    return ($t -match "`"id`"\s*:\s*`"$([IO.Path]::GetFileNameWithoutExtension($n))`"")
+}
+function Get-OwnFiles([string]$kind, [string]$dir) {
+    $known = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    if ($kind -eq 'studio') { foreach ($f in @(Get-GalleryFiles $dir)) { if ($f) { [void]$known.Add($f) } } }
+    foreach ($f in @(Get-Files $dir)) { if ($known.Contains($f)) { $f } elseif ($StoreNames[$kind] -and $f.Substring($dir.Length + 1) -match $StoreNames[$kind] -and -not (Test-Link $f) -and ($kind -ne 'chats' -or (Test-ChatFile $f))) { $f } }
+}
+function Remove-EmptyIn([string]$dir) { foreach ($x in @(Get-ChildItem -LiteralPath $dir -Directory -Force -ErrorAction SilentlyContinue)) { if (-not (Test-Link $x.FullName)) { Remove-EmptyIn $x.FullName } }; Remove-Empty $dir }
+function Remove-Known([string]$kind, [string]$dir, [string]$name) {
+    if (-not (Test-Folder $dir)) { return }
+    if (Test-Link $dir) { Note-Kept "$name, in a folder that Northstar only had a link to" ([string]@((Get-Item -LiteralPath $dir -Force).Target)[0]); Allow $dir; Remove-Ours $dir; return }
+    Allow $dir; $n = 0
+    foreach ($f in @(Get-OwnFiles $kind $dir)) { Remove-Ours $f -Quiet; if (-not (Test-Here $f)) { $n++ } }
+    Say "files removed from ${dir}: $n"
+    Remove-EmptyIn $dir
+}
+# What is still in it, unless it was named already. $but: others of these folders, when one lies in another.
+function Show-Rest([string]$dir, [string]$name, [string[]]$but) {
+    if (-not (Test-Folder $dir) -or (Test-Link $dir)) { return }
+    $but = @($but | Where-Object { $_ -ne $dir -and (Test-In $_ $dir) })
+    $rest = @(Get-Files $dir | Where-Object { $f = $_; -not @($Left | Where-Object { $_.path -eq $f }).Count -and -not @($but | Where-Object { Test-In $f $_ }).Count })
+    if (-not $rest.Count) { return }
+    Note-Kept "$($rest.Count) $(if ($rest.Count -eq 1) { 'file' } else { 'files' }) in the $name folder that Northstar did not create" $dir
+    foreach ($f in @($rest | Select-Object -First 50)) { Say "kept, not created by Northstar: $f" }
+    if ($rest.Count -gt 50) { Say "and $($rest.Count - 50) more in $dir" }
+}
 
 # ---- What is yours, out of the engine folder ----
 function Get-FreeName([string]$to) {
@@ -453,9 +516,9 @@ Show 'test kit' (@($e2e) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'shortcuts' ($lnks.FullName)
 if ($others.Count) { Show 'left where it is' $others }
 if ($alone.Count) { Show 'left alone' @($alone | ForEach-Object { "$_ (a whole drive, or not on a drive of this PC)" }) }
-$stays = @(if (-not $DeleteMyFiles) { $mine; $move | Where-Object { Test-Path -LiteralPath $_[0] } | ForEach-Object { "$keep\$($_[1])" } }) + @(if (-not $DeleteModels) { "models in $keep\models-kept"; $hfOurs } elseif (-not $hfKnown) { $hfOurs }) + @($ocData | Where-Object { Test-Path -LiteralPath $_ })
-if ($DeleteMyFiles) { Write-Output "  YOUR FILES, DELETED FOR GOOD: $($mine -join ', '), models, cloned voices, Code skills and profile, Code chat history$(if ($home2) { ", and then $home2 if empty" })" }
-elseif ($DeleteModels) { Write-Output '  YOUR MODELS ARE DELETED FOR GOOD' }
+$stays = @(if ($DeleteMyFiles) { Get-Full $paths.code } else { $mine; $move | Where-Object { Test-Path -LiteralPath $_[0] } | ForEach-Object { "$keep\$($_[1])" } }) + @(if (-not $DeleteModels) { "models in $keep\models-kept"; $hfOurs } elseif (-not $hfKnown) { $hfOurs }) + @($ocData | Where-Object { Test-Path -LiteralPath $_ })
+if ($DeleteMyFiles) { Write-Output "  YOUR FILES, DELETED PERMANENTLY: what the gallery lists in $($paths.studio), chats and memory in $($paths.chats), the store in $($paths.data), models, cloned voices, Code skills and profile, Code chat history. Other files in those folders are kept." }
+elseif ($DeleteModels) { Write-Output '  YOUR MODELS ARE DELETED PERMANENTLY' }
 Write-Output "  your files are KEPT: $(if ($stays.Count) { $stays -join ', ' } else { 'none' })"
 
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; exit 0 }
@@ -466,7 +529,7 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $Yes) {
     if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) { Write-Output 'Nothing changed. Run again with -Yes to remove it.'; exit 0 }
     if ((Read-Host 'Type REMOVE to uninstall Northstar (anything else cancels)') -cne 'REMOVE') { Write-Output 'Cancelled. Nothing changed.'; exit 0 }
-    if (-not $DeleteMyFiles -and (Read-Host "Also delete your files ($($mine -join ', '), models, cloned voices, Code skills and chats) for good? Type DELETE, or press Enter to keep them") -ceq 'DELETE') { $DeleteMyFiles = $true; $DeleteModels = $true }
+    if (-not $DeleteMyFiles -and (Read-Host 'Also delete your files permanently (gallery, chats, memory, models, cloned voices, Code skills and Code chats)? Code projects and files that Northstar did not create are kept. Type DELETE, or press Enter to keep everything') -ceq 'DELETE') { $DeleteMyFiles = $true; $DeleteModels = $true }
 }
 Write-Output 'Removing Northstar. This can take minutes: it is done when it says so here. Stopped before that? Run it again.'
 $log = Join-Path $env:TEMP "northstar-uninstall-$(Get-Date -Format yyyyMMdd-HHmmss).log"
@@ -550,7 +613,13 @@ if ($DeleteModels) {
     if (-not $hfKnown) { foreach ($d in $hfOurs) { Note-Kept 'A voice model that other AI programs may use too' $d } }
     Finish 'models'
 }
-if ($DeleteMyFiles) { Begin 'mine'; foreach ($d in $mine) { Allow $d; Remove-Ours $d }; Finish 'mine' }
+if ($DeleteMyFiles) {
+    Begin 'mine'
+    $three = @(foreach ($x in @('studio', 'Studio'), @('chats', 'Chats'), @('data', 'Data')) { $d = Get-Full $paths[$x[0]]; if ($mine -contains $d) { , @($x[0], $d, $x[1]) } })
+    foreach ($x in $three) { Remove-Known $x[0] $x[1] $x[2] }
+    foreach ($x in $three) { Show-Rest $x[1] $x[2] $mine }
+    Finish 'mine'
+}
 if ($eng) {
     if (-not @(Get-ChildItem -LiteralPath $eng -Force -ErrorAction SilentlyContinue | Where-Object { (Test-Ours $_.Name) -and $_.Name -ne 'uninstalling.txt' }).Count) { Allow "$eng\uninstalling.txt"; Remove-Ours "$eng\uninstalling.txt" }
     Remove-Empty $eng
@@ -583,7 +652,7 @@ if ($hasAgent) {
 Begin 'look'
 foreach ($d in $mine) { Remove-Empty $d }
 if ($home2 -and (Split-Path $home2 -Leaf) -eq 'Northstar') { Remove-Empty $home2 }
-# Shortcuts to your files, now that they are gone.
+# Shortcuts to your files, where those are gone.
 if ($DeleteMyFiles) { foreach ($x in Get-NsLinks (@($home2) + $mine)) { if (-not (Test-Path -LiteralPath $sh.CreateShortcut($x.FullName).TargetPath)) { Allow $x.FullName; Remove-Ours $x.FullName } } }
 
 # Check: anything still here is listed, so nothing is left behind silently.
