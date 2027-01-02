@@ -228,8 +228,10 @@ begin();
   if (look.own.full && FULL.includes(to)) location.replace('/?full=1#' + to);
   old = el('iframe'); old.id = 'old'; old.title = 'Northstar'; old.name = 'northstar-inside'; old.allow = 'microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay';
   const late = () => { ready(true); if (!api) missing(); }, never = setTimeout(late, 20000);   // whatever happens, the star doesn't stay
-  settings().then(() => {
+  settings().then(async () => {
     if (UI.installing) Way?.installs(UI.installing);
+    // The first start: setup has the window, and the section it ends on is simply where you are then (setup-new.js).
+    if (UI.setup && root.dataset.setup === 'new') try { (await import('setup')).begin({ Way, over(at) { yours = false; was = ''; if (here() === at) draw(); else go(at, { back: true }); } }); } catch (e) { console.error(e); delete root.dataset.setup; }   // the page inside shows today's then
     old.src = '/?inside=1#' + (below || (UI.setup ? '' : store.get('at', ''))); page.append(old); clearTimeout(never); setTimeout(late, 10000);
   });
 }

@@ -85,6 +85,8 @@ function colors() {
   input.addEventListener('change', () => { const c = reads(input.value); wear(c); tell(c === input.value.toLowerCase() ? '' : 'Adjusted for contrast against the background'); save(c, before || c); before = c; });
   arrows(row, () => [...row.querySelectorAll('button, input')]); s.append(head('Theme color'), row, note); return s;
 }
+// For setup's first screen: the same swatches (setup-new.js).
+export function palette() { const s = colors(); now.forEach(f => f()); return s; }
 function clear() {
   const s = el('section'), row = el('label', 'range'), input = el('input'), out = el('output'); s.dataset.name = 'Window transparency';
   Object.assign(input, { type: 'range', min: 0, max: 100, step: 1 }); input.setAttribute('aria-label', 'Window transparency');

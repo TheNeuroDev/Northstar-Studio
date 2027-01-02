@@ -23,6 +23,17 @@ fn it_goes_off_and_comes_back_as_it_was() {
     assert!(!offline(r) && weekly(r) && !was(r, "picks"));
 }
 #[test]
+fn what_setup_asks_for() {
+    let h = home(); let r = &h.0.join("Engine");
+    first(r, false).unwrap(); assert!(!offline(r) && weekly(r), "Connected has on what its card says");
+    first(r, true).unwrap(); assert!(offline(r) && !weekly(r) && was(r, "picks"));
+    first(r, true).unwrap(); assert!(offline(r) && !weekly(r), "chosen once more, after Back");
+    switch(r, false).unwrap(); assert!(!offline(r) && weekly(r), "Connected is the same when it is chosen later");
+    // Offline first from the beginning.
+    let h = home(); let r = &h.0.join("Engine");
+    first(r, true).unwrap(); assert!(offline(r) && !weekly(r)); first(r, false).unwrap(); assert!(!offline(r) && weekly(r) && !was(r, "picks"));
+}
+#[test]
 fn a_switch_that_a_person_turned_counts() {
     let h = home(); let r = &h.0.join("Engine");
     language::set_weekly(r, true).unwrap();
@@ -66,7 +77,10 @@ fn all_or_nothing() {
 fn settings_switches_each_come_back_as_they_were() {
     let h = home(); let r = &h.0.join("Engine"); let set = |n: &str, v: Value| { std::fs::create_dir_all(r.join("config")).unwrap(); std::fs::write(r.join("config").join(n), v.to_string()).unwrap(); };
     assert!(keys(&now(r, None)).is_empty(), "no Code and no phone here: no row");
+    // Code added later, in Offline first: it doesn't begin with the web on, and Connected gives it back.
+    switch(r, true).unwrap(); assert!(keys(&now(r, None)).is_empty() && !code(r, "websearch") && !code(r, "webfetch"));
     std::fs::create_dir_all(r.join("tools/opencode")).unwrap(); std::fs::create_dir_all(r.join("manage")).unwrap();
+    assert_eq!(keys(&now(r, None)), ["code_web off on", "code_pages off on"]); switch(r, false).unwrap();
     assert_eq!(keys(&now(r, None)), ["code_web on off", "code_pages on off"], "Code's are on where nothing is written down");
     set("code-settings.json", json!({ "websearch": false, "webfetch": true, "bash": "ask" }));
     updates::set_auto(r, true).unwrap();

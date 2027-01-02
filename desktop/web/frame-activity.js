@@ -1,5 +1,5 @@
 // Northstar's frame: Status (what is loaded, free the graphics card, today's cost) and Activity (what is being made, what waits,
-// downloads, what went wrong), each a button in the top bar on every page. Map: AGENTS.md "Code map".
+// features being installed, downloads, what went wrong), each a button in the top bar on every page. Map: AGENTS.md "Code map".
 import { $, el, icon, button, get, sheet, cash, come, leave, word, motion, arrows, store, IN } from 'kit';
 import { live } from 'live';
 import { say, question } from 'say';
@@ -13,8 +13,8 @@ const bad = e => say(e.status ? e.message : 'No response from the computer. Noth
 
 /* ---------------- Status ---------------- */
 // One truth for the dot, the words beside it and the window: from what your computer says, never a guess.
-// downs: the downloads that are under way.
-export function stand(st, up, downs = []) {
+// downs: the downloads that are under way, feats: the features that are being installed.
+export function stand(st, up, downs = [], feats = []) {
   if (up === false) return ['offline', 'Offline', 'No connection to the computer'];
   if (!st) return ['unknown', 'Connecting', 'Connecting to the computer'];
   const sw = st.switching, loads = sw && !['done', 'error'].includes(sw.stage), on = st.engine && st.engine !== 'off', name = ENGINE[st.engine] || 'A model';
@@ -26,6 +26,7 @@ export function stand(st, up, downs = []) {
   if (on && !st.ready) return ['busy', 'Starting', `${name} is starting`];
   if (sw && sw.stage === 'error') return ['trouble', 'Load failed', `${ENGINE[sw.engine] || 'The model'} failed to load`];
   if (on) return ['ready', 'Ready', `${name} is loaded and ready`];
+  if (feats.length) return ['busy', 'Installing', `Installing ${(feats.find(f => f.state === 'running') || feats[0]).name}`];
   if (downs.length) return ['busy', 'Downloading', `Downloading ${downs[0].name || 'a model'}${downs.length > 1 ? ` and ${downs.length - 1} more` : ''}`];
   return ['idle', 'Idle', 'No model is loaded. The graphics card is free'];
 }
@@ -35,7 +36,7 @@ const lost = () => { const st = live.status || {}, h = st.queue && (st.holds || 
 const GB = b => (b / 2 ** 30).toFixed(b >= 10 * 2 ** 30 ? 0 : 1);
 const status = sheet('status', 'Status', 'side');
 function drawStatus() {
-  const st = live.status, [state, short, line] = stand(st, live.up, lists().down.filter(d => d.state !== 'paused')), b = $('#statusBtn');
+  const st = live.status, [state, short, line] = stand(st, live.up, lists().down.filter(d => d.state !== 'paused'), features().filter(f => f.state !== 'failed' && !f.goes)), b = $('#statusBtn');
   b.dataset.state = state; word($('#statusText'), short); b.setAttribute('aria-label', 'Status: ' + line); b.title = line;
   if (!status.d.open) return;
   const top = row(el('div', 'stand'), 'stand'); top.dataset.state = state; top.append(el('i', 'dot'), el('b', null, line));
@@ -105,17 +106,33 @@ function draws(box, nodes) {
 /* ---------------- Activity ---------------- */
 const act = sheet('activity', 'Activity', 'side');
 const seen = new Set(), first = new Set();   // what you have seen of what is ready. Not by time: two clocks may differ
-const see = l => { for (const x of [...l.done, ...l.downDone]) seen.add(x.id); };
+const see = l => { for (const x of [...l.done, ...l.downDone, ...l.featDone]) seen.add(x.id); };
 // How far a job is, 0 to 1, by the steps that its engine has counted, or null when it doesn't say (then the bar moves without a number).
 export function far(j) {
   const p = j.progress && (j.progress.progress || j.progress); if (!p || typeof p !== 'object') return null;
   return p.stage === 'sampling' && p.total ? Math.min(1, (p.completed || 0) / p.total) : null;
 }
+// The features that are being installed or removed, wait for it, or failed: from Settings (parts.rs), or from today's gateway while that isn't
+// switched on. This is the one place that shows them, next to their own row in Settings: no bar comes into the page by itself.
+const FEATURE = { llm: 'Chat', code: 'Code', image: 'Image and video', voice: 'Voice', music: 'Music', clip: 'Clip', cad: '3D models' };
+function features() {
+  const mine = live.manage && live.manage.parts, l = mine || ((live.status && live.status.install) || {}).parts || [];
+  return l.filter(p => p.state !== 'off').map(p => ({ ...p, id: 'f_' + p.key, name: FEATURE[p.key] || p.label || 'A feature', goes: p.text === 'removing it', at: mine ? '/api/v1/manage/parts' : '/gw/install', line: p.line || p.again === 'line' }));
+}
+// What was being installed while this page is open and is now there. The computer keeps no list of that.
+let went = new Map(), came = [];
+function follow() {
+  const l = features(), is = new Map(l.map(f => [f.id, f]));
+  for (const f of went.values()) if (f.state === 'running' && !f.goes && !is.has(f.id)) came.unshift({ ...f, state: 'done', id: `${f.id} ${Date.now()}` });
+  came = came.filter(f => !l.some(x => x.key === f.key)); went = is;
+}
 export function lists() {
   const line = live.jobs.jobs || [], known = new Set(line.map(j => j.id));
   const old = ((live.status && live.status.running) || []).filter(j => !known.has(j.id) && !(j.id || '').startsWith('j_')).map(j => ({ ...j, state: j.state || 'running', old: true }));
   const all = [...line, ...old], down = (live.downloads && live.downloads.list) || [];
+  const feats = features();
   return {
+    feats: feats.filter(f => f.state !== 'failed'), featBad: feats.filter(f => f.state === 'failed'), featDone: came,
     now: all.filter(j => j.state !== 'waiting'), wait: all.filter(j => j.state === 'waiting'), stopped: live.jobs.stopped,
     failed: (live.jobs.ended || []).filter(j => j.state === 'failed'), done: (live.jobs.ended || []).filter(j => j.state === 'done'),
     down: down.filter(d => !['done', 'stopped', 'failed'].includes(d.state)), downBad: down.filter(d => d.state === 'failed'), downDone: down.filter(d => d.state === 'done'),
@@ -123,16 +140,16 @@ export function lists() {
 }
 function drawActivity() {
   const l = lists(); if (act.d.open) see(l);   // the list is before you
-  const moving = l.down.filter(d => d.state !== 'paused'), b = $('#actBtn'), ring = $('#ring');
-  // The ring: the job that is being made, else the downloads together. It turns when nobody can say how far it is.
-  const f = l.now.length ? far(l.now[0]) : moving.some(d => d.bytes) ? moving.reduce((n, d) => n + (d.have || 0), 0) / moving.reduce((n, d) => n + (d.bytes || 0), 0) : null;
-  const on = l.now.length + moving.length > 0, wrong = l.failed.length + l.downBad.length, news = [...l.done, ...l.downDone].filter(x => !seen.has(x.id)).length;
+  const moving = l.down.filter(d => d.state !== 'paused'), inst = l.feats.find(f => f.state === 'running'), b = $('#actBtn'), ring = $('#ring');
+  // The ring: the job that is being made, else the downloads together, else the feature that is being installed. It turns when nobody can say how far it is.
+  const f = l.now.length ? far(l.now[0]) : moving.some(d => d.bytes) ? moving.reduce((n, d) => n + (d.have || 0), 0) / moving.reduce((n, d) => n + (d.bytes || 0), 0) : !moving.length && inst && inst.total ? Math.min(1, inst.done / inst.total) : null;
+  const on = l.now.length + moving.length + l.feats.length > 0, wrong = l.failed.length + l.downBad.length + l.featBad.length, news = [...l.done, ...l.downDone, ...l.featDone].filter(x => !seen.has(x.id)).length;
   b.dataset.state = on ? (f == null ? 'turns' : 'fills') : 'rests'; ring.style.strokeDasharray = `${Math.round((f == null ? .28 : Math.max(.03, f)) * 100)} 100`;
   const count = $('#actCount'), counts = !!(wrong || l.wait.length || news);
   if (counts) { if (count.hidden || count.inert) { count.hidden = count.inert = false; come(count, { from: 'scale(.3)' }); } } else if (!count.hidden && !count.inert) { count.inert = true; leave(count, () => { count.hidden = true; count.inert = false; }); }
   if (counts) count.className = 'count' + (wrong ? ' wrong' : !l.wait.length && news ? ' news' : '');
   if (counts) count.textContent = wrong ? '!' : l.wait.length || news;
-  const words = [on && `${l.now.length ? what(l.now[0]) : 'Download'} under way${f == null ? '' : `, ${Math.round(f * 100)} percent`}`, l.wait.length && `${l.wait.length} waiting`, wrong && `${wrong} failed`, news && `${news} completed`].filter(Boolean).join(', ');
+  const words = [on && `${l.now.length ? what(l.now[0]) : moving.length ? 'Download' : `${(inst || l.feats[0]).goes ? 'Removing' : 'Installing'} ${(inst || l.feats[0]).name}`}${l.now.length || moving.length ? ' under way' : ''}${f == null ? '' : `, ${Math.round(f * 100)} percent`}`, l.wait.length && `${l.wait.length} waiting`, wrong && `${wrong} failed`, news && `${news} completed`].filter(Boolean).join(', ');
   b.setAttribute('aria-label', 'Activity' + (words ? ': ' + words : '')); b.title = words || 'Activity';
   if (act.d.open) keep(act.body, draw(l));
 }
@@ -141,10 +158,11 @@ function draw(l) {
   if (l.stopped && l.wait.length) { const s = row(el('div', 'stand'), 'stopped'); s.append(el('b', null, 'The queue is paused.'), button('small main', 'Resume', () => press('/api/v1/jobs/go-on'))); out.push(s); }
   group('Running', l.now.map(job));
   group(l.wait.length > 1 ? `Queue, ${l.wait.length} waiting` : 'Queue', l.wait.map(job));
+  group('Features', [...l.feats, ...l.featBad, ...l.featDone].map(feature), l.featDone.length ? button('small', 'Clear installed', () => { came = []; drawActivity(); }) : null);
   group('Downloads', [...l.down, ...l.downBad, ...l.downDone].map(download), l.downDone.length ? button('small', 'Clear finished', () => press('/api/v1/downloads/clear')) : null);
   group('Failed', l.failed.map(job), button('small', 'Clear', () => press('/api/v1/jobs/clear')));
   group('Completed', l.done.slice(0, 6).map(job));
-  if (!out.length) out.push(row(el('p', 'empty', 'No jobs or downloads. They appear here and continue when this page is closed.'), 'empty'));
+  if (!out.length) out.push(row(el('p', 'empty', 'No jobs, downloads or installations. They appear here and continue when this page is closed.'), 'empty'));
   const p = row(button('row', 'Phone notifications', () => { act.close(); to.act('pings'); }, '<path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 004 0"/>'), 'pings'); p.append(chev()); out.push(p);
   return out;
 }
@@ -187,6 +205,17 @@ function download(d) {
   return named(r, d.name || 'Download');
 }
 
+const some = n => n >= 2 ** 30 ? GB(n) + ' GB' : Math.round(n / 2 ** 20) + ' MB';
+function feature(f) {
+  const r = row(el('div', 'job'), 'feat ' + f.id), t = el('div', 'job-t'), bad = f.state === 'failed', step = (f.text || '').replace(/^./, c => c.toUpperCase());
+  const line = bad ? `${f.error || 'Installation failed.'}${f.line && f.at !== '/gw/install' ? ' Administrator rights are required: run the install line again on the PC itself.' : ''}` : f.state === 'done' ? 'Installed' : f.goes ? 'Removing' : f.state === 'waiting' ? 'Queued'
+    : [step || 'Installing', f.total ? `${some(f.done)} of ${some(f.total)}` : f.done ? `${some(f.done)} downloaded` : ''].filter(Boolean).join(', ');
+  t.append(el('b', null, f.name), el('small', null, line)); if (f.state === 'running') t.append(bar(f.total ? Math.min(1, f.done / f.total) : null)); r.append(t);
+  if (bad && f.again && !f.line) r.append(key(button('small', 'Try again', () => press(f.at, { key: f.key, do: 'add' })), 'again' + f.id));
+  if (f.state === 'waiting' || bad && !f.goes) r.append(sign(bad ? 'Remove from the list' : 'Skip this feature', 'skip' + f.id, () => press(f.at, { key: f.key, do: 'skip' }), cross));
+  return named(r, f.name);
+}
+
 /* ---------------- into the line ---------------- */
 // The button you pressed flies to Activity as a small copy, and Activity lights up in your color. With less motion only the light.
 export function fly(from, words) {
@@ -205,6 +234,6 @@ export function start(how) {
   $('#statusBtn').onclick = () => { status.open(); drawStatus(); };
   $('#actBtn').onclick = () => { act.open(); drawActivity(); };
   act.d.addEventListener('close', drawActivity);
-  live.on(kind => { if (!first.has(kind)) { first.add(kind); see(lists()); } drawStatus(); drawActivity(); });   // what was ready before this page opened is no news
+  live.on(kind => { if (kind === 'status' || kind === 'manage') follow(); if (!first.has(kind)) { first.add(kind); see(lists()); } drawStatus(); drawActivity(); });   // what was ready before this page opened is no news
   drawStatus(); drawActivity();
 }

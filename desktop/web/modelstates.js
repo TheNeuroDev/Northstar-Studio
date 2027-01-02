@@ -23,7 +23,7 @@ const ModelStates = (() => {
     const key = ['image', 'edit', 'video'].includes(mode) ? 'image' : mode, dl = S.st && S.st.downloads, ip = Install.part(key);
     if (ip && !(mode === 'cad' && cadKinds(i).length)) return ip.state === 'failed'
       ? { title: `${ip.label} could not be installed`, text: 'Setup\'s Your computer step says why, and tries again.', acts: [['Open setup', toSetup('pc')]] }
-      : { title: `${ip.label} is being installed`, text: 'The star at the top shows how far it is. You can use it as soon as it is in.', acts: [] };
+      : { title: `${ip.label} is being installed`, text: `${Inside ? 'Progress is shown in Activity.' : 'The star at the top shows how far it is.'} You can use it as soon as it is in.`, acts: [] };
     const wait = (what) => ({ title: `Your ${what} is downloading`, text: 'Studio can use it once it finishes. The download keeps going if you close this page.', acts: [] });
     const add = [`Add it${Install.size(key)}`, () => Install.act(key, 'add')];
     if (key === 'image' && i.image_engine === false) return { title: 'Pictures and video aren\'t added yet', text: 'They run stable-diffusion.cpp on your computer, with a model you pick after it.', acts: [add] };

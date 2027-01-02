@@ -12,21 +12,24 @@ const FILE: &str = "network.json";
 /// A switch that goes off with Offline first. Whoever owns one adds it to ROWS, and calls `touched` when a person turns it themselves. A part
 /// that isn't there has no row.
 struct Row { key: &'static str, name: &'static str, /// What it is in Offline first: "off", or "unavailable" when it can't be turned on there.
-    gone: &'static str, on: fn(&Path) -> bool, set: fn(&Path, bool) -> Result<(), String> }
+    gone: &'static str, /// Setup's Connected turns it on. What needs more than a yes (a phone that isn't paired yet) says false.
+    first: bool, on: fn(&Path) -> bool, set: fn(&Path, bool) -> Result<(), String> }
 /// In the order of the notice: chat_search, code_web, code_pages, updates, picks, phone.
 const ROWS: [Row; 5] = [
     // Two, because Code keeps two: nothing may come back that was off before. What the gateway lets the agent do changes at once; the agent's own
     // rules once its workspace has started again, which the page asks for (manage-network.js).
-    Row { key: "code_web", name: "Web search in Code", gone: "off", on: |root| code(root, "websearch"), set: |root, on| set_code(root, "websearch", on) },
-    Row { key: "code_pages", name: "Web page reading in Code", gone: "off", on: |root| code(root, "webfetch"), set: |root, on| set_code(root, "webfetch", on) },
-    Row { key: "updates", name: "Automatic update checks", gone: "off", on: updates::auto, set: updates::set_auto },
-    Row { key: "picks", name: "Weekly refresh of model recommendations", gone: "off", on: language::weekly, set: |root, on| language::set_weekly(root, on).map_err(|e| e.to_string()) },
+    Row { key: "code_web", name: "Web search in Code", gone: "off", first: true, on: |root| code(root, "websearch"), set: |root, on| set_code(root, "websearch", on) },
+    Row { key: "code_pages", name: "Web page reading in Code", gone: "off", first: true, on: |root| code(root, "webfetch"), set: |root, on| set_code(root, "webfetch", on) },
+    Row { key: "updates", name: "Automatic update checks", gone: "off", first: true, on: updates::auto, set: updates::set_auto },
+    Row { key: "picks", name: "Weekly refresh of model recommendations", gone: "off", first: true, on: language::weekly, set: |root, on| language::set_weekly(root, on).map_err(|e| e.to_string()) },
     // Nothing is switched: whoever sends one asks for the mode first (manage\push.rs, gw\notify.ps1), so devices and settings stay as they are.
-    Row { key: "phone", name: "Phone notifications", gone: "unavailable", on: |root| !offline(root) && (push::devices(root) || flag(root, "notify.json", "on", false)), set: |_, _| Ok(()) },
+    Row { key: "phone", name: "Phone notifications", gone: "unavailable", first: false, on: |root| !offline(root) && (push::devices(root) || flag(root, "notify.json", "on", false)), set: |_, _| Ok(()) },
 ];
 fn flag(root: &Path, file: &str, key: &str, or: bool) -> bool { read_file(&root.join("config").join(file)).ok().flatten().and_then(|b| json::read(&b)).and_then(|(v, _)| v.get(key)?.as_bool()).unwrap_or(or) }
-/// What the agent may do is on where nothing is written down (llm-config.ps1, Get-CodeSettings). Without Code there is nothing to turn off.
-fn code(root: &Path, key: &str) -> bool { root.join("tools/opencode").is_dir() && flag(root, "code-settings.json", key, true) }
+/// What the agent may do is on where nothing is written down (llm-config.ps1, Get-CodeSettings). That counts without Code too: added later, in
+/// Offline first, it must not begin with the web on. But a switch that isn't on the page yet has no row in the notice.
+fn code(root: &Path, key: &str) -> bool { flag(root, "code-settings.json", key, true) }
+fn shown(root: &Path, r: &Row) -> bool { !r.key.starts_with("code_") || root.join("tools/opencode").is_dir() }
 fn set_code(root: &Path, key: &str, on: bool) -> Result<(), String> { config::change(root, "code-settings.json", |c| { c.insert(key.into(), on.into()); Ok(()) }) }
 /// For a request that needs the internet, in Offline first.
 pub const NO: &str = "Model search and links are unavailable in Offline first. Add a local model file, or change the network mode in Settings.";
@@ -59,24 +62,31 @@ fn switch(root: &Path, off: bool) -> Result<(), &'static str> {
     if r.is_err() { for x in done { if let Err(e) = (x.set)(root, off) { bad(x.name, e); } } if off { let _ = mode(false); } }
     r
 }
+/// What setup asks for, where nobody has turned a switch yet: Connected has on what its card says. Offline first has all of that off and
+/// remembers it, so that Connected is the same whenever it is chosen later.
+fn first(root: &Path, off: bool) -> Result<(), &'static str> {
+    if offline(root) { switch(root, false)?; }
+    for r in ROWS.iter().filter(|r| r.first && !(r.on)(root)) { (r.set)(root, true).map_err(|e| { log::line(&format!("network mode, {}: {e}", r.key)); r.name })?; }
+    if off { switch(root, true) } else { Ok(()) }
+}
 /// The mode, and exactly what the other one would change now. `models`: the names of the downloads that it holds or lets go on.
 fn now(root: &Path, models: Option<Vec<String>>) -> Value {
     let off = offline(root);
     let row = |key: &str, name: &str, on: &str, gone: &str| { let (from, to) = if off { (gone, on) } else { (on, gone) }; json!({ "key": key, "name": name, "from": from, "to": to }) };
-    let mut l: Vec<Value> = ROWS.iter().filter(|r| if off { was(root, r.key) && !(r.on)(root) } else { (r.on)(root) }).map(|r| row(r.key, r.name, "on", r.gone)).collect();
+    let mut l: Vec<Value> = ROWS.iter().filter(|r| shown(root, r) && if off { was(root, r.key) && !(r.on)(root) } else { (r.on)(root) }).map(|r| row(r.key, r.name, "on", r.gone)).collect();
     if let Some(names) = models { l.push(row("links", "Model links", "available", "files")); l.extend(names.iter().map(|n| row("download", n, "running", "paused"))); }
-    json!({ "mode": if off { "offline" } else { "connected" }, "remembered": off && ROWS.iter().any(|r| was(root, r.key)), "changes": l })
+    json!({ "mode": if off { "offline" } else { "connected" }, "remembered": off && ROWS.iter().any(|r| shown(root, r) && was(root, r.key)), "changes": l })
 }
 async fn state(root: &Path, f: Option<&Arc<Fetch>>) -> Result<Value, String> {
     let n = match f { Some(f) => Some(f.would_change().await.map_err(|e| e.to_string())?), None => None };
     let root = root.to_path_buf();
     tokio::task::spawn_blocking(move || now(&root, n)).await.map_err(|e| e.to_string())
 }
-async fn change(root: &Path, f: Option<&Arc<Fetch>>, off: bool) -> Result<(), String> {
+async fn change(root: &Path, f: Option<&Arc<Fetch>>, off: bool, setup: bool) -> Result<(), String> {
     let _one = ONE.lock().await;
     let (r, was) = (root.to_path_buf(), offline(root));
-    let set = |off: bool| { let r = r.clone(); async move { tokio::task::spawn_blocking(move || switch(&r, off)).await.unwrap_or(Err("The mode setting")) } };
-    let mut done = if was == off { Ok(()) } else { set(off).await };
+    let set = |off: bool| { let r = r.clone(); async move { tokio::task::spawn_blocking(move || if setup { first(&r, off) } else { switch(&r, off) }).await.unwrap_or(Err("The mode setting")) } };
+    let mut done = if was == off && !setup { Ok(()) } else { set(off).await };
     if done.is_ok() && let Some(f) = f && let Err(e) = f.hold(off).await {
         log::line(&format!("network mode, downloads: {e}"));
         let _ = f.hold(was).await;
@@ -96,8 +106,9 @@ pub async fn serve(door: &Arc<Door>, own: bool, req: Request<Body>) -> Response<
         Method::GET => {}
         Method::POST => {
             let Ok(b) = Limited::new(req.into_body(), 4096).collect().await else { return files::problem(413, "Request too large.") };
-            let off = match json::read(&b.to_bytes()).as_ref().and_then(|(v, _)| v.get("mode")).and_then(Value::as_str) { Some("offline") => true, Some("connected") => false, _ => return files::problem(400, "mode must be connected or offline.") };
-            if let Err(e) = change(&root, f, off).await { return files::problem(500, &e); }
+            let asked = json::read(&b.to_bytes()).map(|(v, _)| v).unwrap_or(Value::Null);
+            let off = match asked.get("mode").and_then(Value::as_str) { Some("offline") => true, Some("connected") => false, _ => return files::problem(400, "mode must be connected or offline.") };
+            if let Err(e) = change(&root, f, off, asked.get("first") == Some(&Value::Bool(true))).await { return files::problem(500, &e); }
             tell(door);
         }
         _ => return files::problem(405, "method"),

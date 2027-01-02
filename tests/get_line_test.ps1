@@ -182,6 +182,8 @@ if (-not $page) {   # why: what the installer and the gateway wrote
     Get-ChildItem $env:TEMP -Filter 'northstar-install-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object { Get-Content $_.FullName -Tail 60 }
     Get-Content "$eng\logs\gateway.log" -Tail 30 -ErrorAction SilentlyContinue; Get-ChildItem "$eng\install" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 3 -ErrorAction SilentlyContinue }; exit 1
 }
+$ui = (New-Object Net.WebClient).DownloadString("$url/gw/ui.js")
+Check 'the page opens with setup: a clean install has never been set up' ($ui -match '"setup":\s*true' -and (Invoke-RestMethod "$url/gw/setup").first -eq $true); "    $($ui.Substring(0, [Math]::Min(300, $ui.Length)))"
 # Half a minute on the page, as someone does who reads the list of features and has not pressed Next yet.
 for ($i = 0; $i -lt 15; $i++) { $s1 = Invoke-RestMethod "$url/gw/status"; $null = Invoke-RestMethod "$url/gw/setup"; Start-Sleep 2 }
 "    MEASURED: received by the whole computer from Enter until now: $([Math]::Round(((Got) - $got) / 1MB)) MB (Northstar's own files are 1 MB; the browser fetches its own things too)"

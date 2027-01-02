@@ -84,7 +84,7 @@ function own(box, kind, roles, offline, win) {
     }
     async function file(href) {
       const to = roles(); await post('/gw/models/download', { kind: llm ? 'llm' : 'image', url: href, folder: folder(), ...(to.length && { use: to }) }); url.value = '';
-      return [note(`Download started. Progress is shown at the top of Settings.${up ? ' Select Use for Upscale when it completes.' : ''}`)];
+      return [note(`Download started. Progress is shown in Activity.${up ? ' Select Use for Upscale when it completes.' : ''}`)];
     }
     async function page(p) {
       await rules();

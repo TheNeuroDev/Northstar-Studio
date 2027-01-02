@@ -45,7 +45,9 @@ try {
     $o = Room manage-new; Say ($o -match 'the new look has to be on first' -and (Get-It '/api/v1/manage') -match '^error') 'the new Settings needs the new look' $o
     [void](Room frame-new); $o = Room manage-new; Say ($o -match 'The new Settings page is on' -and (Get-It '/') -match 'data-manage="new"' -and (Get-It '/api/v1/manage') -match '"version"') 'manage-new: a page of the new look' $o
     $o = Room manage-old; Say ((Get-It '/') -notmatch 'data-manage' -and (Get-It '/') -match 'data-frame="new"' -and (Get-It '/api/v1/manage') -match '^error') 'manage-old: today''s again, and the look stays' $o
-    [void](Room manage-new)
+    $o = Room setup-new; Say ($o -match 'has to be on first' -and (Get-It '/') -notmatch 'data-setup') 'the new setup needs the new Settings' $o
+    [void](Room manage-new); $o = Room setup-new; Say ($o -match 'Setup in the new look is on' -and (Get-It '/') -match 'data-setup="new"') 'setup-new: its screens in the new look' $o
+    $o = Room setup-old; Say ((Get-It '/') -notmatch 'data-setup' -and (Get-It '/') -match 'data-manage="new"') 'setup-old: today''s again, and the new Settings stays' $o
     $id = Fetch-It 'first'; Say ((Until { (See $id).state -eq 'done' }) -and (Whole 'first')) 'a model is fetched, and it is what the site has' (Get-It '/api/v1/downloads')
     Say ((Get-It '/gw/models') -match 'first\.gguf') 'Settings shows it' (Get-It '/gw/models')
     $r = Post-It '/api/v1/models/open' '{"open":true}'; Say ([IO.File]::ReadAllText("$root\config\northstar.json") -match '"openModels":\s*true') 'the choice Censored / Uncensored is kept' $r

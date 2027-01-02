@@ -148,6 +148,7 @@ if ($Layer -eq 'fast') {
             'the engine room''s waiting list: sends at once, nothing is dropped or made twice, Run now, desktop + phone|queue_e2e.js',
             'small repairs: high contrast, sheets stay open, dead buttons, pings, arrow keys, no connection, GPU notice, desktop + phone|page_repairs_e2e.js',
             'the new frame: switch, sections, Back, news and fifty cut lines, Activity, messages, keyboard, sizes, 70% for the chat|frame_e2e.js',
+            'setup in the new look: every screen in both network modes, stopped and gone on, refusals, another device, desktop + phone|setup_new_e2e.js',
             'the new Settings: what takes the room on your disks, is Northstar all right, which engines are here|manage_here_e2e.js',
             'Settings in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
             'Settings > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',

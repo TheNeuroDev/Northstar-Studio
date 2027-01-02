@@ -35,9 +35,11 @@
 # The new Manage (features, models, updates, moving to another PC, uninstall), once all of the above is new. It counts at the next opening too:
 #   ... manage-new             Manage is a page of the new look. Its own way back to today's Manage is at its end
 #   ... manage-old             today's Manage again
+#   ... setup-new              setup in the new look: its screens are parts of the new Settings
+#   ... setup-old              today's setup again
 # Every way back sets what builds on it back too (data-old, old: the engines; engines-old and those: the downloads; old: the new look). They first make a full copy of the old files, and read what is new in them before anything is written there.
 # Whatever goes wrong on the way, Northstar is started again.
-param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old', 'data-code', 'data-recover', 'engines-new', 'engines-old', 'downloads-new', 'downloads-old', 'frame-try', 'frame-new', 'frame-old', 'manage-new', 'manage-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Engines, [switch]$Downloads, [switch]$Force)
+param([ValidateSet('status', 'get', 'try', 'try-stop', 'new', 'old', 'data-trial', 'data-new', 'data-old', 'data-code', 'data-recover', 'engines-new', 'engines-old', 'downloads-new', 'downloads-old', 'frame-try', 'frame-new', 'frame-old', 'manage-new', 'manage-old', 'setup-new', 'setup-old')][string]$Do = 'status', [string]$From = '', [string]$Branch = 'main', [string]$Root = '', [int]$Port = 1250, [switch]$Data, [switch]$Engines, [switch]$Downloads, [switch]$Force)
 $ErrorActionPreference = 'Stop'
 $Task = 'Northstar Gateway'; $Live = 'http://127.0.0.1:1240'
 if (-not $Root) { $Root = try { (. (Join-Path $PSScriptRoot 'northstar-config.ps1')).desktopRoot } catch { 'C:\Northstar\Engine' } }
@@ -52,8 +54,8 @@ function Running-Door($base = $Live) { $v = Ask "$base/api/v1/version"; if ($v) 
 function Test-LoginOn { return [bool]((Test-Path -LiteralPath "$Root\secrets\login-in-use") -or (Test-Path -LiteralPath "$Root\secrets\login.json")) }
 function Assert-NoLogin([string]$what) { if (Test-LoginOn) { throw "App lock is on, and $what. Nothing was changed. Turn it off first: Settings > App lock. If you can't sign in any more, stop Northstar and run: northstar.exe login off --root `"$Root`"" } }
 function Get-Choice($what) { try { return [string]([IO.File]::ReadAllText($Choice) | ConvertFrom-Json).$what } catch { return '' } }
-$Parts = 'door', 'data', 'engines', 'downloads', 'frame', 'manage'   # each stands on those before it, so 'old' for one of them is 'old' for Manage
-function Set-Choice($word, $what = 'door') { $c = [ordered]@{}; foreach ($k in $Parts) { $c[$k] = Get-Choice $k; if (-not $c[$k]) { $c[$k] = 'old' } }; $c[$what] = $word; if ($word -eq 'old') { $c['manage'] = 'old' }; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
+$Parts = 'door', 'data', 'engines', 'downloads', 'frame', 'manage', 'setup'   # each stands on those before it, so 'old' for one of them is 'old' for Manage and setup
+function Set-Choice($word, $what = 'door') { $c = [ordered]@{}; foreach ($k in $Parts) { $c[$k] = Get-Choice $k; if (-not $c[$k]) { $c[$k] = 'old' } }; $c[$what] = $word; if ($word -eq 'old') { $c['setup'] = 'old'; if ($what -ne 'setup') { $c['manage'] = 'old' } }; [IO.File]::WriteAllText("$Choice.half", (ConvertTo-Json $c), (New-Object Text.UTF8Encoding $false)); Move-Item -LiteralPath "$Choice.half" $Choice -Force }
 # The store's own word on what is in it, or $null when the old gateway answers for your data.
 function Store { $d = Ask "$Live/api/v1/data" 20; if ($d) { try { return ($d | ConvertFrom-Json) } catch {} }; return $null }
 # What the front door's engines are doing, or $null when mode.ps1 runs them.
@@ -121,6 +123,7 @@ switch ($Do) {
         "models: $(if ($null -ne ($f = Fetches)) { "the front door finds and fetches them ($($f.Count) unfinished $(if ($f.Count -eq 1) { 'download' } else { 'downloads' }))" } else { 'the old gateway finds and fetches them' })"
         "the page: $(switch ($(if ($on) { Get-Choice 'frame' } else { 'old' })) { 'new' { 'the new look' } 'try' { "today's look, and Settings offers the new one to each device" } default { "today's look" } })"
         "Settings: $(if ($on -and (Ask "$Live/api/v1/manage")) { 'a page of the new look' } else { "today's" })"
+        "setup: $(if ($on -and (Get-Choice 'setup') -eq 'new' -and (Ask "$Live/api/v1/manage")) { 'the new look' } else { "today's" })"
         foreach ($n in @($s.notices)) { if ($n) { "  $n" } }
         if ($s -and $s.recovery -ne 'checked') { "  You have no recovery code that was checked. Make one with pen and paper: engine-room.ps1 data-code" }
         if ($on.store) { "  The store isn't used: $($on.store)" }
@@ -267,6 +270,13 @@ switch ($Do) {
         'The new Settings page is on. Open Northstar again to see it. The way back: engine-room.ps1 manage-old, or at the end of the page itself.'
     }
     'manage-old' { Set-Choice 'old' 'manage'; "Today's Settings page is back. Open Northstar again to see it." }
+    'setup-new' {
+        if (-not (Ask "$Live/api/v1/manage")) { throw 'setup shows parts of the new Settings, so that has to be on first: engine-room.ps1 manage-new' }
+        if (-not (Test-Path -LiteralPath "$Root\web\setup-new.js")) { throw "$Root\web has no setup-new.js yet: update Northstar first" }
+        Set-Choice 'new' 'setup'
+        'Setup in the new look is on: a PC that is not set up yet opens with it. The way back: engine-room.ps1 setup-old'
+    }
+    'setup-old' { Set-Choice 'old' 'setup'; "Today's setup is back." }
     { $_ -like 'frame-*' } {
         $w = $Do.Substring(6)
         if ($w -ne 'old') {

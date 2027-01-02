@@ -37,6 +37,7 @@ exports.start = async (port = 0) => {
     let t = web(name);
     if (name === 'frame.html') { const i = web('index.html'); t = t.replace(/<!-- The head of index\.html[^]*?-->/, () => i.slice(i.indexOf('<head>') + 6, i.indexOf('<!-- end of what frame.html takes over -->'))); }
     if (choice !== 'old') t = t.replace('<html lang="en"', `<html lang="en" data-frame="${choice}"${G.manage ? ` data-manage="${G.manage}"` : ''}${G.login && G.login.on ? ' data-login=""' : ''}`);
+    if (G.setup && name === 'frame.html') t = t.replace('<html lang="en"', `<html lang="en" data-setup="${G.setup}"`);   // setup's screens are the frame's own (setup-new.js)
     t = t.replace(/(href="|src="|": ")(\/[\w-]+\.(?:js|css))"/g, (all, a, n) => fs.existsSync(path.join(WEB, n)) ? `${a}${n}?v=${hash(n)}"` : all);
     const word = k => new RegExp(`const ${k}: &str = "(.+)";`).exec(RS)[1].replace(/\\"/g, '"');   // as page.rs writes it
     { const set = (G.ui && G.ui.brand || UI.brand).accent, c = /^#[0-9a-f]{6}$/i.test(set || '') ? set : how === 'ASKS' || how === 'HANDED' || how === 'FULL' ? word('COLOR') : ''; if (c) t = t.replace('<html lang="en"', `<html lang="en" data-accent style="--accent:${c}"`); }
