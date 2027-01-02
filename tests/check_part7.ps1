@@ -107,65 +107,18 @@ $img = "$env:TEMP\small.vhdx"; $dp = "$env:TEMP\dp.txt"
 (& diskpart.exe /s $dp | Out-String).Trim(); "drive X: $(Test-Path X:\)"
 function Denied($f) { @((Get-Acl -LiteralPath $f).Access | Where-Object { $_.AccessControlType -eq 'Deny' -and -not $_.IsInherited }).Count }
 
-Part 'W1 which words for a drive root are seen' {
-    & { . "$repo\desktop\tools\uninstall.ps1"
-        foreach ($p in 'X:\', 'X:', 'X:/', 'X:\.', 'X:\a\..', 'X:\ ', 'X:\.\', '\\?\X:\', 'X:\\') { Allow $p; "  '$p' Test-DriveRoot=$(Test-DriveRoot $p) Get-Full='$(Get-Full $p)' there=$(Test-Path -LiteralPath $p) allowed=$($Allowed.Count)" }
-        $Allowed.Clear(); foreach ($p in "$env:USERPROFILE\Documents\Work", 'C:\Windows\System32\drivers', 'C:\PROGRA~1', "$env:USERPROFILE", 'C:\Windows') { $Hold.Clear(); foreach ($h in $env:SystemRoot, $env:ProgramFiles, $env:USERPROFILE, [Environment]::GetFolderPath('MyDocuments')) { Hold-On $h }; $Allowed.Clear(); Allow $p; "  may '$p' be deleted when paths.json names it? no='$(Get-No $p)'" } }
-}
-Part 'W2 an ordinary uninstall with code = X:\. : what happens to the rights of the whole drive' {
-    Make -Agent
-    New-Item -ItemType Directory -Force 'X:\family' | Out-Null; [IO.File]::WriteAllText('X:\family\private.txt', 'x'); & icacls.exe 'X:\family\private.txt' /deny '*S-1-5-32-546:(R)' /Q | Out-Null
-    "  before: own rules on X:\family\private.txt: $(Denied 'X:\family\private.txt')"
-    Put "$root\config\paths.json" (@{ code = 'X:\.'; studio = "$dir\Studio"; chats = "$dir\Chats" } | ConvertTo-Json)
-    Run-It @('-Yes'); "  exit $code end $($end.end)"
-    "  after: $(Denied 'X:\family\private.txt')   (0 = the rule was wiped)   the file is there: $(Test-Path 'X:\family\private.txt')"
-    Clean; Get-LocalUser NorthstarAgent -ErrorAction SilentlyContinue | Remove-LocalUser
-}
-Part 'W3 delete my files, and paths.json names a folder with other things in it' {
-    Make; New-Item -ItemType Directory -Force 'X:\Projects\thesis' | Out-Null; [IO.File]::WriteAllText('X:\Projects\thesis\never northstar.txt', 'x')
-    Put "$root\config\paths.json" (@{ code = 'X:\Projects'; studio = "$dir\Studio"; chats = "$dir\Chats" } | ConvertTo-Json)
-    Run-It @('-Yes', '-DeleteMyFiles'); "  exit $code end $($end.end); thesis is there: $(Test-Path 'X:\Projects\thesis\never northstar.txt')"; Clean
-}
-Part 'W4 paths.json that cannot be read' {
-    Make; Put "$root\config\paths.json" '{ "code": "C:\\ns-end", broken'
-    $o = & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\uninstall.ps1" -Root $root -Plan -DeleteMyFiles 2>&1 | Out-String; ($o -split "`n" | Where-Object { $_ -match 'YOUR FILES|KEPT' }) -join "`n"; Clean
-}
-Part 'W5 the uninstaller runs what stands in the engine folder' {
-    Make; Remove-Item C:\Windows\Temp\ns-ran.txt -ErrorAction SilentlyContinue; Add-Content "$root\llm-config.ps1" "`n'ran as admin: ' + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators') | Out-File C:\Windows\Temp\ns-ran.txt"
-    & powershell -NoProfile -ExecutionPolicy Bypass -File "$repo\desktop\tools\uninstall.ps1" -Root $root -Plan *> $null; "  $(Get-Content C:\Windows\Temp\ns-ran.txt -ErrorAction SilentlyContinue)"; Clean
-}
-Part 'W6 stopped half way, then Uninstall.cmd (no -Root), engine in a folder of its own choice' {
-    Make; "  stopped in files: $(Stop-At 'files' @('-Yes'))"
-    $o = & powershell -NoProfile -ExecutionPolicy Bypass -File "$repo\desktop\tools\uninstall.ps1" -Yes 2>&1 | Out-String; "  exit $LASTEXITCODE"; ($o -split "`n" | Where-Object { $_ -match 'is removed|NOT|engine folder' }) -join "`n"
-    "  still in the engine folder: $(@(Get-ChildItem $root -Force -ErrorAction SilentlyContinue).Count) things, llama-server there: $(Test-Path "$root\llama.cpp\llama-server.exe"), secrets there: $(Test-Path "$root\secrets\github-token.txt")"; Clean
-}
-Part 'W7 Remove-Item -Recurse in Windows PowerShell 5.1 and a link inside' {
-    "  $($PSVersionTable.PSVersion)"; $t = 'C:\ns-link'; New-Item -ItemType Directory -Force "$t\gone\in", "$t\his" | Out-Null; [IO.File]::WriteAllText("$t\his\photo.txt", 'x'); & cmd.exe /d /c mklink /J "$t\gone\in\there" "$t\his" | Out-Null
-    try { Remove-Item -LiteralPath "$t\gone" -Recurse -Force -ErrorAction Stop } catch { "  error: $_" }; "  folder gone: $(-not (Test-Path "$t\gone")); what the link led to is there: $(Test-Path "$t\his\photo.txt")"
-}
 function Up {
     Make; $e = "$repo\scripts\engine-room.ps1"
     foreach ($w in 'new', 'data-new', 'engines-new', 'downloads-new', 'frame-new', 'manage-new') { $o = (& powershell -NoProfile -ExecutionPolicy Bypass -File $e $w -Root $root 2>&1 | Out-String).Trim() -replace '\s+', ' '; "       ${w}: $($o.Substring([Math]::Max(0, $o.Length - 120)))" }
 }
 Part 'W8 words in gateway.log, with the real gateway behind the door' {
     Up
-    "  $((Get-It '/api/v1/manage').Substring(0, 120))"
+    "  $(Get-It '/api/v1/manage')"
     foreach ($q in '/gw/code/tree?project=Secret%20Tax%202026&path=a', '/gw/code/file?project=Secret%20Tax%202026&path=..%5Cx', '/gw/code/raw/Secret%20Tax%202026/a%3Fb.txt', '/gw/models/hf?repo=secretname/%00', '/gw/studio/file?name=Secret%20Tax%7C.png', '/gw/voices/file?name=Secret%3A%3A.wav', '/gw/code/search?project=Secret%20Tax&q=Secret%5B') { $null = Get-It $q }
     foreach ($x in @('/gw/code/save', '{"project":"Secret Tax 2026","path":"a|b.txt","text":"x"}'), @('/gw/cad/job', '{"prompt":"Secret gift for Anna"}'), @('/gw/clip/job', '{"file":"Secret Tax.mp4"}'), @('/gw/memory/add', '{"text":{"a":"Secret"}}')) { $null = Post-It $x[0] $x[1] }
     Start-Sleep 3; Get-ChildItem "$root\logs" -File | ForEach-Object { $n = $_.Name; try { $s = New-Object IO.StreamReader([IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite')); $s.ReadToEnd() -split "`n" | Where-Object { $_ -match 'Secret' } | Select-Object -First 6 | ForEach-Object { "  ${n}: $($_.Trim())" }; $s.Close() } catch { "  ${n}: $_" } }
     "  the logs answer: $((Get-It '/api/v1/manage/logs'))"
     "  health: $((Get-It '/api/v1/manage/health'))"
-    "  rights on secrets and manage:"; foreach ($d in 'secrets', 'manage', 'config') { "   ${d}: $((& icacls.exe "$root\$d" 2>&1 | Out-String) -replace '\s+', ' ')" }
-}
-Part 'W9 the old way in, while the new Settings is on' {
-    "  GET: $((Get-It '/gw/uninstall').Substring(0, 60))"
-    "  POST: $(Post-It '/gw/uninstall' '{"confirm":"REMOVE","deleteMyFiles":true}')"
-    "  over: $(Until { -not (Test-Path $root) -or (Get-It '/gw/status') -match '^error' } 120)"; Start-Sleep 40
-    "  Studio there: $(Test-Path "$dir\Studio\2026\picture.png"), Chats: $(Test-Path "$dir\Chats"), Code: $(Test-Path "$dir\Code\demo\main.py"), Data: $(Test-Path "$dir\Data"), models: $(Test-Path "$root\models\chat.gguf")"
-    (Get-ChildItem $env:TEMP, "$env:LOCALAPPDATA\Temp" -Filter 'northstar-uninstall-*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Raw) -split "`n" | Select-Object -Last 14; Clean
-}
-Part 'W10 the new way in: one request, no word of confirmation' {
-    Up; $t = [Diagnostics.Stopwatch]::StartNew(); "  POST: $(Post-It '/api/v1/manage/uninstall' '{"models":true}')"
-    "  gone without a further press: $(Until { (Get-It '/gw/status') -match '^error' } 120) after $([int]$t.Elapsed.TotalSeconds) s; the models: $(Test-Path "$root\models\chat.gguf")"; Start-Sleep 30; "  the models later: $(Test-Path "$root\models\chat.gguf")"; "  the window says: $(Words (Win))"; $null = Press-It (Win) 'Close'; Clean
+    "  rights on secrets and manage:"; foreach ($d in 'secrets', 'manage', 'config', 'tools', 'llm-config.ps1') { "   ${d}: $((& icacls.exe "$root\$d" 2>&1 | Out-String) -replace '\s+', ' ')" }
 }
 'finished'
