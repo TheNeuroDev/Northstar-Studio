@@ -30,6 +30,7 @@ $ErrorActionPreference = 'Continue'
 $Utf8 = New-Object Text.UTF8Encoding $false
 $Allowed = New-Object System.Collections.ArrayList   # what may be deleted: whole paths, each with all that is in it
 $Hold = New-Object System.Collections.ArrayList      # what may never be deleted, nor a folder it is in, as long as it is there
+$Fixed = New-Object System.Collections.ArrayList     # of those, Windows' own folders and the account's (Pictures, Documents, ...): they also stay empty, and keep their rights
 $Kept = New-Object System.Collections.ArrayList      # what stays, for the last words: { name, path }
 $Left = New-Object System.Collections.ArrayList      # what could not be removed: { what, why, path, step }
 $Now = ''
@@ -101,7 +102,7 @@ function Get-Stuck([string]$f) {
     catch [UnauthorizedAccessException] { return @{ path = $one; why = 'Windows does not let this account delete it' } }
     catch { return @{ path = $one; why = 'another program is still using it' } }
 }
-function Remove-Empty([string]$p) { $f = Get-Full $p; if ($f -and (Test-Folder $f) -and -not (Test-Link $f) -and -not (Test-DriveRoot $f)) { try { [IO.Directory]::Delete($f, $false); Say "removed the empty folder $f" } catch {} } }
+function Remove-Empty([string]$p) { $f = Get-Full $p; if ($f -and (Test-Folder $f) -and -not (Test-Link $f) -and -not (Test-DriveRoot $f) -and $Fixed -notcontains $f) { try { [IO.Directory]::Delete($f, $false); Say "removed the empty folder $f" } catch {} } }
 
 # ---- What is yours, out of the engine folder ----
 function Get-FreeName([string]$to) {
@@ -199,6 +200,33 @@ function Clear-Agent([string]$d, [string]$sid) {
     }
     if (Test-AgentEntry $d $sid) { Leave-Behind "a rule on $d for the account of Code's agent" 'Windows would not change it; it does nothing any more, because that account is gone' '' } else { Say "removed the agent's rule on $d" }
 }
+# ---- The rights that the set-up had changed ----
+# Has the set-up (setup-agent-user.ps1, install.ps1) locked this folder? Then it takes no rule from the folder above, and its own rules are
+# full rights for Windows, the administrators and Northstar's owner, with or without the agent's. Any other rules are somebody's own.
+function Test-Locked([string]$d, [string]$owner, [string]$agent = '') {
+    if (-not $owner -or (Test-DriveRoot (Get-Full $d)) -or $Fixed -contains (Get-Full $d)) { return $false }
+    try {
+        $acl = Get-Acl -LiteralPath $d -ErrorAction Stop; if (-not $acl.AreAccessRulesProtected) { return $false }
+        $need = 'S-1-5-18', 'S-1-5-32-544', $owner; $have = @()
+        foreach ($r in $acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])) {
+            $s = $r.IdentityReference.Value; if ($agent -and $s -eq $agent) { continue }
+            if ($need -notcontains $s -or $r.AccessControlType -ne 'Allow' -or $r.FileSystemRights -ne 'FullControl') { return $false }
+            $have += $s
+        }
+        return (-not @($need | Where-Object { $have -notcontains $_ }).Count)
+    } catch { return $false }
+}
+# The folder takes its rules from the one above again, and so does what is in it. A file with a rule of its own keeps that.
+function Open-Locked([string]$d) { Run-Long "restoring the usual permissions of $d" 'icacls.exe' "$(Quote $d) /reset /C /Q"; & icacls.exe $d /inheritance:e /Q 2>$null | Out-Null }
+# The same for what was moved out of the locked engine folder, file by file. A link in it leads to somebody's own folder: left alone.
+function Test-LinkIn([string]$d) { foreach ($x in @(Get-ChildItem -LiteralPath $d -Directory -Force -ErrorAction SilentlyContinue)) { if ((Test-Link $x.FullName) -or (Test-LinkIn $x.FullName)) { return $true } }; return $false }
+function Open-Moved([string]$d) {
+    if (-not (Test-Here $d) -or (Test-Link $d)) { return }
+    if (-not (Test-Folder $d) -or -not (Test-LinkIn $d)) { Run-Long "restoring the usual permissions of $d" 'icacls.exe' "$(Quote $d) /reset /T /C /Q"; return }
+    & icacls.exe $d /reset /C /Q 2>$null | Out-Null
+    foreach ($x in @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) { Open-Moved $x.FullName }
+}
+
 # Everywhere the set-up can have written one: the list it kept, and in any case the top of every drive with the folders there.
 # (Without the engine folder that list is gone, and the entries used to stay for good.)
 function Get-AgentPlaces($sb, [string[]]$more) {
@@ -208,7 +236,9 @@ function Get-AgentPlaces($sb, [string[]]$more) {
         $l += "$($v.DeviceID)\"; $l += @(Get-ChildItem -LiteralPath "$($v.DeviceID)\" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.LinkType } | ForEach-Object { $_.FullName })
     }
     $l += "$env:SystemDrive\Users\Public"
-    return @($l | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { [string]$_ } | Select-Object -Unique)
+    # Written whole: "D:\." is the top of a drive too, and Clear-Agent has to see that it is.
+    $l = @($l | ForEach-Object { $f = Get-Full ([string]$_); if (-not $f) { if ([string]$_ -like '\\*') { [string]$_ } } elseif (Test-DriveRoot $f) { "$f\" } else { $f } })
+    return @($l | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique)
 }
 
 # ---- What Northstar's files say, and the helpers ----
@@ -343,14 +373,18 @@ if ($eng -and -not (Test-Path -LiteralPath "$eng\gateway.ps1") -and -not (Test-P
 # The folder that holds the engine, Studio, Chats and Code: the engine folder's parent, else Studio's. Never a drive root:
 # a plain C:\AI folder (not a link to C:\Northstar\Engine) has C:\ as its parent, and the steps below reset permissions
 # on this folder (and delete it when it is empty). $null when both are at a drive root.
-$home2 = @($(if ($eng) { Split-Path $eng }), (Split-Path $paths.studio)) | Where-Object { -not (Test-DriveRoot $_) } | Select-Object -First 1
+$studio = Get-Full $paths.studio
+$home2 = @($(if ($eng) { Split-Path $eng }), $(if ($studio) { Split-Path $studio })) | Where-Object { -not (Test-DriveRoot $_) } | Select-Object -First 1
 $keep = if ($eng -and (Test-DriveRoot (Split-Path $eng))) { "$([IO.Path]::GetPathRoot($eng))Northstar" } elseif ($home2) { $home2 } else { 'C:\Northstar' }   # the -kept folders go in here, on the engine's own drive
-$mine = @($paths.studio, $paths.chats, $paths.data, $paths.code)
+# Written whole first: "D:\." is the top of a drive too. A whole drive, or a place that is not on one (a network folder), is left alone:
+# nothing in it is deleted and no right of it is changed.
+$mine = @(@($paths.studio, $paths.chats, $paths.data, $paths.code) | ForEach-Object { Get-Full $_ } | Where-Object { $_ -and -not (Test-DriveRoot $_) } | Select-Object -Unique)
+$alone = @($paths.Values | Where-Object { $_ -and $mine -notcontains (Get-Full $_) })
 $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Northstar*' })
 $fw = @(Get-NetFirewallRule -DisplayName 'Northstar*' -ErrorAction SilentlyContinue)
 # Northstar belongs to the account its task runs as. An administrator can be removing it for someone else (their password
 # typed in after Uninstall.cmd asked): then that account's folders count, not the administrator's.
-$who = @{ me = $true; profile = $env:USERPROFILE; local = $env:LOCALAPPDATA; roaming = $env:APPDATA; desktop = [Environment]::GetFolderPath('Desktop') }
+$who = @{ sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; me = $true; profile = $env:USERPROFILE; local = $env:LOCALAPPDATA; roaming = $env:APPDATA; desktop = [Environment]::GetFolderPath('Desktop') }
 $own = [string]($tasks | Where-Object { $_.TaskName -eq 'Northstar Gateway' } | Select-Object -First 1).Principal.UserId; if (-not $own) { $own = $For }
 if ($own) { try { $who = Get-Person $own } catch { Write-Output "note: no folders found for $own, so this account's are used" } }
 $ocCfg = Join-Path $who.profile '.config\opencode'
@@ -418,6 +452,7 @@ Show 'install files' (@($setup) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'test kit' (@($e2e) | Where-Object { Test-Path -LiteralPath $_ })
 Show 'shortcuts' ($lnks.FullName)
 if ($others.Count) { Show 'left where it is' $others }
+if ($alone.Count) { Show 'left alone' @($alone | ForEach-Object { "$_ (a whole drive, or not on a drive of this PC)" }) }
 $stays = @(if (-not $DeleteMyFiles) { $mine; $move | Where-Object { Test-Path -LiteralPath $_[0] } | ForEach-Object { "$keep\$($_[1])" } }) + @(if (-not $DeleteModels) { "models in $keep\models-kept"; $hfOurs } elseif (-not $hfKnown) { $hfOurs }) + @($ocData | Where-Object { Test-Path -LiteralPath $_ })
 if ($DeleteMyFiles) { Write-Output "  YOUR FILES, DELETED FOR GOOD: $($mine -join ', '), models, cloned voices, Code skills and profile, Code chat history$(if ($home2) { ", and then $home2 if empty" })" }
 elseif ($DeleteModels) { Write-Output '  YOUR MODELS ARE DELETED FOR GOOD' }
@@ -438,7 +473,7 @@ $log = Join-Path $env:TEMP "northstar-uninstall-$(Get-Date -Format yyyyMMdd-HHmm
 Start-Transcript -LiteralPath $log | Out-Null
 
 # What must never go, whatever a setting says: Windows' own folders, the accounts', and yours.
-foreach ($d in @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, "$env:SystemDrive\Users", $env:PUBLIC, $env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP, $who.profile, $who.local, $who.roaming, $who.desktop, $ocData) + @('MyDocuments', 'MyPictures', 'MyMusic', 'MyVideos', 'DesktopDirectory' | ForEach-Object { [Environment]::GetFolderPath($_) })) { Hold-On $d }
+foreach ($d in @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, "$env:SystemDrive\Users", $env:PUBLIC, $env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP, $who.profile, $who.local, $who.roaming, $who.desktop, $ocData) + @('MyDocuments', 'MyPictures', 'MyMusic', 'MyVideos', 'DesktopDirectory' | ForEach-Object { [Environment]::GetFolderPath($_) })) { Hold-On $d; $f = Get-Full $d; if ($f) { [void]$Fixed.Add($f) } }
 foreach ($d in $others) { Hold-On $d }
 if (-not $DeleteMyFiles) { foreach ($d in $mine) { Hold-On $d }; foreach ($x in $move) { Hold-On $x[0] } }
 if (-not $DeleteModels) { foreach ($x in $moveModels) { Hold-On $x[0] }; foreach ($d in $hfOurs) { Hold-On $d } }
@@ -529,10 +564,12 @@ if ($hasAgent) {
     # Without the account its number comes from a file, which somebody may have changed: a number that belongs to an account is not the agent's.
     $sid = if ($u) { $u.SID.Value } else { [string]$sb['sid'] }
     if (-not $u -and $sid) { try { [void](New-Object Security.Principal.SecurityIdentifier($sid)).Translate([Security.Principal.NTAccount]); Write-Output "note: $sid belongs to another account, so its rules are left alone"; $sid = '' } catch {} }
-    if ($sid -match '^S-1-5-21-[\d-]+$') { foreach ($d in (Get-AgentPlaces $sb (@($eng, $home2) + $mine))) { Clear-Agent $d $sid } }
-    # What is left gets normal Windows permissions again (setup-agent-user.ps1 had locked it). What somebody else keeps in the folder takes its rules again by itself.
-    if ($home2 -and (Test-Path -LiteralPath $home2)) { & icacls.exe $home2 /reset /C /Q 2>$null | Out-Null; & icacls.exe $home2 /inheritance:e /Q 2>$null | Out-Null }
-    foreach ($d in @($mine) + @($moveModels | ForEach-Object { "$keep\$($_[1])" }) + @($KeptNames.Keys | ForEach-Object { "$keep\$_" })) { if (-not (Test-DriveRoot $d) -and (Test-Path -LiteralPath $d)) { Run-Long "giving $d normal rights again" 'icacls.exe' "$(Quote $d) /reset /T /C /Q" } }
+    if ($sid -match '^S-1-5-21-[\d-]+$') { foreach ($d in (Get-AgentPlaces $sb (@($eng, $home2) + $mine + $alone))) { Clear-Agent $d $sid } }
+    # What the set-up had locked gets the usual Windows permissions again, and nothing else does: a folder of Code or Studio can hold years of
+    # other things with rules of their own.
+    $owner = if ($sb -and $sb.ContainsKey('ownerSid') -and $sb['ownerSid']) { [string]$sb['ownerSid'] } else { [string]$who.sid }
+    foreach ($d in @(@($home2) + $mine | Where-Object { $_ } | Select-Object -Unique)) { if ((Test-Folder $d) -and (Test-Locked $d $owner $sid)) { Open-Locked $d } }
+    foreach ($n in $KeptNames.Keys) { Open-Moved "$keep\$n" }
     if ($u) {
         Add-Lsa; [void][NsLsa]::Set($sid, 'SeBatchLogonRight', $false)
         Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | Remove-CimInstance -ErrorAction SilentlyContinue   # its profile folder
