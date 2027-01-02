@@ -4,7 +4,8 @@
 // One of several plain scripts that share globals; load order is in index.html. Map: AGENTS.md "Code map".
 'use strict';
 const Setup = (() => {
-  const box = $('#welcome'), COLORS = [['', 'Sunset'], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ['#a970ff', 'Violet']];
+  // In the new look purple comes first and is what '' (nothing chosen) means, as in frame-look.js and page.rs.
+  const box = $('#welcome'), NEW = /[?&](inside|full)=1/.test(location.search), FIRST = NEW ? '#9a6bff' : '', COLORS = [...NEW ? [[FIRST, 'Purple'], ['#ff5d8f', 'Sunset']] : [['', 'Sunset']], ['#3b9dff', 'Ocean'], ['#2fbf83', 'Forest'], ['#e0483e', 'Ember'], ...NEW ? [] : [['#a970ff', 'Violet']]];
   const STEPS = [['Welcome', hello], ['Your computer', pc], ['Chat model', model], ['Your Studio', studio], ['Your way', prefs], ['Ready', ready]];
   let step = 0, drawn = -1, info = null, models = null, name0 = '', poll = null, again = false, feature = '';
   // Features ticked on Your computer. Nothing of them is downloaded until Next there. Chat is ticked at first, the others aren't.
@@ -132,8 +133,8 @@ const Setup = (() => {
     body.append(h, el('p', 'wc-note', 'Images, voice, music, chat and code, all on your own computer. This takes a few minutes. Skip anything: you can change it all later.'));
     const row = el('div', 'wc-colors'), own = el('label', 'wc-color wc-own'), pickOwn = el('input'), mid = el('span', null, '+');
     const preset = hex => COLORS.some(([h]) => h === hex);
-    const mark = () => { for (const b of $$('button', row)) b.setAttribute('aria-pressed', b.dataset.hex === info.accent); own.classList.toggle('on', !preset(info.accent)); pickOwn.value = info.accent || '#ff5d8f'; };
-    const pick = async hex => { const old = info.accent; setAccent(hex); if (!await put({ accent: hex })) setAccent(old); mark(); };
+    const mark = () => { for (const b of $$('button', row)) b.setAttribute('aria-pressed', b.dataset.hex === (info.accent || FIRST)); own.classList.toggle('on', !preset(info.accent || FIRST)); pickOwn.value = info.accent || FIRST || '#ff5d8f'; };
+    const pick = async hex => { const old = info.accent || FIRST; setAccent(hex); if (!await put({ accent: hex })) setAccent(old); mark(); };
     for (const [hex, label] of COLORS) { const b = btn('', () => pick(hex), 'wc-color'); b.dataset.hex = hex; b.title = label; b.setAttribute('aria-label', label); b.style.background = swatch(hex); row.append(b); }
     pickOwn.type = 'color'; pickOwn.setAttribute('aria-label', 'Choose your own color'); pickOwn.onchange = () => pick(pickOwn.value);
     own.title = 'Choose your own color'; own.append(mid, pickOwn); row.append(own); mark();

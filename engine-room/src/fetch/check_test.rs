@@ -242,7 +242,7 @@ async fn a_file_that_came_meanwhile_is_never_written_over() {
     r.until(&id, |d| d["have"].as_u64() > Some(50_000)).await;
     w.h.write("Engine/models/a.gguf", &theirs);
     let d = r.state(&id, "failed").await;
-    assert!(d["why"].as_str().unwrap().contains("another version of a.gguf") && w.file("a.gguf").unwrap() == theirs, "{d}");
+    assert!(d["why"].as_str().unwrap().contains("Another version of a.gguf") && w.file("a.gguf").unwrap() == theirs, "{d}");
     // Moved away by the person, then Go on: what was fetched is still good.
     std::fs::remove_file(w.root().join("models/a.gguf")).unwrap();
     r.f.act(&id, Act::GoOn).await.unwrap();
@@ -262,7 +262,7 @@ async fn the_space_counts_what_others_still_need_and_leaves_some_for_the_compute
     let two = || order("B", vec![part(&at_("b.gguf"), "b.gguf", Some(&b))]);
     let id = r.add(two()).await;
     let d = r.state(&id, "failed").await;
-    assert!(d["code"] == "space" && d["why"].as_str().unwrap().contains("the other downloads still need") && w.site.asked("/models.example/b.gguf").is_empty(), "{d}");
+    assert!(d["code"] == "space" && d["why"].as_str().unwrap().contains("other downloads require") && w.site.asked("/models.example/b.gguf").is_empty(), "{d}");
     // It would just fit, and nothing would be left for the computer (1000 bytes in these tests).
     r.f.act(&one, Act::Pause).await.unwrap();
     w.free.store(b.len() as u64 + 999, SeqCst);
@@ -284,7 +284,7 @@ async fn the_checksum_in_the_mark_is_compared() {
     let r = w.start();
     let id = r.add(order("A", vec![part(&at_("a.gguf"), "a.gguf", Some(&new))])).await;
     let d = r.until(&id, |d| matches!(d["state"].as_str(), Some("done" | "failed"))).await;
-    assert!(d["state"] == "failed" && d["why"].as_str().unwrap().contains("another version") && w.file("a.gguf").unwrap() == old, "{d}");
+    assert!(d["state"] == "failed" && d["why"].as_str().unwrap().contains("Another version") && w.file("a.gguf").unwrap() == old, "{d}");
 }
 /// Asked to go on in the middle, the site goes on somewhere else. Without a checksum only the place that it names tells.
 #[tokio::test]
@@ -332,5 +332,5 @@ async fn an_equally_long_version_without_a_checksum() {
     w.h.write("Engine/models/a.gguf", &old); w.h.write("Engine/models/a.gguf.done", "");
     w.site.put("/huggingface.co/m/r/resolve/main/a.gguf", Made { sha: Some(sha256_hex(&new)), ..Made::of(&new) });
     let id = r.add(order("A", vec![Part { bytes: Some(new.len() as u64), ..part("https://huggingface.co/m/r/resolve/main/a.gguf", "a.gguf", None) }])).await;
-    assert!(r.state(&id, "failed").await["why"].as_str().unwrap().contains("another version"));
+    assert!(r.state(&id, "failed").await["why"].as_str().unwrap().contains("Another version"));
 }

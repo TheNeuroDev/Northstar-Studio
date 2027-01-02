@@ -114,7 +114,7 @@ function partPixels(png) {
     await page.evaluate(() => { document.querySelector('.panel[data-panel="cad"] details.adv').open = true; });
     s = await page.evaluate(() => ({ think: document.querySelector('#cadThink').checked, write: [...document.querySelectorAll('#cadWrite button')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join(','),
       foot: document.querySelector('#cadFootHint').textContent }));
-    check(!s.think && s.write === '2 min,5 min,10 min*,20 min' && /can take several minutes/.test(s.foot),
+    check(!s.think && s.write === '2 min,5 min,10 min*,20 min' && /shows each step and its time/.test(s.foot),
       `${sz}: writing has its own limit (10 min), thinking starts off, and Make says writing can take minutes (${s.write})`);
     await page.click('#cadTries [data-key="5"]'); await page.click('#cadLimits [data-key="120"]'); await page.click('#cadWrite [data-key="300"]');
     await page.evaluate(() => document.querySelector('#cadThink').click());

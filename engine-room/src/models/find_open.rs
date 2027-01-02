@@ -21,6 +21,8 @@ impl Open {
         let maker = maker?;
         if self.free.contains(&maker) { Some(true) } else if self.plain.contains(&maker) { Some(false) } else { None }
     }
+    /// Is "maker/name" from somebody on these lists?
+    pub fn knows(&self, name: &str) -> bool { let m = name.split('/').next().unwrap_or_default().to_ascii_lowercase(); self.plain.contains(&m) || self.free.contains(&m) }
 }
 /// What the person chose last comes first, then what is not known, then the others. The order within each stays.
 pub fn first(open: Option<bool>, want: bool) -> u8 { match open { Some(o) if o == want => 0, None => 1, Some(_) => 2 } }
