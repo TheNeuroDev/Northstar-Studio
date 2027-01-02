@@ -12,7 +12,7 @@ pub fn finder(root: &Path, net: Arc<Net>, card: &Card) -> Finder {
     Finder::new(root, net, room).rooms(move |f| Room::of(&card, ram, f)).free(|p| platform::space(p).map(|s| s.1)).language(suits)
 }
 /// The label of a chat model from what a list says of it, with the lengths that it can have here.
-fn suits(room: Room, m: &About) -> Suits {
+pub(super) fn suits(room: Room, m: &About) -> Suits {
     if m.bytes == 0 { return super::find::language::coarse(room, m); }
     let h = fit::guess(m.bytes, m.params_b, m.active, m.ctx);
     let l = fit::contexts(room, &h, 0);
@@ -22,13 +22,13 @@ fn suits(room: Room, m: &About) -> Suits {
 
 pub fn mine(door: &Door, path: &str) -> Option<(Arc<Finder>, Arc<Fetch>)> {
     let p = path.to_ascii_lowercase();
-    door.finder.clone().zip(door.fetch.clone()).filter(|_| matches!(p.as_str(), "/gw/picker" | "/gw/picker/install" | "/gw/picker/install-audio" | "/gw/models/fit" | "/gw/models/hf" | "/gw/models/fit/install" | "/gw/models/fit/catalog" | "/gw/models/fit/weekly" | "/api/v1/models/open"))
+    door.finder.clone().zip(door.fetch.clone()).filter(|_| matches!(p.as_str(), "/gw/picker" | "/gw/picker/install" | "/gw/picker/install-audio" | "/gw/models/fit" | "/gw/models/hf" | "/gw/models/fit/install" | "/gw/models/fit/catalog" | "/gw/models/fit/weekly" | "/gw/models/fit/here" | "/api/v1/models/open"))
 }
 pub async fn serve(f: Arc<Finder>, get: Arc<Fetch>, req: Request<Body>) -> Response<Body> {
     let low = req.uri().path().to_ascii_lowercase();
-    let looks = matches!(low.as_str(), "/gw/picker" | "/gw/models/fit" | "/gw/models/fit/weekly" | "/gw/models/hf");
-    // The two switches can be set; everything else asks the internet, or leads there.
-    if get.offline() && !matches!(low.as_str(), "/gw/models/fit/weekly" | "/api/v1/models/open") { return crate::fetch::routes::offline(); }
+    let looks = matches!(low.as_str(), "/gw/picker" | "/gw/models/fit" | "/gw/models/fit/here" | "/gw/models/fit/weekly" | "/gw/models/hf");
+    // The two switches can be set and the sizes are worked out here; everything else asks the internet, or leads there.
+    if get.offline() && !matches!(low.as_str(), "/gw/models/fit/here" | "/gw/models/fit/weekly" | "/api/v1/models/open") { return crate::fetch::routes::offline(); }
     match *req.method() {
         Method::GET if looks => {
             let q = req.uri().query().unwrap_or_default().to_string();

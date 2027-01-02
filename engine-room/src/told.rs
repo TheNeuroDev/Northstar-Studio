@@ -19,7 +19,7 @@ pub async fn tell(door: Arc<Door>) {
         let status = if let Some(e) = &door.engines {
             match routes::jobs_told(e).await {
                 Ok(v) => { door.live.say("jobs", &v); said_why.clear(); }
-                Err(f) => if f.0 != said_why { log::line(&format!("the waiting list can't be told: {}", f.0)); said_why = f.0; },
+                Err(f) => if f.0 != said_why { log::line(&format!("the waiting list can't be told: {}", log::kind(&f.0))); said_why = f.0; },
             }
             Some(routes::status(&door, e).await)
         } else {
