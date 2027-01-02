@@ -1,6 +1,6 @@
 """Draws the README's pictures (docs/assets/readme/*.svg + social-preview.png) from the app's own look.
 
-Colors, fonts and the star come from the page itself (desktop/web/rail.css, fonts.css, the top-bar mark in index.html),
+Colors, fonts and the star come from the page itself (desktop/web/look.css, fonts.css, the top-bar mark in index.html),
 so after a redesign: change TOKENS below, then run
     python scripts/readme-art.py            (needs: pip install fonttools brotli cairosvg)
 Text is drawn as outlines: GitHub shows SVGs as images, and an image can't load web fonts.
@@ -15,7 +15,7 @@ from fontTools.varLib import instancer
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'docs', 'assets', 'readme')
 
-# ---- the app's look (desktop/web/rail.css :root) ----
+# ---- the app's look (desktop/web/look.css :root) ----
 TOKENS = dict(bg='#07070a', panel='#0f0f15', panel2='#14141c', text='#f4f1ec', muted='#a19daa', faint='#8a8594',
               amber='#ffb46b', rose='#ff5d8f', violet='#8d6bff', line='rgba(255,255,255,.13)', line1='rgba(255,255,255,.075)')
 # Diagrams also come in a light version for GitHub's light theme (transparent background, dark text).

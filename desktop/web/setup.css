@@ -1,6 +1,4 @@
 /* Northstar page: welcome screen (setup.js) and your accent color. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
-html[data-accent] { --rose: var(--accent); --amber: color-mix(in oklab, var(--accent), #ffd9a0 45%); --violet: color-mix(in oklab, var(--accent), #6a5cff 45%);
-  --grad: linear-gradient(115deg, var(--amber) 0%, var(--rose) 48%, var(--violet) 100%); }
 
 /* Size (welcome screen > Your way, core.js setDensity): no attribute = Spacious, the original sizes. Moderate and Tight
    make Studio's controls and the mode tabs shorter and closer together; text stays readable and taps stay easy.
@@ -35,7 +33,7 @@ html[data-density="tight"] .modes button { height: 28px; font-size: 12.5px; }
 }
 
 .welcome { position: fixed; inset: 0; z-index: 50; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 12px;
-  padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(24px + var(--safe-b)); }
+  padding: calc(24px + var(--safe-t)) 16px calc(24px + var(--safe-b)); }
 /* It stands in the same space as the page (space.js): the page steps out of the way while it is open. */
 .shell:has(~ .welcome:not([hidden])) { opacity: 0; visibility: hidden; transition: opacity .24s, visibility 0s .24s; }
 .come, .wc-wait { animation: come .38s cubic-bezier(.16,.84,.3,1) backwards; }

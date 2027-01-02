@@ -1,0 +1,17 @@
+/* Northstar: what every page shares: the colors, your accent color, the space around a phone's screen, a shooting star. First in
+   index.html and frame.html. Only here, and in the loading line of index.html, stands env(): inside the frame these spaces are the frame's (inside.css). Map: AGENTS.md "Code map". */
+:root { --bg: #07070a; --panel: #0f0f15; --panel-2: #14141c; --surface: rgba(255,255,255,.035); --surface-2: rgba(255,255,255,.06); --surface-3: rgba(255,255,255,.10); --line: rgba(255,255,255,.075); --line-2: rgba(255,255,255,.13); --text: #f4f1ec; --muted: #a19daa; --faint: #8a8594; --amber: #ffb46b; --rose: #ff5d8f; --violet: #8d6bff; --grad: linear-gradient(115deg, #ffb46b 0%, #ff5d8f 48%, #8d6bff 100%); --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --r-lg: 24px; --r-md: 14px; --r-sm: 10px; --sans: "Inter Tight", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --serif: "Instrument Serif", ui-serif, Georgia, "Times New Roman", serif; --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace; --ease: cubic-bezier(.2,.7,.1,1); --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); --page-b: var(--safe-b); --rail-w: 84px; --tab-h: 0px; }
+/* Your color (welcome screen; Send-Page and page.rs put it on <html>). */
+html[data-accent] { --rose: var(--accent); --amber: color-mix(in oklab, var(--accent), #ffd9a0 45%); --violet: color-mix(in oklab, var(--accent), #6a5cff 45%);
+  --grad: linear-gradient(115deg, var(--amber) 0%, var(--rose) 48%, var(--violet) 100%); }
+
+/* Now and then a shooting star crosses one spot of the space (sky.js adds it; none with less motion). */
+.shoot { position: absolute; width: 150px; height: 2px; border-radius: 2px; transform-origin: 100% 50%; opacity: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rose) 55%, #fff) 70%, #fff); animation: shoot 1.4s cubic-bezier(.3,.6,.4,1) forwards; }
+@keyframes shoot { 0% { opacity: 0; transform: rotate(var(--a)) translateX(0) scaleX(.3); } 15% { opacity: .9; }
+  65% { opacity: .9; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(360px) scaleX(1); } }
+
+/* Motion (the frame's Look and comfort, on <html> of both pages): calm has still stars and nothing that flies or pulses, off moves nothing at all. */
+[data-motion="calm"] :is(.engine .dot, .placeholder)::after, [data-motion="calm"] .placeholder::before, [data-motion="calm"] .shimmer { animation: none !important; }
+html:is([data-motion="calm"], [data-motion="off"]) { scroll-behavior: auto !important; }
+html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }

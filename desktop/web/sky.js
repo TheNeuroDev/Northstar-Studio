@@ -6,8 +6,8 @@ const ShootingStars = (() => {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const rnd = (a, b) => a + Math.random() * (b - a);
   function shoot() {
-    const field = document.querySelector('.ambient');
-    if (!field || document.hidden || still.matches || typeof Entrance === 'undefined' || !Entrance.resting) return;
+    const field = document.querySelector('.ambient'), m = document.documentElement.dataset.motion;
+    if (!field || document.hidden || (m ? m !== 'full' : still.matches) || typeof Entrance === 'undefined' || !Entrance.resting) return;
     const s = document.createElement('span'); s.className = 'shoot';
     s.style.left = rnd(5, 70) + '%'; s.style.top = rnd(4, 60) + '%'; s.style.setProperty('--a', rnd(12, 38).toFixed(1) + 'deg');
     s.addEventListener('animationend', () => s.remove(), { once: true }); setTimeout(() => s.remove(), 3000);

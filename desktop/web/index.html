@@ -85,9 +85,10 @@ addEventListener('error', function (e) {
 <div class="ambient" aria-hidden="true"><canvas id="haze"></canvas><canvas id="sky"></canvas></div>
 <!-- Shown first, until your own things are in (main.js). space.js draws it and brings the page in; without it, it goes by itself (base.css). -->
 <div class="splash" id="splash" role="status" aria-label="Opening Northstar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.1 7.4 7.4 2.1-7.4 2.1-2.1 7.4-2.1-7.4L2.5 11l7.4-2.1z"/></svg><div class="load"><i></i><p id="splashText"></p><p id="splashMore" aria-live="off"></p><button type="button" id="splashAgain" hidden>Try again</button></div></div>
-<script src="/space.js" data-files="43"></script>
+<script src="/space.js" data-files="44"></script>
 <!-- After the space on purpose: a browser draws what stands before a stylesheet without waiting for it, and nothing after it. -->
 <link rel="stylesheet" href="/fonts.css" data-step="Loading styles">
+<link rel="stylesheet" href="/look.css">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/views.css">
