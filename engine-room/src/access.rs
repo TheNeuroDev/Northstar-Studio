@@ -75,16 +75,19 @@ const AGENT_PATHS: [&str; 5] = ["/gw/memory/add", "/gw/notify/send", "/gw/agent/
 const HOST: &str = "Northstar only answers to this computer's own address and the tailnet name in config\\northstar.json (publicHost). Open it at http://127.0.0.1:1240 or set publicHost.";
 const ACCOUNT: &str = "Only this computer's own Tailscale account may use Northstar through the tailnet. To let another account in, add its login (open /gw/whoami on that device to see it) to allowedTailnetUsers in config\\northstar.json, or [\"*\"] for everyone on your tailnet, then restart the gateway.";
 const OTHER_USER: &str = "Only the account that runs Northstar on this computer may use it. To let the computer's other accounts in, set allowOtherWindowsUsers to true in config\\northstar.json.";
-const FROM_HERE: &str = "At this computer, open Northstar at http://127.0.0.1:1240. Its tailnet name isn't answered from this computer while Code's agent user is set up, because Northstar can't tell which program is asking. allowTailnetFromThisPC in config\\northstar.json lifts this.";
+const FROM_HERE: &str = "At this computer, open Northstar at http://127.0.0.1:1240. Its tailnet name isn't answered from this computer, because Northstar can't tell which account or program is asking. allowTailnetFromThisPC in config\\northstar.json lifts this.";
 
 /// name, name:port. The names this program answers to: this computer's, and the tailnet name. A web page whose own name was
 /// pointed at this computer (DNS rebinding) carries its own name, so it is refused.
 fn known_host(host: &str, public: &str) -> bool {
     let (name, port) = host.split_once(':').unwrap_or((host, "0"));
-    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && (name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost") || (!public.is_empty() && name.eq_ignore_ascii_case(public)))
+    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && (at_home(name) || (!public.is_empty() && name.eq_ignore_ascii_case(public)))
 }
-/// The page's own address: the very host this request came in on. Another port is another program's page.
-fn own_origin(origin: &str, host: &str) -> bool { origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://")).is_some_and(|h| h.eq_ignore_ascii_case(host)) }
+/// The page's own address: the very host this request came in on. Another port is another program's page, and the same name with http instead
+/// of https is another page too. This program itself only speaks http, so the name says which one it is: at this computer http, and under the
+/// tailnet name https, which `tailscale serve --https` has unwrapped before it hands the request on.
+fn own_origin(origin: &str, host: &str) -> bool { origin.strip_prefix(if at_home(host.split(':').next().unwrap_or_default()) { "http://" } else { "https://" }).is_some_and(|h| h.eq_ignore_ascii_case(host)) }
+fn at_home(name: &str) -> bool { name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost") }
 /// Is this address written the one way that everybody reads alike? The rules in here and every table behind them compare its text, while
 /// Windows, in front of the old gateway, first makes `%63` a `c` and folds `/x/../` (it may do so twice, so `%2563` counts as well). What a
 /// browser or this page's own encodeURIComponent writes is never refused: a space, an umlaut, %, & and the like, whatever a file is called.
@@ -142,7 +145,8 @@ fn account(ask: &Ask, trace: &Trace, rules: &Rules, here: impl Fn(&str) -> bool)
     let tailnet = |here: &dyn Fn(&str) -> bool| {
         // tailscale serve puts the sender's address last, and drops any copy the sender made. None that can be read: count it as from here.
         let from = ask.forwarded_for.and_then(|f| f.rsplit(',').next()).map(str::trim).unwrap_or_default();
-        if rules.agent_user.is_some() && !rules.tailnet_from_here && (from.parse::<std::net::IpAddr>().is_err() || here(from)) { return Err(no(FROM_HERE, "a program on this computer through the tailnet name")); }
+        // From here it could be any account of this computer, or Code's agent: Tailscale's login is the whole computer's, and says nothing of who asks.
+        if !rules.tailnet_from_here && (from.parse::<std::net::IpAddr>().is_err() || here(from)) { return Err(no(FROM_HERE, "a program on this computer through the tailnet name")); }
         let login = ask.login.unwrap_or_default().trim().to_lowercase();
         if rules.tailnet_allowed.iter().any(|a| a == "*") { return Ok(Caller::Tailnet { login }); }
         if login.is_empty() { return Err(no(ACCOUNT, "a tailnet device with no account (a tagged device)")); }
