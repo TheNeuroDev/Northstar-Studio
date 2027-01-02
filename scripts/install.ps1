@@ -6,7 +6,6 @@
 #   ... -With none                                                                  no part at all: an update leaves what is here alone
 #   ... -Plan                                                                       only shows what it would do (no admin needed)
 #   ... -Yes                                                                        doesn't open the page (for scripts)
-#   ... -NoShortcuts                                                               no Desktop / Start menu shortcuts
 #   ... -Folder D:\Northstar                                                       where Northstar goes (default: where it is, else C:\Northstar)
 #   ... -GatewayAsAdmin                                                             keep the gateway running as administrator
 #   ... -For PC\name                                                                whose Northstar it is (default: whoever is signed in here; Install.cmd passes it)
@@ -29,12 +28,12 @@
 #                 house rules folder; Windows can give the gateway those rights anyway, and then this says so).
 #                 -GatewayAsAdmin keeps it as administrator. An account without administrator rights gets a gateway that
 #                 starts when it signs in. It is started once, so nothing you begin on the page is cut off by the install.
-#   5. shortcuts  Desktop and Start menu
-#   6. the rest   the gateway installs the parts of 2 by itself, also after a restart of this PC. Code needs administrator
+#   5. the rest   the gateway installs the parts of 2 by itself, also after a restart of this PC. Code needs administrator
 #                 rights (a Windows user for its agent, folder permissions), which not every gateway has, so this starts it.
+# It puts no icon anywhere: setup on the page asks whether you want one on the Desktop and in the Start menu.
 # No Chat, Code or image model is downloaded: the welcome screen on the page helps you pick one for this PC.
 # To remove everything: Uninstall.cmd (or Manage > Uninstall Northstar on the page). Log: %TEMP%\northstar-install-*.log
-param([string[]]$With = @(), [switch]$Plan, [switch]$Yes, [string]$Folder = 'C:\Northstar', [switch]$NoShortcuts, [switch]$GatewayAsAdmin, [string]$For, [string]$Say)
+param([string[]]$With = @(), [switch]$Plan, [switch]$Yes, [string]$Folder = 'C:\Northstar', [switch]$GatewayAsAdmin, [string]$For, [string]$Say)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -45,6 +44,8 @@ $Utf8 = New-Object Text.UTF8Encoding($false)
 
 # What the person reads: here, and in the window that asked for permission when this runs without one (-Say).
 function Tell($t) { Write-Output $t; if ($Say) { [IO.File]::AppendAllText($Say, "$t`r`n", $Utf8) } }
+# How far it is, for the window that asked for permission: real steps, done of all.
+function Stage([int]$n, $text) { if ($Say) { [IO.File]::AppendAllText($Say, "step $n/4 $text`r`n", $Utf8) } }
 function Leave([int]$code) { if ($Say) { [IO.File]::AppendAllText($Say, "end $code`r`n", $Utf8) }; exit $code }
 # Part names: "clip,code" arrives as one string from Install.cmd, several from PowerShell.
 $With = @($With | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ } | ForEach-Object { $_.ToLower() })
@@ -66,23 +67,6 @@ function Run-Script($file, [string[]]$a = @()) {
     Native { & powershell -NoProfile -ExecutionPolicy Bypass -File $file @a 2>&1 | ForEach-Object { Write-Host "    $_" } }
     return $LASTEXITCODE
 }
-# $null = none there, $true = opens this PC's page, $false = someone else's of the same name (one that opens another
-# computer's Northstar, the launcher's, your own to a folder): kept as it is, so this PC's Northstar has no shortcut there.
-function Test-OurLink($l) { if (Test-Path -LiteralPath $l) { [string](New-Object -ComObject WScript.Shell).CreateShortcut($l).Arguments -like "*127.0.0.1:$Port*" } }
-# Makes the shortcuts that aren't someone else's. @{ state; note } for the summary: 'kept' when it made none.
-function Add-Shortcuts([string[]]$links, $icon) {
-    $sh = New-Object -ComObject WScript.Shell
-    $other = @($links | Where-Object { (Test-OurLink $_) -eq $false }); $ours = @($links | Where-Object { $other -notcontains $_ })
-    foreach ($l in $ours) {
-        $x = $sh.CreateShortcut($l)
-        $x.TargetPath = "$env:WINDIR\explorer.exe"; $x.Arguments = "http://127.0.0.1:$Port/"
-        $x.IconLocation = "$icon,0"; $x.Description = 'Open Northstar in your browser'; $x.Save()
-    }
-    $kept = if ($other.Count -gt 1) { "$($other -join ' and ') open something else and are kept" } elseif ($other) { "$other opens something else and is kept" } else { '' }
-    if (-not $ours) { return @{ state = 'kept'; note = "none made: $kept. This computer's Northstar opens at http://127.0.0.1:$Port/" } }
-    return @{ state = 'ok'; note = "$($ours -join ' and ')$(if ($kept) { "; $kept" })" }
-}
-
 # The folder Northstar runs from, out of its task's arguments ('' when they name none): <Folder>\Engine\gateway.ps1.
 function Get-TaskFolder([string]$arguments) { if ($arguments -match '-File\s+"?([A-Za-z]:\\[^"]*?)\\Engine\\gateway\.ps1') { return $Matches[1] }; return '' }
 
@@ -116,8 +100,10 @@ if (Test-Path -LiteralPath $Ts) {
 $haveCore = Test-Path -LiteralPath "$NsDir\gateway.ps1"
 $InstallRoot = $NsDir; $InstallDir = "$NsDir\install"   # the state of the Northstar that is updated, not of this repo folder
 # What to do with each part. 'skipped' (-With none), 'left out' (removed on the page), 'here' (kept), 'install', 'ask' (on the
-# page: a tick brings it). The setup scripts of voice, music, Clip and 3D CAD run again when an update changed them; Code's
+# page: a tick brings it), 'later' (from an older version, and setup was never finished here, so nobody has chosen anything
+# yet: a tick on the page like a new one. Nothing is downloaded before Next in setup). The setup scripts of voice, music, Clip and 3D CAD run again when an update changed them; Code's
 # always, because its wall is checked again.
+$done = try { [bool]([IO.File]::ReadAllText("$NsDir\config\northstar.json") | ConvertFrom-Json).setupDone } catch { $false }
 $do = [ordered]@{}
 foreach ($k in $InstallParts.Keys) {
     $was = Get-InstallPart $k; $st = if ($was) { [string]$was['state'] } else { '' }
@@ -125,14 +111,11 @@ foreach ($k in $InstallParts.Keys) {
     $do[$k] = if ($With -contains 'none') { 'skipped' }
               elseif ($st -eq 'off' -and $With -notcontains $k) { 'left out' }
               elseif ($k -ne 'code' -and $here -and (($st -eq 'ok' -and [string]$was['by'] -eq (Get-InstallBy $k)) -or (-not $st -and $k -in 'llm', 'image', 'cad'))) { 'here' }
+              elseif ($here -and ($st -eq 'old' -or (-not $st -and -not $done)) -and $With -notcontains $k) { 'later' }
               elseif ($here -or $With -contains $k -or $st -in 'waiting', 'running', 'failed') { 'install' }
               else { 'ask' }
 }
 
-# Desktop and Start menu shortcuts that open the page in your browser (through Explorer, like the end of the install).
-$Links = @((Join-Path $who.desktop 'Northstar.lnk'), "$($who.roaming)\Microsoft\Windows\Start Menu\Programs\Northstar.lnk")
-$haveLinks = @($Links | Where-Object { Test-OurLink $_ }).Count -eq $Links.Count
-$otherLinks = @($Links | Where-Object { (Test-OurLink $_) -eq $false })
 Write-Output 'Northstar install: plan'
 function Show($label, $text) { Write-Output ("  {0,-9} {1}" -f $label, $text) }
 Show 'checks' "Windows, admin $(if ($isAdmin) { 'yes' } else { 'NO' }), NVIDIA $(if ($smi) { 'yes' } else { 'NOT FOUND' }), free on $drive $([math]::Round($free / 1GB)) GB"
@@ -140,6 +123,7 @@ Show 'for' $(if ($gt) { "the account it already runs as: $($gt.Principal.UserId)
 Show 'core' "$(if ($haveCore) { 'update the code in' } else { 'make' }) $NsDir$(if ($Eng -ne $NsDir) { " (= $Eng)" }); your settings and files are kept"
 foreach ($k in $do.Keys) {
     Show $k $(switch ($do[$k]) { 'skipped' { 'skipped' } 'left out' { 'removed on the page (a tick there brings it back)' } 'here' { 'already here: kept' }
+        'later' { 'here from before: waits for a tick on the page' }
         'ask' { "waits for a tick on the page ($([math]::Round($InstallSizes[$k][0] / 1e9, 1)) GB)" }
         default { "$(if (Test-InstallPart $k) { 'checked again' } else { 'installed' }) while you use the page" } })
 }
@@ -148,7 +132,7 @@ if ($do['code'] -eq 'install') {
     Write-Output "            Code folder: Northstar's folders are locked to you, and every drive gets a rule that keeps it out. Minutes on a full drive)"
 }
 Show 'gateway' $(if ($gt) { 'task exists: restarted once' } else { 'register the "Northstar Gateway" task and start it' })
-Show 'shortcuts' $(if ($NoShortcuts) { 'skipped' } elseif ($haveLinks) { 'Desktop and Start menu "Northstar": already there, kept' } elseif ($otherLinks.Count -eq $Links.Count) { 'none made: the "Northstar" shortcuts you have open something else, and are kept' } else { "Desktop and Start menu `"Northstar`", which opens the page$(if ($otherLinks) { "; $($otherLinks -join ', ') opens something else and is kept" })" })
+Show 'shortcuts' 'asked in setup, on the page (later: Manage). What is there is kept'
 Show 'rights' $(if ($GatewayAsAdmin) { 'the gateway runs as administrator (-GatewayAsAdmin)' } else { 'the gateway''s task asks for normal rights, and what Windows gives it is checked (tools\setup-no-admin.ps1)' })
 Write-Output '  No Chat, Code or image models are downloaded: pick them on the page''s welcome screen.'
 if ($Plan) { Write-Output 'Nothing changed (plan only).'; Leave 0 }
@@ -163,6 +147,8 @@ if (-not $smi) { $stop += 'No NVIDIA driver found (nvidia-smi). Northstar''s eng
 $need = 5e9 + (Get-RoomFor @($do.Keys | Where-Object { $_ -eq 'llm' -or $do[$_] -eq 'install' }))
 if ($free -and $free -lt $need -and -not $haveCore) { $stop += "Only $([math]::Round($free / 1e9)) GB free on $drive. $(if (@($do.Values) -contains 'install') { 'What you asked for, Chat' } else { 'Chat' }) and a small model need about $([math]::Ceiling($need / 1e9)) GB." }
 foreach ($x in 'curl.exe', 'tar.exe') { if (-not (Get-Command $x -ErrorAction SilentlyContinue)) { $stop += "$x is missing (it comes with Windows 10 and 11)." } }
+# Removing takes minutes without a word: installing beside it would lose what it is about to delete.
+if (@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match '\\uninstall\.ps1' -and $_.CommandLine -notmatch '-Plan' }).Count) { $stop += 'Northstar is still being removed on this computer, which can take minutes. Wait until that window says "Northstar is removed", then paste the install line again.' }
 if (-not (Test-Path -LiteralPath "$Repo\desktop\gateway.ps1")) { $stop += "Run this from the Northstar repo folder: $Repo\desktop is missing." }
 if ($stop) { Tell ''; Tell 'Nothing changed:'; $stop | ForEach-Object { Tell "  - $_" }; Leave 1 }
 $log = Join-Path $env:TEMP "northstar-install-$(Get-Date -Format yyyyMMdd-HHmmss).log"
@@ -170,7 +156,7 @@ Start-Transcript -LiteralPath $log | Out-Null
 $t0 = Get-Date
 
 # ---- 1. Core ----
-Step 'core'
+Step 'core'; Stage 0 "Copying its files to $NsDir"
 try {
     # A new Northstar folder is yours, the administrators' and Windows' from the start: at the top of a drive Windows lets
     # every account of this PC change a new folder. (An account without administrator rights needs its own entry anyway.)
@@ -194,12 +180,15 @@ try {
     # Made by an administrator for someone else: that account may change them.
     if (-not $gt -and -not $who.me) { foreach ($d in $NsDir, $p.studio, $p.chats, $p.code) { & icacls.exe $d /grant "*$($who.sid):(OI)(CI)M" /Q | Out-Null; if ($LASTEXITCODE) { throw "could not give $($who.name) the folder $d" } } }
     Copy-Item -LiteralPath "$Repo\northstar-icon.ico" -Destination "$NsDir\northstar.ico" -Force
+    Stage 1 'Looking at which features are here'
     # ---- 2. What is still to be installed. The page shows it from its first moment.
     foreach ($k in $do.Keys) {
         $was = Get-InstallPart $k
         if ($do[$k] -eq 'here') { Set-InstallPart $k 'ok' }
+        elseif ($do[$k] -eq 'later') { Set-InstallPart $k 'old' }
         elseif ($do[$k] -eq 'install' -and -not ($was -and $was['state'] -eq 'running' -and (Test-Installer $(if ($k -eq 'code') { 'code' } else { 'parts' })))) { Set-InstallPart $k 'waiting' }
     }
+    Tell "$(if ($haveCore) { 'Updated' } else { 'Installed' }) in $NsDir"
     Result 'core' 'ok' $(if ($Eng -ne $NsDir) { "$NsDir (= $Eng)" } else { $NsDir })
 } catch { Tell "Northstar could not be put in ${NsDir}: $($_.Exception.Message)"; Stop-Transcript | Out-Null; Tell "log: $log"; Leave 1 }
 
@@ -222,7 +211,7 @@ if ($tsHost -and $do['code'] -eq 'install') {
 }
 
 # ---- 4. Gateway, with its rights: started once ----
-Step 'gateway'
+Step 'gateway'; Stage 2 'Setting up its background task'
 $up = $false
 try {
     $task = 'Northstar Gateway'
@@ -235,6 +224,7 @@ try {
         $pr = if ($who.me) { New-ScheduledTaskPrincipal -UserId $who.name -LogonType S4U -RunLevel Highest } else { New-ScheduledTaskPrincipal -UserId $who.name -LogonType Interactive -RunLevel Limited }
         Register-ScheduledTask $task -Action $a -Trigger $tr -Principal $pr -Settings $set | Out-Null
     }
+    Stage 3 'Starting its server'
     $undo = @(if ($GatewayAsAdmin) { '-Undo' })
     switch (Run-Script "$NsDir\tools\setup-no-admin.ps1" $undo) {
         0 { $up = $true; Result 'gateway' 'ok' "http://127.0.0.1:$Port/, $(if ($GatewayAsAdmin) { 'as administrator (-GatewayAsAdmin)' } else { 'without administrator rights' })" }
@@ -242,19 +232,9 @@ try {
         default { throw "tools\setup-no-admin.ps1 stopped (see above). Read $NsDir\logs\gateway.log" }
     }
 } catch { Result 'gateway' 'FAILED' $_.Exception.Message }
+Stage 4 'Opening it'
 
-# ---- 5. Shortcuts ----
-if ($NoShortcuts) { Result 'shortcuts' 'skipped' '' }
-else {
-    try {
-        $r = Add-Shortcuts $Links "$NsDir\northstar.ico"
-        # Windows keeps shortcut icons in a cache: ask it to redraw them, so a new icon shows without a sign-out.
-        try { & "$env:WINDIR\System32\ie4uinit.exe" -show 2>$null } catch {}
-        Result 'shortcuts' $r.state $r.note
-    } catch { Result 'shortcuts' 'FAILED' $_.Exception.Message }
-}
-
-# ---- 6. The rest, without a window. The gateway has begun with the parts that need no administrator (gw\install.ps1). ----
+# ---- 5. The rest, without a window. The gateway has begun with the parts that need no administrator (gw\install.ps1). ----
 try {
     if ($do['code'] -eq 'install') { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$NsDir\tools\install-parts.ps1`" -Kind code" }
     # What older versions left behind (about 12 GB): the second copy of everything uv downloaded. Each part clears its own now.
@@ -263,14 +243,12 @@ try {
 } catch { Result 'code' 'FAILED' $_.Exception.Message }
 
 # ---- Summary ----
-$failed = @($Results | Where-Object { $_.state -eq 'FAILED' }); $rest = @($do.Keys | Where-Object { $do[$_] -eq 'install' })
+$failed = @($Results | Where-Object { $_.state -eq 'FAILED' })
 Write-Output ''
 $Results | ForEach-Object { Write-Output ("  {0,-7} {1}{2}" -f $_.state, $_.part, $(if ($_.note) { ": $($_.note)" })) }
 Stop-Transcript | Out-Null
 if ($up) {
     Tell "Northstar is ready after $([int]((Get-Date) - $t0).TotalSeconds) s: http://127.0.0.1:$Port/"
-    if ($rest) { Tell "Still to come, while you use it: $(@($rest | ForEach-Object { $InstallParts[$_] }) -join ', '). The page shows how far it is." }
-    if (@($do.Values) -contains 'ask') { Tell $(if ($haveCore) { 'More features: Manage > Add or remove features, on the page.' } else { 'Tick the features you want in setup, on the page, and press Next. Nothing of them is downloaded before that.' }) }
     if (-not $Yes -and -not $Say -and $who.me) { Start-Process explorer.exe "http://127.0.0.1:$Port/" }   # through Explorer, so the browser doesn't run as admin
 }
 foreach ($x in $failed) { Tell "  $($x.part) did not work: $($x.note)" }

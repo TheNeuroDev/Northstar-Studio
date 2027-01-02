@@ -72,7 +72,6 @@ foreach ($pair in @(@('diffusion_model','--diffusion-model'), @('vae','--vae'), 
 $ImgArgs += "--cfg-scale 1.0 --listen-ip 127.0.0.1 --listen-port $ImgPort --offload-to-cpu --flash-attn off,diffusion=on " +
             "--completed-ttl-seconds 1800"
 
-$Uv        = "$root\tools\uv\uv.exe"
 $VoiceDir  = "$root\audio\voice"
 $VoicePy   = "$VoiceDir\.venv\Scripts\python.exe"
 $VoicePort = 8002
@@ -115,6 +114,7 @@ function Stop-Others($keep) {
     # Wait until they have really exited: a big model takes a while to hand its RAM back, and loading the next one
     # meanwhile fills RAM, so Windows pages everything out (the gateway stalled for a minute at a time).
     if ($gone) { $gone | Wait-Process -Timeout 90 -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+    if ($keep -notcontains 'music') { Clear-MusicLeftovers }
 }
 
 # Start detached from this SSH session (Windows kills ordinary children when the session closes).
@@ -733,8 +733,8 @@ switch ($Mode) {
         Ensure 'music' $AcePort {
             if (-not (Test-Path "$AceDir\.venv")) { Fail "the music engine is not installed yet (run $root\tools\setup-audio.ps1)" }
         } {
-            $env:UV_PYTHON_INSTALL_DIR = "$root\tools\python"; $env:UV_CACHE_DIR = "$root\tools\uv-cache"
-            Start-Detached "set UV_PYTHON_INSTALL_DIR=$root\tools\python&& set UV_CACHE_DIR=$root\tools\uv-cache&& `"$Uv`" run --no-sync acestep-api --host 127.0.0.1 --port $AcePort" "$logs\music-server.log" $AceDir
+            # Not through acestep-api.exe, which uv made on this computer: Windows' Smart App Control blocks such a file.
+            Start-Detached "`"$AceDir\.venv\Scripts\python.exe`" -u -c `"from acestep.api_server import main; main()`" --host 127.0.0.1 --port $AcePort" "$logs\music-server.log" $AceDir
         }
     }
 }
