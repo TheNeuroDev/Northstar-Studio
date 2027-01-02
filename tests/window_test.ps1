@@ -48,6 +48,16 @@ public class OnScreen {
         EnumWindows(delegate(IntPtr h, IntPtr p) { if (IsWindowVisible(h)) { var t = new StringBuilder(300); GetWindowText(h, t, 300); if (t.Length > 0) { uint pid; GetWindowThreadProcessId(h, out pid); o.Add(pid + "|" + t); } } return true; }, IntPtr.Zero);
         return o.ToArray();
     }
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int L, T, R, B; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box b);
+    // How light the title bar of the frontmost of these programs' windows is on the screen, 0 to 255: past the title, before the buttons. -1: no window.
+    public static int Bar(int[] ids) {
+        IntPtr top = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr h, IntPtr p) { uint pid; GetWindowThreadProcessId(h, out pid); var t = new StringBuilder(300); GetWindowText(h, t, 300); if (IsWindowVisible(h) && t.ToString() == "Northstar" && Array.IndexOf(ids, (int)pid) >= 0) { top = h; return false; } return true; }, IntPtr.Zero);
+        Box b; if (top == IntPtr.Zero || !GetWindowRect(top, out b)) return -1;
+        using (var m = new System.Drawing.Bitmap(40, 6)) { using (var g = System.Drawing.Graphics.FromImage(m)) g.CopyFromScreen((b.L + b.R) / 2, b.T + 12, 0, 0, m.Size);
+            int sum = 0; for (int x = 0; x < 40; x++) for (int y = 0; y < 6; y++) { var c = m.GetPixel(x, y); sum += (c.R + c.G + c.B) / 3; } return sum / 240; }
+    }
 }
 '@
 
@@ -152,6 +162,8 @@ try {
     $engines = Engines; $ids = @($window.Id) + @($engines | ForEach-Object { $_.ProcessId })
     $titled = @([OnScreen]::Titled() | Where-Object { $ids -contains [int]($_ -split '\|')[0] })
     Say ($titled.Count -eq 2 -and -not ($titled -notmatch '\|Northstar$')) 'two windows on the screen, both Northstar''s own, and each called "Northstar" and nothing else' ($titled -join ' // ')
+    $bar = [OnScreen]::Bar([int[]]$ids)
+    Say ($bar -ge 0 -and $bar -lt 90) 'and the title bar is dark, like the page under it' "how light it is, 0 to 255: $bar"
     Say ($engines.Count -gt 0) "the engine runs in the window's own folder ($($engines.Count) processes)"
     $line = "$(($engines | Where-Object { $_.CommandLine -notmatch '--type=' } | Select-Object -First 1).CommandLine)"
     foreach ($a in '--disable-background-networking', '--disable-component-update', '--disable-domain-reliability', '--no-pings', '--disable-sync', 'msSmartScreenProtection') { Say ($line.Contains($a)) "the engine was started with $a" $line }

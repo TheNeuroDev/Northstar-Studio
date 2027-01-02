@@ -16,7 +16,7 @@
 use super::{Ask, for_the_browser, inside, key, origin};
 use axum::http::{HeaderMap, HeaderValue};
 use std::{path::Path, sync::mpsc, time::Duration};
-use tao::{dpi::LogicalSize, event::{Event, WindowEvent}, event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget}, platform::windows::{IconExtWindows, WindowBuilderExtWindows}, window::{Icon, Window, WindowBuilder}};
+use tao::{dpi::LogicalSize, event::{Event, WindowEvent}, event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget}, platform::windows::{IconExtWindows, WindowBuilderExtWindows}, window::{Icon, Theme, Window, WindowBuilder}};
 use webview2_com::{CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, Microsoft::Web::WebView2::Win32::{CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Environment, ICoreWebView2EnvironmentOptions, ICoreWebView2Settings8}};
 use windows_wv::{Win32::{Foundation::{E_POINTER, E_UNEXPECTED}, UI::{Shell::ShellExecuteW, WindowsAndMessaging::{FindWindowW, IsIconic, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow}}}, core::{HSTRING, Interface, PCWSTR, w}};
 use wry::{NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
@@ -125,9 +125,9 @@ fn dressed<'a>(builder: WebViewBuilder<'a>, origin: &str, env: &ICoreWebView2Env
         .with_on_page_load_handler(move |event, _| if matches!(event, PageLoadEvent::Finished) { let _ = shower.send_event(Wake::Show); })
 }
 
-/// Made hidden: it is shown when its page is there.
+/// Made hidden: it is shown when its page is there. The title bar is dark whatever Windows is set to, because Northstar is always dark.
 fn frame(target: &EventLoopWindowTarget<Wake>, icon: Option<Icon>, size: (f64, f64)) -> Result<Window, String> {
-    WindowBuilder::new().with_title(TITLE).with_inner_size(LogicalSize::new(size.0, size.1)).with_min_inner_size(LogicalSize::new(420.0, 320.0)).with_visible(false)
+    WindowBuilder::new().with_title(TITLE).with_inner_size(LogicalSize::new(size.0, size.1)).with_min_inner_size(LogicalSize::new(420.0, 320.0)).with_visible(false).with_theme(Some(Theme::Dark))
         .with_window_icon(icon.clone()).with_taskbar_icon(icon).build(target).map_err(|e| format!("Windows gave Northstar no window: {e}"))
 }
 fn page(window: &Window, builder: WebViewBuilder, origin: &str, env: &ICoreWebView2Environment, wake: &EventLoopProxy<Wake>) -> Result<WebView, String> {
