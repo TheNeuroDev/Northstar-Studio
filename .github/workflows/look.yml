@@ -1,0 +1,20 @@
+# Throwaway: the page tests of the new Manage in one go, with pictures. Never merged.
+name: Look
+on: { push: { branches: ['try/**'] } }
+permissions: { contents: read }
+concurrency: { group: 'look-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { t: ['manage_page_e2e', 'manage_updates_e2e manage_models_e2e', 'RUST', 'manage_logs_e2e manage_here_e2e manage_uninstall_e2e manage_login_e2e', 'manage_power_e2e manage_safe_e2e manage_move_e2e manage_pings_e2e'] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - run: |
+          npm install --prefix $RUNNER_TEMP/e playwright-core@1 --no-audit --no-fund --loglevel=error
+          bad=0; export NODE_PATH=$RUNNER_TEMP/e/node_modules CHROMIUM=$(command -v google-chrome)
+          for x in ${{ matrix.t }}; do if [ $x = RUST ]; then (cd engine-room && cargo test --locked --test manage -- parts features 2>&1 | tail -40; cargo test --locked --test manage 2>&1 | tail -40); continue; fi; if [ $x = OLD ]; then mv desktop/web desktop/new; mv was desktop/web; continue; fi; t=${x%%:*}; a=$(echo "$x" | grep -o ':.*' | tr ':' ' '); echo "=== $t $a"; node tests/$t.js $a --shots 2>&1 | tee -a out.txt; [ ${PIPESTATUS[0]} = 0 ] || bad=1; echo "=== end of $t" >> out.txt; done; exit $bad
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "look-${{ strategy.job-index }}", path: "tests/shots/\nout.txt", if-no-files-found: ignore, retention-days: 3 }

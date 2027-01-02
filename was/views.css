@@ -1,0 +1,50 @@
+/* Northstar page: Studio / Chat / Code view switching and the loading screen. Load order is in index.html (later files win). Map: AGENTS.md "Code map". */
+/* ================= v3: Studio · Chat · Code views ================= */
+.brand { display: inline-flex; align-items: center; text-decoration: none; color: var(--text); gap: 10px; }
+.brand .mark-link { display: inline-grid; text-decoration: none; border-radius: 9px; }
+.views { display: inline-flex; align-items: baseline; gap: 2px; margin-left: 1px; }
+.views button { position: relative; border: 0; background: transparent; padding: 2px 6px 4px; border-radius: 8px;
+  font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 19px; line-height: 1.1; letter-spacing: 0;
+  color: var(--faint); transition: color .25s var(--ease); }
+.views button:hover { color: var(--muted); }
+.views button[aria-selected="true"] { color: var(--text); }
+.views button::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; border-radius: 2px;
+  background: var(--grad); transform: scaleX(0); transform-origin: left; transition: transform .45s var(--ease); box-shadow: 0 0 12px color-mix(in srgb, var(--rose) 60%, transparent); }
+.views button[aria-selected="true"]::after { transform: scaleX(1); }
+.views button .vdot { position: absolute; top: 3px; right: 0; width: 5px; height: 5px; border-radius: 50%; background: var(--violet); box-shadow: 0 0 8px rgba(141,107,255,.9); opacity: 0; transition: opacity .3s; }
+.views button.live .vdot { opacity: 1; }
+
+body:not([data-view="studio"]) #create, body:not([data-view="studio"]) #archive,
+body:not([data-view="studio"]) .modes { display: none !important; }
+body[data-view="chat"] .foot, body[data-view="code"] .foot { display: none; }
+.view { display: none; }
+body[data-view="chat"] #chatView, body[data-view="code"] #codeView { display: grid; animation: fade .4s var(--ease); }
+
+/* ---------- load bar: Chat's / Code's model isn't loaded, is loading, or didn't load ---------- */
+.loadbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 8px 8px 8px 14px; border-radius: 14px; background: rgba(20,20,28,.85); border: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.4; }
+.loadbar[hidden], .loadbar [hidden] { display: none; }
+.loadbar .lb-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--faint); }
+.loadbar[data-state="loading"] .lb-dot { width: 14px; height: 14px; background: none; border: 2px solid rgba(255,255,255,.16); border-top-color: var(--muted); animation: spin .8s linear infinite; }
+.loadbar[data-state="error"] .lb-dot { background: #f87171; }
+.loadbar[data-state="ask"] .lb-dot { background: #fbbf24; }
+.loadbar .lb-text { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.loadbar .lb-time { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+.loadbar .btn { min-height: 34px; }
+.chat-compose .loadbar { margin-bottom: 8px; }
+.code-hero .loadbar { margin: 18px auto 0; max-width: 560px; text-align: left; }
+.code-ws .loadbar { flex: none; border-width: 0 0 1px; border-radius: 0; }
+
+/* ---------- the desktop can't be reached (full screen over Chat and Code) ---------- */
+.boot { position: fixed; inset: 0; z-index: 25; display: none; place-items: center; padding: calc(var(--top-h, 64px) + 20px) 20px calc(24px + var(--page-b) + var(--tab-h));
+  background: radial-gradient(90% 70% at 50% 40%, rgba(7,7,10,.35), rgba(7,7,10,.82)); backdrop-filter: blur(14px) saturate(120%); -webkit-backdrop-filter: blur(14px) saturate(120%); }
+.boot.on { display: grid; animation: fade .35s var(--ease); }
+.boot-card { width: min(460px, 100%); text-align: center; }
+.orb { position: relative; width: 108px; height: 108px; margin: 0 auto 26px; display: grid; place-items: center; }
+.orb::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--grad); filter: blur(26px); opacity: .3; }
+.orb .mark { position: relative; width: 52px; height: 52px; border-radius: 16px; z-index: 1; }
+.orb .mark svg { width: 26px; height: 26px; }
+.boot h2 { margin: 18px 0 10px; font-size: clamp(30px, 4.4vw, 44px); line-height: 1.02; letter-spacing: -.04em; font-weight: 600; }
+.boot h2 em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.02em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
+.boot p { margin: 0 auto 24px; max-width: 380px; color: var(--muted); font-size: 14.5px; }
+.boot .row { display: flex; gap: 10px; justify-content: center; max-width: 340px; margin: 0 auto; }
+.boot .row .btn { flex: 1; }
