@@ -143,7 +143,7 @@ const Space = (canvas, haze, { color, on = () => {} }) => {
   }
   function toPoint(t) { const e = glide(t); return { r: from.r * (POINT.r / from.r) ** e, white: mix(from.white, 1, e), light: mix(from.light, POINT.light, e), a: mix(from.a, POINT.a, soft(.55, 1, t)), ray: 0 }; }
   function step(dt) {
-    if (!(dt > 0)) return;   // two pictures of the same moment: a speed worked out of no time is no number, and then the star is gone and the space never rests
+    if (!(dt > 0)) return;   // a browser may say the same time for two pictures in a row: a speed worked out of no time is no number, and with it the star is gone and the sky never rests
     at += dt; age += dt; const full = motion === 'full';
     skyA = near(skyA, bright(), dt, phase === 'rest' ? 700 : 420); flow = near(flow, stopped ? 0 : 1, dt, 420); float = near(float, full && phase !== 'rest' ? flow : 0, dt, phase === 'rest' ? 500 : 900);
     if (phase === 'load') {
@@ -212,13 +212,19 @@ const Entrance = (() => {
 
   // The line: what is waited for right now, and how much of everything is in. Both only from what really arrived, never from a clock.
   // A name fades when it changes, a number just counts. What is being installed (the gateway puts it there) stays instead: that takes longest.
-  const put = (e, text) => { if (e.to === text) return; e.to = text; e.classList.add('turn'); setTimeout(() => turn(e, performance.now()), 150); };
-  // Changed only once it is really out of sight: on a busy computer the fade begins later than the clock says.
-  const turn = (e, from) => { if (+getComputedStyle(e).opacity > .1 && performance.now() - from < 1000 && !document.hidden) return requestAnimationFrame(() => turn(e, from)); e.textContent = e.to; e.classList.remove('turn'); };
+  const put = (e, text) => { if (e.to === text) return; e.to = text; unseen([e], () => { e.textContent = e.to; }); };
+  // Changes words while they are out of sight, and looks whether they are: on a busy computer a fade begins later than any clock says. The newest change of a line wins.
+  function unseen(list, change) {
+    const me = {}, look = () => {
+      if (list.some(e => e.by !== me)) return; if (!document.hidden && list.some(e => +getComputedStyle(e).opacity > .05)) return requestAnimationFrame(look);
+      change(); for (const e of list) e.classList.remove('turn');
+    };
+    for (const e of list) { e.by = me; e.classList.add('turn'); } look();
+  }
   if (!installing) { num.setAttribute('aria-hidden', 'true'); line.append(name, num); name.textContent = name.to = now; num.textContent = ' · 0%'; }
   function step(to) {
-    p = Math.max(p, to); if (sky) sky.progress(p); splash.style.setProperty('--p', p); num.textContent = ` · ${Math.floor(p * 100 + 1e-6)}%`;
-    quiet = 0; if (stalled) { stalled = false; put(more, ''); if (sky) sky.retry(); }
+    p = Math.max(p, to); if (sky) sky.progress(p); splash.style.setProperty('--p', p); if (!failed) num.textContent = ` · ${Math.floor(p * 100 + 1e-6)}%`;   // what still comes in later leaves the words of a failure as they are
+    quiet = 0; if (stalled) { stalled = false; if (!failed) put(more, ''); if (sky) sky.retry(); }
   }
 
   // Every file of the page counts, as it comes in; what main.js reads after them is the rest.
@@ -238,9 +244,8 @@ const Entrance = (() => {
   // A page that isn't complete never shows: it says so, and Try again asks for it once more.
   function fail() {
     if (started || failed) return; failed = true; clearInterval(watch); if (sky) sky.fail(); const b = document.getElementById('splashAgain'); b.onclick = () => location.reload();
-    for (const e of [name, num, more]) e.classList.add('turn'); setTimeout(() => { splash.classList.add('failed'); num.textContent = ''; b.hidden = false; }, 150);   // while the line is out of sight: it needs more room now
-    put(installing ? line : name, "Northstar didn't load completely");
-    put(more, `Stopped at ${Math.floor(p * 100)}% while ${now[0].toLowerCase() + now.slice(1)}. The connection to your computer was lost, or the computer is busy.`);
+    const first = installing ? line : name, why = `Stopped at ${Math.floor(p * 100)}% while ${now[0].toLowerCase() + now.slice(1)}. The connection to your computer was lost, or the computer is busy.`;
+    unseen([first, num, more], () => { splash.classList.add('failed'); num.textContent = ''; first.textContent = first.to = "Northstar didn't load completely"; more.textContent = more.to = why; b.hidden = false; });   // the failure's words need more room
   }
   addEventListener('load', () => setTimeout(() => { if (!started) now = waitsFor() || now; fail(); }));
 
