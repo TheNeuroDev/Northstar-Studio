@@ -23,13 +23,14 @@ if-addrs = "0.16"
 rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
 base64 = "0.22"
 openssl = "0.10" # what SQLCipher brings anyway: it seals what lies beside the database
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 nvml-wrapper = "0.13"
 
 [build-dependencies]
 flate2 = "1.2" # build.rs packs Northstar's own files (desktop/) into the program
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Services", "Win32_System_SystemServices", "Win32_System_Threading"] }
+windows = { version = "0.101", features = ["Wdk_System_SystemInformation", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Services", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time"] }
 windows-link = "0.101"
 
 # Northstar's own window (src/shell/): the engine Windows brings (WebView2) in a window of Northstar's. Exact versions, because
@@ -41,9 +42,6 @@ windows-wv = { package = "windows", version = "0.61", features = ["Win32_Foundat
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [profile.release]
 opt-level = "s"

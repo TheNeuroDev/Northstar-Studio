@@ -48,7 +48,7 @@ fn everything_that_waits_is_there_after_a_crash_in_its_order() {
     d = cut(&h, d);
     assert!(d.pick_up_jobs(None).unwrap().is_empty());
     assert_eq!(ids(&d), ["3", "1", "2", "4"]);
-    assert_eq!(d.job_ask("j_00000002").unwrap()["prompt"], "made up 2");
+    assert_eq!(d.job_ask("j_00000002").unwrap().unwrap()["prompt"], "made up 2");
     let j = d.job("j_00000002").unwrap().unwrap();
     assert_eq!((j.state, j.need()), (State::Waiting, Some(Need::Image("fast".into()))));
 }

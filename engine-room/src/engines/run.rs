@@ -91,7 +91,7 @@ async fn attempt(s: &Spec, http: &Http, stop: &CancellationToken, not: &[u16]) -
         let answer = tokio::select! {
             a = ask => a,
             () = stop.cancelled() => { r.stop().await.map_err(no)?; return Err(no(CALLED_OFF.into())); }
-            _ = end.wait_for(Option::is_some) => { let why = r.why(); let _ = r.stop().await; return Err(no(why)); }
+            () = async { let _ = end.wait_for(Option::is_some).await; } => { let why = r.why(); let _ = r.stop().await; return Err(no(why)); }
         };
         if answer.is_ok_and(|(code, _)| code == StatusCode::OK || (s.loose && code.as_u16() < 500)) { log::line(&format!("{} is ready after {} ms", s.name, begun.elapsed().as_millis())); return Ok(r); }
         if begun.elapsed() > s.within { let why = reason(s.title, &tail(&s.log), &format!("it was not ready after {} minutes", s.within.as_secs() / 60)); r.stop().await.map_err(no)?; return Err(no(why)); }
@@ -103,7 +103,7 @@ impl Running {
     pub fn why(&self) -> String { reason(self.title, &tail(&self.log), self.ended.borrow().as_deref().unwrap_or("no answer")) }
     pub fn pids(&self) -> Vec<u32> { self.group.pids().unwrap_or_default() }
     /// Ends it and waits until nothing of it is left. Err: something is, and then nothing else may start on the card.
-    pub async fn stop(self) -> Result<(), String> {
+    pub async fn stop(&self) -> Result<(), String> {
         self.group.end();
         let begun = Instant::now();
         let mut ended = self.ended.clone();
@@ -143,4 +143,4 @@ pub fn reason(title: &str, log: &str, end: &str) -> String {
 }
 #[cfg(test)]
 #[path = "run_test.rs"]
-mod tests;
+pub mod tests;

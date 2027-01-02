@@ -24,9 +24,9 @@ pub mod memory;
 mod mirror;
 pub mod old;
 pub mod routes;
-mod settings;
+pub mod settings;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 #[cfg(test)]
 mod key_test;
 #[cfg(test)]

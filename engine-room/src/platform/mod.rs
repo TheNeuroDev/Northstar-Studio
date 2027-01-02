@@ -1,6 +1,6 @@
 //! Everything that depends on the operating system. The rest of the program may not name one.
 //! A piece that a system does not have yet answers "not available here" (`None`, `Trace::NotHere`) and never stops the program.
-use std::net::SocketAddr;
+use std::{net::SocketAddr, path::PathBuf};
 
 pub mod keep;
 
@@ -52,3 +52,10 @@ pub struct Adapter {
     /// Its own memory in bytes. 0: it has none, or doesn't say.
     pub memory: u64,
 }
+
+/// A moment as the clock on the wall shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Local { pub year: i32, pub month: u32, pub day: u32, pub hour: u32, pub minute: u32, pub second: u32 }
+/// A running program. `path` is empty when this one may not ask for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program { pub pid: u32, pub parent: u32, pub name: String, pub path: PathBuf }
