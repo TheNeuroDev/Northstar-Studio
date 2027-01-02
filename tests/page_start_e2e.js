@@ -6,7 +6,8 @@
 // one line) until the status, the gallery (Studio), the chats (Chat) or the projects (Code) are in: nothing of the page, not
 // one element. It is there before any stylesheet is, and the page never shows without its styles, also when one stylesheet
 // doesn't arrive at first. Then the star comes near, flashes once at 125% and goes, and nothing on the page is suddenly there:
-// every part starts out of sight. With reduced motion nothing flies or flashes. After a
+// every part starts out of sight. With reduced motion nothing flies or flashes. A busy computer and a
+// browser that says the same time twice change none of that. After a
 // press, or with a gateway that answers 503: no flash, at once. A list that never answers doesn't keep the loading screen up. A page that isn't complete never
 // shows: it says so and Try again gets it. The line names what is waited for and how much is in, never more than has really
 // arrived; when nothing comes for 3 seconds it says so and the stars stand still, until something does. Without space.js the page still opens. No script errors.
@@ -58,6 +59,10 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
         css: want.length >= 15 && want.every(l => { try { return l.sheet && l.sheet.cssRules.length; } catch { return false; } }),
         data: { studio: +(document.querySelector('#navCount') || {}).textContent > 0, chat: /My own chat/.test(b.textContent), code: /my-project/.test((document.querySelector('#projGrid') || {}).textContent || '') } }); }
     requestAnimationFrame(look); }; requestAnimationFrame(look); };
+// A computer with other things to do: a few pictures a second.
+const BUSY = () => { const work = () => { const t = performance.now() + 150 + Math.random() * 100; while (performance.now() < t); requestAnimationFrame(work); }; requestAnimationFrame(work); };
+// A browser that says the same time for two pictures in a row, every tenth time.
+const TWICE = () => { const raf = window.requestAnimationFrame.bind(window); let real = 0, said = 0, n = 0; window.requestAnimationFrame = f => raf(t => { if (t !== real) { real = t; if (++n % 10) said = t; } f(said); }); };
 
 (async () => {
   let fails = 0, runs = 0, browser;
@@ -77,8 +82,7 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
     for (const [sz, dev] of Object.entries({ desktop: { viewport: { width: 1366, height: 860 } }, phone: { ...devices['iPhone 13'] } })) {
       const visit = async (m, view, tag, shotAt = [], more = {}) => {
         mode = m; drops = 0;
-        const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', reducedMotion: more.motion || 'no-preference' }); await ctx.addInitScript(WATCH);
-        if (more.busy) await ctx.addInitScript(() => { const work = () => { const t = performance.now() + 150 + Math.random() * 100; while (performance.now() < t); requestAnimationFrame(work); }; requestAnimationFrame(work); });   // a computer with other things to do: few pictures a second
+        const ctx = await browser.newContext({ ...dev, colorScheme: 'dark', reducedMotion: more.motion || 'no-preference' }); await ctx.addInitScript(WATCH); if (more.odd) await ctx.addInitScript(more.odd);
         const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 300)));
         const t0 = Date.now(); await page.goto(URL_ + (view === 'studio' ? '' : '#' + view), { waitUntil: 'commit' });
         if (more.press) { await page.waitForFunction(() => typeof Entrance !== 'undefined' && window.__f && window.__f.length > 5); await page.keyboard.press('a'); }
@@ -108,25 +112,32 @@ const WATCH = () => { window.__f = []; window.__pop = null; const t0 = performan
           check(!ahead.length && !behind.length && !back.length && pct(up[up.length - 1]) === 100, `${sz} ${view}: its percentage is what has arrived, in every frame: never ahead of the files (${ahead.length}) or behind them (${behind.length}), never back (${back.length}), 100% at the end`);
           check(!pops(f) && up.every(x => x.line.high < 25) && !f.some(x => x.more.text), `${sz} ${view}: it fades from one to the next (${pops(f)} sudden), stays on one line (${Math.max(...up.map(x => x.line.high)).toFixed(0)} px), and says nothing about waiting`);
         }
-        const busy = (await visit('slow', 'chat', 'busy', [], { busy: true })).f; check(busy.length > 5 && !pops(busy), `${sz}: on a busy computer it fades too (${pops(busy)} sudden in ${busy.length} pictures)`);
+        const busy = await visit('slow', 'chat', 'busy', [], { odd: BUSY }), gaps = busy.f.slice(1).map((x, i) => x.t - busy.f[i].t).sort((a, b) => a - b); check(names(busy.f).length > 2 && !pops(busy.f), `${sz}: on a busy computer (a picture every ${gaps[gaps.length >> 1]} ms) it fades too (${pops(busy.f)} sudden; ${names(busy.f).join(' > ')})`);
         const hold = await visit('hold', 'chat', 'hold', [2500, 6000]), h = hold.f, w = h.filter(x => /^No data received for \d+ s$/.test(x.more.text)), secs = [...new Set(w.map(x => +x.more.text.match(/\d+/)[0]))], after = w.length ? h.slice(h.indexOf(w[w.length - 1]) + 1) : [];
         check(w.length && secs[0] === 3 && secs.length >= 3 && w.every(x => x.line.text === 'Loading Chat') && new Set(w.filter(x => x.t < w[w.length - 1].t - 250).map(pct)).size === 1 && !pops(h), `${sz}: one file that takes 6 s: the line says what it is and that nothing comes ("${w.length ? w[w.length - 1].line.all + ' / ' + w[w.length - 1].more.text : 'nothing'}"; seconds ${secs.join(', ')})`);
         check(after.length && after.some(x => x.up && !x.more.text) && hold.gone && !hold.errs.length, `${sz}: and when it comes, that goes away and the page opens (${hold.gone} ms)`);
         check(w.every(x => x.line.high + x.more.high < 50), `${sz}: both stay on one line each`);
+        {   // The words of a page that isn't complete come the same way.
+          mode = 'nojs'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }); await ctx.addInitScript(WATCH); await ctx.addInitScript(BUSY); const page = await ctx.newPage(); await page.goto(URL_); await page.waitForFunction(() => /complete/.test((window.__f[window.__f.length - 1] || {}).line.text), null, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(600);
+          const f = await page.evaluate(() => window.__f), end = f[f.length - 1]; await ctx.close(); check(/complete/.test(end.line.text) && /^Stopped at/.test(end.more.text) && end.line.seen > .9 && !pops(f), `${sz}: and there "${end.line.text}" fades in as well (${pops(f)} sudden)`);
+        }
       }
       const calm = await visit('slow', 'studio', 'calm', [1500], { motion: 'reduce' }), again = await visit('slow', 'studio', 'again', [], { reload: true }), press = await visit('slow', 'studio', 'press', [], { press: true });
       check(calm.gone && calm.top <= 28 && !calm.flash && !calm.errs.length && calm.f.every(x => !/reach|flash|away/.test(x.phase)), `${sz}: with reduced motion nothing flies and nothing flashes (star at most ${calm.top.toFixed(1)}, usable ${calm.gone - calm.ready} ms after loading)`);
       check(again.gone && again.top > 34 && again.flash > 0 && again.gone - again.ready < 3500, `${sz}: loaded again in the same tab: the same entrance (${again.gone - again.ready} ms after loading)`);
       check(press.gone && !press.flash && press.gone - press.ready < 500, `${sz}: a key while it loads: no flash, the page at once (${press.gone - press.ready} ms after loading)`);
+      {   // Two pictures of the same moment: no speed can be worked out of no time.
+        mode = 'slow'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }); await ctx.addInitScript(WATCH); await ctx.addInitScript(TWICE); const page = await ctx.newPage(); await page.goto(URL_);
+        const rests = await page.waitForFunction(() => document.querySelector('#splash.done') && Entrance.resting, null, { timeout: 15000 }).then(() => true, () => false), f = (await page.evaluate(() => window.__f)).filter(x => x.phase), no = f.filter(x => !(x.r > 0)), top = Math.max(...f.map(x => x.r || 0)); await ctx.close();
+        check(f.length > 10 && !no.length && top > 34 && rests, `${sz}: a browser that says the same time twice: the star is there in every picture (missing in ${no.length} of ${f.length}), flashes (${top.toFixed(1)}), and the sky comes to rest (${rests})`);
+      }
       {   // The first picture's star stands where space.js draws it, so the one can take over from the other.
         mode = 'stuck'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_, { waitUntil: 'commit' }); await page.waitForFunction(() => typeof Entrance !== 'undefined' && Entrance.sky);
         const at = await page.evaluate(() => { const r = document.querySelector('.splash svg').getBoundingClientRect(), [x, y] = Entrance.sky.center; return { dx: r.x + r.width / 2 - x, dy: r.y + r.height * 11 / 24 - y }; }); await ctx.close();
         check(Math.abs(at.dx) < 1 && Math.abs(at.dy) < 1, `${sz}: the first picture's star is where the space draws it (${at.dx.toFixed(2)}, ${at.dy.toFixed(2)} px off)`);
       }
       {   // A change of section: up and down beside a column, sideways under a row, and only once you press.
-        mode = 'slow'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_ + '#chat');
-        await page.waitForFunction(() => typeof Entrance !== 'undefined' && Entrance.sky && Entrance.sky.phase === 'load'); await page.evaluate(() => Entrance.sky.step(0));   // a browser may ask for two pictures of the same moment
-        check(await page.waitForFunction(() => document.querySelector('#splash.done') && Entrance.resting, null, { timeout: 20000 }).then(() => true, () => false), `${sz}: and then the space comes to rest`);
+        mode = 'slow'; const ctx = await browser.newContext({ ...dev, colorScheme: 'dark' }), page = await ctx.newPage(); await page.goto(URL_ + '#chat'); await page.waitForFunction(() => document.querySelector('#splash.done') && Entrance.resting, null, { timeout: 20000 });
         const side = () => page.evaluate(() => Entrance.sky.side.map(v => +v.toFixed(3))), before = await side(), go = async v => { await page.click(`#views [data-view="${v}"]`); await page.waitForFunction(() => Entrance.resting, null, { timeout: 9000 }); return side(); };
         const code = await go('code'), studio = await go('studio'), chat = await go('chat'), way = sz === 'phone' ? 0 : 1;
         const light = async v => { await page.evaluate(v => Entrance.bright(v), v); await page.waitForFunction(() => Entrance.resting, null, { timeout: 9000 }); return page.evaluate(() => { const c = document.getElementById('sky'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i]; return Math.round(n / 1000); }); }, dim = await light(.5), full = await light(1), back = await light(.62); await ctx.close();
