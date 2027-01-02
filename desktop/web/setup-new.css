@@ -25,6 +25,7 @@ body.setting #scene.drawn { opacity: .4; }
 .su-body .set-head { display: none; }   /* the screen's title says it */
 .su-body .hues { display: flex; flex-wrap: wrap; gap: 12px; } .su-body .hue { width: 3.25rem; max-width: none; }
 .su-import { justify-self: start; }
+.su-page p, .su-page small, .su-page .note { text-wrap: balance; }   /* no description leaves a word or two alone on its last line */
 .su-body > :not(.card) > .note + * { margin-top: 10px; }
 .su-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 12px; }
 .su-card { display: grid; align-content: start; gap: 8px; padding: 16px; border: 1px solid var(--line-2); border-radius: 16px; text-align: left; transition: border-color .2s, background .2s, scale .09s; }
@@ -39,5 +40,5 @@ body.setting #scene.drawn { opacity: .4; }
 .su-sum { order: 1; flex: 1 1 12rem; min-height: 1.3em; color: var(--muted); font-size: .875rem; text-align: right; } .su-foot .main { order: 2; } .su-foot .btn.quiet { background: transparent; border-color: transparent; }
 .su-dots, .su-foot { transition: opacity .24s; } :is(.ends, .waits) > :is(.su-dots, .su-foot) { opacity: 0; pointer-events: none; }
 .su-welcome { margin: auto auto 12%; text-align: center; justify-items: center; }
-@media (max-width: 640px) { .su-sum { order: -1; flex: 1 1 100%; text-align: left; } .su-sum:empty { display: none; } .su-foot .main { flex: 1; } .su-import { min-height: 2.75rem; } .su-body .mrow > .mrow-a:has(> .small) { padding-top: 6px; } .su-page { margin: 0 auto auto; } .su-welcome { margin: auto auto 12%; } }
+@media (max-width: 640px) { .su-sum { order: -1; flex: 1 1 100%; text-align: left; } .su-sum:empty { display: none; } .su-foot .main { flex: 1; } .small.su-import { min-height: 2.75rem; } .su-body .mrow > .mrow-a:has(> .small) { padding-top: 6px; } .su-page { margin: 0 auto auto; } .su-welcome { margin: auto auto 12%; } }
 @media (forced-colors: active) { .su-card[aria-checked="true"], .su-tab[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; } .su-dots i { border: 1px solid CanvasText; } .su-dots i.on { background: Highlight; } .su-page > h1 em { background: none; color: inherit; } }

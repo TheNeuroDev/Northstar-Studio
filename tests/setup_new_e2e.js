@@ -17,7 +17,7 @@ const at = (name, dev, fn, set = () => {}, more = {}) => part(name, dev, async t
 const PARTS = {
   // From the first screen to Chat, Connected.
   async way() {
-    for (const [sz, dev] of SIZES) await at('all of it, ' + sz, dev, async ({ p, S, G, screen, next, says, fits, ok, until, on, posted, shot, old }) => {
+    for (const [sz, dev] of SIZES) await at('all of it, ' + sz, dev, async ({ p, S, G, f, screen, next, says, fits, ok, until, on, posted, shot, old }) => {
       ok('it begins with the color, purple is chosen, and the frame is out of sight', await screen() === 'color' && await S.locator('.hue').first().getAttribute('aria-checked') === 'true' && !(await p.locator('#sections').isVisible())); await fits('color'); await shot(sz + '-setup-color');
       ok('a color of your own is the last one', await S.locator('.hue').last().evaluate(e => e.classList.contains('custom'))); ok('no Back on the first', !(await S.locator('.su-foot .quiet').isVisible()));
       await S.locator('.hue').nth(5).click(); await until('the color is kept', () => posted('/gw/setup').some(b => b.accent)); await on('mode');
@@ -37,6 +37,7 @@ const PARTS = {
       await until('it says welcome', async () => /Welcome to Northstar/.test(await S.innerText())); ok('where the progress is, it says', /Progress is shown in Activity/.test(await S.innerText())); await shot(sz + '-setup-welcome'); await until('then the frame, in Chat', async () => await p.locator('#setup').count() === 0 && await p.locator('#sections').isVisible() && await p.evaluate(() => document.body.dataset.at) === 'chat', 9000);
       ok('that it was begun was told at its first screen, that it is over once, at the end', posted('/gw/setup').map(b => b.done).filter(d => d !== undefined).join() === 'false,true', posted('/gw/setup'));
       // What setup asked for is being installed: Activity shows it, and no bar comes into the page for it.
+      await until('the model that was picked is what the ring shows first', async () => /Download under way/.test(await p.locator('#actBtn').getAttribute('aria-label'))); G.down = []; f.say('downloads');
       G.m.part('image', { state: 'running', text: 'downloading it', done: 1.5 * 2 ** 30, total: 3 * 2 ** 30 }); const act = p.locator('#activity'), name = () => p.locator('#actBtn').getAttribute('aria-label'); await until('the ring tells how far it is', async () => /Installing Image and video, 50 percent/.test(await name())); await p.click('#actBtn');
       await until('Activity lists it, with how much is here', async () => /Features[\s\S]*Image and video[\s\S]*Downloading it, 1\.5 GB of 3\.0 GB/.test(await act.innerText())); await wait(400); await shot(sz + '-activity-installing');
       ok('and there is no separate bar, in the frame or in the page inside', await p.locator('#instBar').count() === 0 && !(await old().locator('#instBar').isVisible())); await p.keyboard.press('Escape'); ok('and the icons are made only then, both ticked', JSON.stringify(posted('/gw/shortcuts')) === '[{"desktop":true,"start":true}]', posted('/gw/shortcuts')); await wait(600); ok('the code is nowhere in the page', await p.evaluate(() => !document.querySelector('.sf-code'))); ok('today\'s setup never opened', await old().locator('#welcome').isHidden()); await shot(sz + '-setup-after');
