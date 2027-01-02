@@ -52,7 +52,7 @@ const PARTS = {
     }, on);
     // One that takes longer than the answer waits is called removed only when it is gone, and not at all when it went wrong.
     await part('removing takes long', WIDE, async t => {
-      const { p, G, ok, until } = t; await ready(t); Object.assign(G.m, { answerMs: 100, removeMs: 2500 }); const gone = n => p.locator('.say', { hasText: `${n} removed` }).count(), twice = async k => { const b = feat(p, k).locator('.twice'); await b.click(); await b.click(); };
+      const { p, G, ok, until } = t; await ready(t); Object.assign(G.m, { answerMs: 100, removeMs: 2500 }); const gone = n => p.locator('.say', { hasText: `${n} removed` }).count(), twice = async k => { const b = feat(p, k).locator('.twice'); await press2(b); };
       await twice('clip'); await until('it says that it goes on', () => p.locator('.say', { hasText: 'Removing Clip continues in the background' }).count()); await until('and so does its row', async () => /Removing/.test(await feat(p, 'clip').innerText())); ok('but not that it is removed', !(await gone('Clip')) && !(await feat(p, 'clip').getByRole('checkbox', { checked: false }).count()));
       await until('that it says at the end', async () => await gone('Clip') === 1 && await feat(p, 'clip').getByRole('checkbox').isEnabled());
       G.m.removeFails = 'A file of it is in use.'; await twice('llm'); await until('one that fails later: its row says why', async () => /A file of it is in use/.test(await feat(p, 'llm').innerText())); await wait(500); ok('and nobody says that it is removed', !(await gone('Chat')));
