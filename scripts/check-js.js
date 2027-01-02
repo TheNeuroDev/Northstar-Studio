@@ -36,7 +36,9 @@ function bunCheck(f) {
   catch (e) { return { status: 1, stderr: String(e && e.message || e) }; }
 }
 for (const f of [...pageJs, ...toolJs]) {
-  const r = process.versions.bun ? bunCheck(f) : cp.spawnSync(process.execPath, ['--check', f], { encoding: 'utf8' });
+  // A module (frame*.js, chats*.js) is read as one: as a plain script Node says nothing of a name that is declared twice in it.
+  const text = fs.readFileSync(f, 'utf8'), module = /^(import|export) /m.test(text);
+  const r = process.versions.bun ? bunCheck(f) : cp.spawnSync(process.execPath, module ? ['--input-type=module', '--check', '-'] : ['--check', f], { encoding: 'utf8', input: module ? text : undefined });
   if (r.status) { problems++; say(`${path.basename(f)}: syntax error\n${(r.stderr || '').trim().split('\n').slice(0, 6).join('\n')}`); }
 }
 

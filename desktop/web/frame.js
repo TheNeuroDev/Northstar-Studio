@@ -193,8 +193,8 @@ if (window.visualViewport) {
 /* ---------------- start ---------------- */
 // The page may come from this device (sw.js). Then the star stays until your computer has said that it is still the right one.
 // own: the frame itself is. That is enough for Chat, which needs nothing of the page inside.
-const keep = navigator.serviceWorker; let up = false, usable = false, came = false, own = false, right = !(keep && keep.controller);
-function anyhow() { right = true; if (came) ready(); }   // a slow connection: open, and say it when there is a new one. Counted from the question, so a slow device doesn't pass it over
+const keep = navigator.serviceWorker; let up = false, usable = false, due = false, own = false, right = !(keep && keep.controller);
+function anyhow() { right = true; if (due) ready(); }   // a slow connection: open, and say it when there is a new one. Counted from the question, so a slow device doesn't pass it over
 let going = false;
 function renew() {
   if (going) return;
@@ -205,11 +205,11 @@ function renew() {
 }
 if (keep) {
   if (keep.controller) keep.controller.postMessage('first');   // another version by now: it opens before the page inside has even begun
-  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.first) { if (is === 'new' && !up && Date.now() - store.get('renewed', 0) > 20000) renew(); else { own = true; if (came) ready(); } return; } if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (came) ready(); } });
+  keep.addEventListener('message', e => { const is = e.data && e.data.page; if (e.data && e.data.first) { if (is === 'new' && !up && Date.now() - store.get('renewed', 0) > 20000) renew(); else { own = true; if (due) ready(); } return; } if (e.data && e.data.kept === false) api?.log('this device could not keep the page: its store is full or broken'); if (is === 'new') renew(); else if (is) { right = true; if (due) ready(); } });
   keep.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});   // without it the page opens as any other
 }
 function ready(anyway) {
-  came = true; if (up || (!right && !(own && inChat) && !anyway)) return; up = true; draw(); heard.dispatchEvent(new Event('ready'));
+  due = true; if (up || (!right && !(own && inChat) && !anyway)) return; up = true; draw(); heard.dispatchEvent(new Event('ready'));
   const m = performance.mark('northstar-ready');   // everything is in; `northstar-open`, when it can be used, is about 1.6 s later by design (main.js, tests\measure.js)
   const inIs = () => { setTimeout(() => { usable = true; draw(); }, 1200); heard.dispatchEvent(new Event('open')); if (!document.hidden) requestAnimationFrame(() => setTimeout(() => { const o = performance.mark('northstar-open'); const s = `opened ${Math.round(m.startTime)} ms view=${shows.view} frame touch=${matchMedia('(pointer: coarse)').matches} ${innerWidth}x${innerHeight} usable=${Math.round(o.startTime)}`; if (api) api.log(s); else queue.push(() => api.log(s)); })); };
   if (Way) Way.ready(anyway || live.up !== true).then(inIs); else { $('#splash').classList.add('done'); inIs(); }   // plain, without the flash, when something is wrong
