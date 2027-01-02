@@ -53,8 +53,10 @@ const read = () => {
     words: ta.value.trim().split(/\s+/).length, whole: ta.scrollHeight <= ta.clientHeight + 2,
     taOnScreen: r.top >= 0 && r.bottom <= innerHeight, live: document.querySelector('#vRec').classList.contains('live') };
 };
+// The microphone can take seconds to open on a busy test machine: the clock of a check starts once it records.
+const record = async page => { await page.click('#vRecBtn'); await page.waitForSelector('#vRec.live', { timeout: 30000 }).catch(() => {}); };
 const openSheet = async page => {
-  await page.waitForSelector('.vchip.add', { state: 'attached', timeout: 8000 });
+  await page.waitForSelector('.vchip.add', { state: 'attached', timeout: 30000 });
   await page.evaluate(() => document.querySelector('.vchip.add').click());
   await page.waitForTimeout(400);
 };
@@ -85,7 +87,7 @@ const MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stre
     check(s.whole, `${sz}: the whole passage shows, no scrolling inside the box`);
 
     // Recording (fake microphone): the passage and the Stop button must both be on screen.
-    await page.click('#vRecBtn'); await page.waitForTimeout(1200); s = await page.evaluate(read);
+    await record(page); await page.waitForTimeout(1200); s = await page.evaluate(read);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `vscript-${sz}-recording.png`) });
     check(s.live && s.taOnScreen && s.recOnScreen, `${sz}: while recording, the passage and Stop are both on screen (${JSON.stringify({ live: s.live, ta: s.taOnScreen, stop: s.recOnScreen })})`);
     await page.click('#vRecBtn'); await page.waitForTimeout(500);
@@ -118,7 +120,7 @@ const MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stre
     // No time limit: recording runs until Stop, past the engine's 15 s (and the old 20 s auto-stop), and says when it's enough.
     const note = await page.evaluate(() => document.querySelector('#vSampleNote').textContent);
     check(/6.15 s is plenty/.test(note), `${sz}: the sample note uses what the engine reports ("${note}")`);
-    const t0 = Date.now(); await page.click('#vRecBtn'); await page.waitForTimeout(21500);
+    const t0 = Date.now(); await record(page); await page.waitForTimeout(21500);
     const run = await page.evaluate(() => ({ live: document.querySelector('#vRec').classList.contains('live'), time: document.querySelector('#vRecTime').textContent }));
     check(run.live && /enough, tap Stop/.test(run.time), `${sz}: still recording after 21 s, with a nudge (${run.time})`);
     await page.click('#vRecBtn'); const took = (Date.now() - t0) / 1000; await page.waitForTimeout(500);   // a busy test machine presses Stop late
