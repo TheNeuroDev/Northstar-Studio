@@ -127,6 +127,7 @@ if ($Layer -eq 'fast') {
         Step 'Model suggestions: an honest label, the size, censored or not, downloads with Pause and Go on (model_picks_test.js)' { & node (Join-Path $PSScriptRoot 'model_picks_test.js') }
         Step 'Manage''s list of models: which files are one model, what it is for, what goes with it (manage_group_test.js)' { & node (Join-Path $PSScriptRoot 'manage_group_test.js') }
         Step 'Manage calls things by their names, on the page and in the program (manage_words_test.js)' { & node (Join-Path $PSScriptRoot 'manage_words_test.js') }
+        Step 'The recovery code lands in nothing that this device keeps (manage_safe_test.js)' { & node (Join-Path $PSScriptRoot 'manage_safe_test.js') }
         Step 'Model ranking: newer and faster beats bigger, reasons, Studio by speed and detail (rank_test.js)' { & node (Join-Path $PSScriptRoot 'rank_test.js') }
         Step 'QR codes match a reference encoder (qr_test.js)' { & node (Join-Path $PSScriptRoot 'qr_test.js') }
         Step 'Talk: hold to talk, spoken sentence by sentence, interrupt, errors, mic off on close (talk_logic_test.js)' { & node (Join-Path $PSScriptRoot 'talk_logic_test.js') }
@@ -146,6 +147,7 @@ if ($Layer -eq 'fast') {
             'Manage in the new frame: features, models, downloads, Add a model, desktop + half a window + phone|manage_models_e2e.js',
             'Manage > Updates: only after a press, two labels, one by one and all, a broken one that came back, the quiet dot, desktop + phone|manage_updates_e2e.js',
             'Manage: power and cost in any currency, the remote connection step by step to the phone, desktop + phone|manage_power_e2e.js',
+            'Manage, Safety copy and recovery code: the code written down and typed back, a copy, kept fresh by itself, bringing back, the code nowhere afterwards, desktop + phone|manage_safe_e2e.js',
             'Manage, Move to another PC: export with its choices and password, import with the look, a stop and the way on, desktop + phone|manage_move_e2e.js',
             'Manage: Uninstall Northstar says what goes and what stays, needs a second press, follows its window, desktop + phone|manage_uninstall_e2e.js',
             'A new job waits for the running one, with Run now instead, desktop + phone|gpu_wait_e2e.js',

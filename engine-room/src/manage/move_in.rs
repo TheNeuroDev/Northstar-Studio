@@ -68,11 +68,11 @@ fn list(z: &mut Zip) -> Res<HashMap<String, There>> {
 /* ---------------- one kind after the other ---------------- */
 /// What became of everything of one kind.
 #[derive(Default)]
-struct Part { n: u64, new: u64, here: u64, gone: u64, beside: u64, bytes: u64, left: Vec<String> }
+pub struct Part { pub n: u64, pub new: u64, here: u64, gone: u64, pub beside: u64, bytes: u64, pub left: Vec<String> }
 impl Part {
-    fn one(&mut self, c: Came, bytes: u64) { self.n += 1; match c { Came::New => self.new += 1, Came::Here => self.here += 1, Came::Gone => self.gone += 1, Came::Beside => self.beside += 1 } if matches!(c, Came::New | Came::Beside) { self.bytes += bytes; } }
-    fn not(&mut self, why: String) { self.n += 1; if self.left.len() < 100 && !self.left.contains(&why) { self.left.push(why); } }
-    fn json(&self, key: &str) -> Value { json!({ "key": key, "name": KINDS.iter().find(|k| k.0 == key).map(|k| k.1), "n": self.n, "new": self.new, "here": self.here, "gone": self.gone, "beside": self.beside, "bytes": self.bytes, "left": self.left }) }
+    pub fn one(&mut self, c: Came, bytes: u64) { self.n += 1; match c { Came::New => self.new += 1, Came::Here => self.here += 1, Came::Gone => self.gone += 1, Came::Beside => self.beside += 1 } if matches!(c, Came::New | Came::Beside) { self.bytes += bytes; } }
+    pub fn not(&mut self, why: String) { self.n += 1; if self.left.len() < 100 && !self.left.contains(&why) { self.left.push(why); } }
+    pub fn json(&self, key: &str) -> Value { json!({ "key": key, "name": KINDS.iter().find(|k| k.0 == key).map(|k| k.1), "n": self.n, "new": self.new, "here": self.here, "gone": self.gone, "beside": self.beside, "bytes": self.bytes, "left": self.left }) }
 }
 struct In<'a> { w: &'a Work, d: Arc<Data>, root: PathBuf, zip: Zip, list: HashMap<String, There>, /// The names of the list, as they lie in the file.
     names: Vec<String>, really: bool }
@@ -128,15 +128,8 @@ impl In<'_> {
         for c in portable() {
             let Some(v) = all.get(c.file).and_then(|f| f.get(c.name)) else { continue };
             if !c.fits(v) { p.not(format!("{}: not a value that Northstar knows.", c.label)); continue; }
-            let now = match c.now(&self.root, &self.d) { Ok(v) => v, Err(e) => { p.not(format!("{}: {e}", c.label)); continue; } };
-            if now.as_ref().is_some_and(|n| moving::alike(n, v)) { p.one(Came::Here, 0); continue; }
-            if !c.untouched(now.as_ref()) { p.not(format!("{}: you have chosen something else on this PC, and that stays.", c.label)); continue; }
-            if self.really {
-                self.w.step(0)?;
-                if c.file == "memory" { let _ = self.d.change_memory(c.name, &json!({ "on": v }), false)?; }
-                else if let Err(e) = config::change(&self.root, c.file, |o| { o.insert(c.name.into(), v.clone()); Ok(()) }) { p.not(format!("{}: {e}", c.label)); continue; }
-            }
-            p.one(Came::New, 0);
+            if self.really { self.w.step(0)?; }
+            c.bring(&self.root, &self.d, v, self.really, p)?;
         }
         if self.really && p.new > 0 { self.d.read_settings(false)?; }
         Ok(())

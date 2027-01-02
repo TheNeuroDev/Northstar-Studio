@@ -413,3 +413,25 @@ fn a_busy_chip_has_lost_nothing() {
     for c in ["0x80280921", "0x80280922", "0x80280908", "0x80284008", "0x80090030", "0x800706BA"] { assert!(passing(&format!("finding the key: {c} words")), "{c}"); }
     for c in ["finding the key: 0x80090016 Keyset does not exist", "0x8009000B", "0x8028001F", "another account may use the key", "it gave something else back"] { assert!(!passing(c), "{c}"); }
 }
+/// The name of a code says which paper it is, stands beside its lock, and gives nothing of the code away.
+#[test]
+fn a_code_has_a_name_that_says_nothing_about_it() {
+    let h = home();
+    store(&h);
+    let p = h.places();
+    assert!(key::paper(&p, true).unwrap().is_none() && key::paper(&p, false).unwrap().is_none());
+    let (a, b) = (key::new_code(&p).unwrap(), key::new_code(&p).unwrap());
+    let (x, y) = (key::called(&a).unwrap(), key::called(&b.to_lowercase().replace('-', "  ")).unwrap());
+    assert!([&x, &y].iter().all(|n| n.len() == 4 && n.bytes().all(|c| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&c))) && x != y, "{x} {y}");
+    assert!(key::paper(&p, true).unwrap().is_none() && key::paper(&p, false).unwrap().unwrap().name == y);
+    assert!(key::confirm(&p, &b).unwrap() && key::paper(&p, true).unwrap().unwrap().name == y);
+    assert!(!a.replace('-', "").contains(&x) || !b.replace('-', "").contains(&y), "it is no piece of the code");
+    assert!(FILES.iter().all(|f| file(&h, f)["locks"].as_array().unwrap().iter().any(|l| l["name"] == y.as_str())));
+    // One from before there were names gets its name when it is typed the next time. What is no name isn't shown.
+    for (had, shown) in [(json!(null), ""), (json!("<b>x"), ""), (json!("K7QFK7QF"), ""), (json!("K7QF"), "K7QF")] {
+        for f in FILES { let mut v = file(&h, f); for l in v["locks"].as_array_mut().unwrap() { if l["kind"] == "recovery" { l["name"] = had.clone(); } } h.write(f, v.to_string()); }
+        assert_eq!(key::paper(&p, true).unwrap().unwrap().name, shown);
+    }
+    assert!(key::confirm(&p, &b).unwrap() && key::paper(&p, true).unwrap().unwrap().name == y);
+    assert!(key::called("AB").is_err_and(|e| key::is_slip(&e)));
+}

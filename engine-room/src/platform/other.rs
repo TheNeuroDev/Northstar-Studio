@@ -80,6 +80,15 @@ pub fn disk(folder: &std::path::Path) -> Option<(String, u64, u64)> {
     let (free, all) = (u64::from(s.f_bavail) * (s.f_frsize as u64), u64::from(s.f_blocks) * (s.f_frsize as u64));
     Some((std::fs::metadata(at).ok()?.dev().to_string(), free, all))
 }
+/// The disk itself that a folder is on. Two of them here can still be two parts of one disk: a Mac doesn't say.
+pub fn pieces(folder: &std::path::Path) -> Vec<String> { if cfg!(target_os = "macos") { Vec::new() } else { disk(folder).map(|d| d.0).into_iter().collect() } }
+/// Only Windows asks for a disk.
+pub fn no_windows() {}
+/// What is plugged in: a Mac shows each in a folder of its own.
+pub fn drives() -> Vec<super::Drive> {
+    let own = disk(std::path::Path::new("/")).map(|d| d.0);
+    std::fs::read_dir("/Volumes").into_iter().flatten().flatten().filter_map(|e| { let (id, free, total) = disk(&e.path())?; (Some(id) != own).then(|| super::Drive { path: e.path(), name: e.file_name().to_string_lossy().into_owned(), free, total }) }).collect()
+}
 /// A file that was unpacked may be run.
 pub fn runnable(p: &std::path::Path) { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)); }
 /// Starts a program that goes on when this one and everything it belongs to is ended.

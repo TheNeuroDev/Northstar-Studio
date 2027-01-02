@@ -210,6 +210,15 @@ button.lbl { position: relative; background: none; font-family: inherit; cursor:
 .card.pad small { color: var(--muted); font-size: .8125rem; }
 @media (max-width: 640px) { .mv-path { flex-direction: column; align-items: stretch; } .mv-more { padding-left: 18px; } }
 
+/* Safety copy and recovery code (manage-safe.js) */
+.sf-told { display: grid; gap: 8px; } .sf-told:empty { display: none; }
+.sf-code { display: flex; flex-wrap: wrap; gap: 8px; }
+.sf-code b { padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.28); font: 600 1.125rem/1.3 var(--mono); letter-spacing: .08em; }
+.sf-name b { font-family: var(--mono); letter-spacing: .06em; }
+.sf-fresh { display: grid; gap: 12px; padding: 4px 16px 14px; } .sf-fresh > .small { justify-self: start; }
+.card.sf-waits { opacity: .5; }
+@media (forced-colors: active) { .sf-code b { border: 1px solid CanvasText; } }
+
 /* Uninstall Northstar */
 .un { gap: 8px; }
 .un > h3, .un-where h3 { padding-top: 12px; }

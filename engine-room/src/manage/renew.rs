@@ -71,7 +71,7 @@ fn in_order(mut l: Vec<String>) -> Vec<String> { l.sort_by_key(|r| (r == "gatewa
 type No = (String, String);
 fn no(why: &str, d: impl std::fmt::Display) -> No { (why.into(), d.to_string()) }
 async fn says(exe: &Path) -> Told<String> { let (ok, t) = projects::ask(exe, &["version"], Duration::from_secs(60)).await?; t.lines().find_map(|l| l.trim().strip_prefix("northstar ")).filter(|_| ok).map(str::to_string).ok_or_else(|| format!("it says: {t}")) }
-fn busy(s: &Value) -> bool { let n = |k: &str| s.get(k).and_then(Value::as_f64).unwrap_or(0.0) > 0.0; n("busy") || n("answering") || s.get("clip").is_some_and(|c| !c.is_null()) }
+pub fn busy(s: &Value) -> bool { let n = |k: &str| s.get(k).and_then(Value::as_f64).unwrap_or(0.0) > 0.0; n("busy") || n("answering") || s.get("clip").is_some_and(|c| !c.is_null()) }
 
 /// Fetches the signed list, and then the program that it names. Nothing of either is used before it was checked.
 async fn get(door: &Door, net: &Net, o: &Offer, stop: &CancellationToken) -> Result<PathBuf, No> {

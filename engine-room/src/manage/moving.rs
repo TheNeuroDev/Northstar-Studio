@@ -8,7 +8,7 @@
 //! One at a time. It goes on when the page is closed, can be stopped, and says how far it is as live "manage.move". What a crash left half
 //! done is cleared away or offered again at the next start (Engine\manage\move.json).
 use super::{Ask, No, Said, here, lockbox::Key, move_in, move_out, no, own};
-use crate::{Door, access::Caller, data::{Data, Fault, Res, chats, disk_is_full, json as text, now, read_file}, files, log, platform};
+use crate::{Door, access::Caller, data::{Data, Fault, Res, bring::Came, chats, disk_is_full, json as text, now, read_file}, files, log, models::config, platform};
 use axum::{body::Body, http::{HeaderMap, HeaderValue, Method, Response, header}};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use serde_json::{Map, Value, json};
@@ -74,6 +74,18 @@ impl Choice {
             (Value::Object(o), Value::Object(s)) => o.iter().all(|(k, v)| s.get(k).is_some_and(|w| match (v, w) { (Value::String(s), Value::String(_)) => short(s), (Value::Bool(_), Value::Bool(_)) => true, _ => false })),
             _ => false,
         }
+    }
+    /// One that comes from elsewhere: it counts only where nobody has chosen something else.
+    pub fn bring(&self, root: &Path, d: &Data, v: &Value, really: bool, p: &mut move_in::Part) -> Res<()> {
+        let now = match self.now(root, d) { Ok(v) => v, Err(e) => { p.not(format!("{}: {e}", self.label)); return Ok(()); } };
+        if now.as_ref().is_some_and(|n| alike(n, v)) { p.one(Came::Here, 0); return Ok(()); }
+        if !self.untouched(now.as_ref()) { p.not(format!("{}: you have chosen something else on this PC, and that stays.", self.label)); return Ok(()); }
+        if really {
+            if self.file == "memory" { let _ = d.change_memory(self.name, &json!({ "on": v }), false)?; }
+            else if let Err(e) = config::change(root, self.file, |o| { o.insert(self.name.into(), v.clone()); Ok(()) }) { p.not(format!("{}: {e}", self.label)); return Ok(()); }
+        }
+        p.one(Came::New, 0);
+        Ok(())
     }
     pub fn now(&self, root: &Path, d: &Data) -> Res<Option<Value>> {
         if self.file == "memory" { return Ok(d.memory()?.get(self.name).cloned()); }
@@ -179,7 +191,7 @@ impl Write for Disk {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> { wrote(b.len())?; self.0.write(b) }
     fn flush(&mut self) -> io::Result<()> { self.0.flush() }
 }
-fn told(name: &str) -> Option<u64> { if cfg!(debug_assertions) { std::env::var(name).ok()?.parse().ok() } else { None } }
+pub fn told(name: &str) -> Option<u64> { if cfg!(debug_assertions) { std::env::var(name).ok()?.parse().ok() } else { None } }
 pub fn wrote(n: usize) -> io::Result<()> {
     static LEFT: std::sync::OnceLock<Option<Mutex<u64>>> = std::sync::OnceLock::new();
     let Some(Ok(mut left)) = LEFT.get_or_init(|| told("NORTHSTAR_TEST_FULL").map(Mutex::new)).as_ref().map(|l| l.lock()) else { return Ok(()) };
