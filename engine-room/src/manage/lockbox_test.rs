@@ -25,20 +25,14 @@ fn it_comes_out_as_it_went_in() {
     let k = u.key();
     assert!(Unlock::with_key(Cursor::new(lock(b"other", "p")), k).is_err(), "a key is for one file");
 }
-/// The same file, made by another program (Python's hashlib and cryptography): as it is written today, and as the first version wrote it.
+/// The same file, made by another program (Python's hmac and cryptography).
 #[test]
 fn another_programs_file_opens() {
-    for (hex, version) in [("4e534c4f434b0d0a02140000040000000003000102030405060708090a0b0c0d0e0ff979e681ef7a5249db8057794fb999c3f975494df091a81411d0f76a32d419e1", 2), ("4e534c4f434b0d0a0114000003e8000102030405060708090a0b0c0d0e0fe99b0654a71bc14356ea257d061df4723df5bb8fe09b27c42179fdce3aed7562", 1)] {
-        let b: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
-        assert_eq!(b[8], version);
-        assert_eq!(open(&b, "p\u{e4}sswort 1"), Ok(b"hello, Northstar".to_vec()), "{version}");
-        assert_eq!(open(&b, "passwort 1"), Err("Wrong".into()), "{version}");
-        for n in 0..b.len() { assert!(open(&b[..n], "p\u{e4}sswort 1").is_err(), "{version}: cut at {n}"); }
-        // One can't pass for the other.
-        let mut x = b;
-        x[8] = 3 - version;
-        assert!(open(&x, "p\u{e4}sswort 1").is_err());
-    }
+    let hex = "4e534c4f434b0d0a02140000040000000003000102030405060708090a0b0c0d0e0f9133ce31cf8cd68ed6a708741cd8fe817a6f6e2a5ad7071a0318b1f864499ad454a2074510a52c3a0b116717d07601b5";
+    let b: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+    assert_eq!(open(&b, "p\u{e4}sswort 1"), Ok(b"hello, Northstar".to_vec()));
+    assert_eq!(open(&b, "passwort 1"), Err("Wrong".into()));
+    for n in 0..b.len() { assert_eq!(open(&b[..n], "p\u{e4}sswort 1"), Err("Damaged".into()), "cut at {n}"); }
 }
 /// A file that somebody made up may not take all memory, nor hours. Each of these is refused before any work.
 #[test]
@@ -51,9 +45,6 @@ fn a_file_may_not_ask_for_too_much() {
         x[14..18].copy_from_slice(&rounds.to_be_bytes());
         assert_eq!(open(&x, "p"), Err("Damaged".into()), "{memory} {rounds}");
     }
-    let mut old = good;
-    old[8] = 1;
-    for rounds in [0, MOST1 + 1, u32::MAX] { old[10..14].copy_from_slice(&rounds.to_be_bytes()); assert_eq!(open(&old, "p"), Err("Damaged".into()), "{rounds}"); }
     assert!(t.elapsed().as_secs() < 2);
 }
 #[test]
@@ -67,9 +58,9 @@ fn whatever_was_changed_is_noticed() {
     for i in places { let mut x = l.clone(); x[i] ^= 1; assert!(open(&x, "p").is_err(), "byte {i}"); }
     for (i, v) in [(10, 0xff), (12, 9)] { let mut x = l.clone(); x[i] = v; assert!(open(&x, "p").is_err(), "the memory"); }
     let cut = |r: std::ops::Range<usize>| { let mut x = l.clone(); x.drain(r); x };
-    for n in [0, 5, HEAD, HEAD + 5, HEAD + 16, HEAD + step - 1, HEAD + step, HEAD + 2 * step, HEAD + 3 * step, l.len() - 1] { let r = open(&l[..n], "p"); assert!(r.is_err(), "cut at {n}"); if n >= HEAD + step { assert_eq!(r, Err("Damaged".into()), "cut at {n}: that isn't the password"); } }
+    for n in [0, 5, HEAD, HEAD + 5, HEAD + 16, HEAD + step - 1, HEAD + step, HEAD + 2 * step, HEAD + 3 * step, l.len() - 1] { let r = open(&l[..n], "p"); assert_eq!(r, Err("Damaged".into()), "cut at {n}: that isn't the password"); }
     assert!(open(&cut(HEAD + step..HEAD + 2 * step), "p").is_err(), "one is missing");
-    assert_eq!(open(&cut(HEAD..HEAD + step), "p"), Err("Wrong".into()), "the first is missing");
+    assert_eq!(open(&cut(HEAD..HEAD + step), "p"), Err("Damaged".into()), "the first is missing");
     let mut x = l.clone();
     for k in 0..step { x.swap(HEAD + step + k, HEAD + 2 * step + k); }
     assert!(open(&x, "p").is_err(), "two changed places");

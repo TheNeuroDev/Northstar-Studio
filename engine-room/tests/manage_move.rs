@@ -117,24 +117,30 @@ fn numbers(j: &Value, key: &str) -> [u64; 5] { let p = part(j, key); ["n", "new"
 
 const PW: &str = "a long enough one";
 fn secret(mut v: Value) -> Value { if v.get("password").is_none() { v["password"] = PW.into(); } v }
-/// The key of a file, worked out by something that isn't Northstar's own code: Argon2id (or what the head says), then AES-256-GCM piece by piece.
-fn pieces(head: &[u8], password: &str) -> ring::aead::LessSafeKey {
+/// The key of a file, worked out by something that isn't Northstar's own code: Argon2id (or what the head says), then HMAC-SHA256 for the check
+/// and for the key of AES-256-GCM, piece by piece.
+fn pieces(head: &[u8], password: &str) -> ([u8; 16], ring::aead::LessSafeKey) {
     let n = |at: usize| u32::from_be_bytes(head[at..at + 4].try_into().unwrap());
     let mut k = [0u8; 32];
     openssl::kdf::argon2id(None, password.as_bytes(), &head[18..34], None, None, n(14), 1, n(10), &mut k).unwrap();
-    ring::aead::LessSafeKey::new(ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, &k).unwrap())
+    let of = |t: &str| ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &k), t.as_bytes());
+    (of("northstar export: check").as_ref()[..16].try_into().unwrap(), ring::aead::LessSafeKey::new(ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, of("northstar export: pieces").as_ref()).unwrap()))
 }
 fn nonce(n: usize, last: bool) -> ring::aead::Nonce { let mut b = [0u8; 12]; b[3] = last.into(); b[4..].copy_from_slice(&(n as u64).to_be_bytes()); ring::aead::Nonce::assume_unique_for_key(b) }
 fn opened(f: &[u8]) -> Vec<u8> {
     assert!(f.starts_with(b"NSLOCK\r\n\x02\x14"), "every file is encrypted");
-    let (head, rest) = f.split_at(34);
-    let (k, l) = (pieces(head, PW), rest.chunks((1 << 20) + 16).collect::<Vec<_>>());
+    let (head, rest) = f.split_at(50);
+    let (check, k) = pieces(head, PW);
+    assert_eq!(head[34..], check);
+    let (k, l) = (k, rest.chunks((1 << 20) + 16).collect::<Vec<_>>());
     l.iter().enumerate().flat_map(|(n, p)| { let mut b = p.to_vec(); k.open_in_place(nonce(n, n + 1 == l.len()), ring::aead::Aad::from(head), &mut b).unwrap().to_vec() }).collect()
 }
 /// And the other way: what somebody else could make with the same password. One round and little memory, so that the tests don't wait.
 fn closed(z: &[u8]) -> Vec<u8> {
-    let head = [b"NSLOCK\r\n\x02\x14".as_slice(), &8u32.to_be_bytes(), &1u32.to_be_bytes(), b"the tests' salt."].concat();
-    let (k, l) = (pieces(&head, PW), if z.is_empty() { vec![z] } else { z.chunks(1 << 20).collect::<Vec<_>>() });
+    let mut head = [b"NSLOCK\r\n\x02\x14".as_slice(), &8u32.to_be_bytes(), &1u32.to_be_bytes(), b"the tests' salt."].concat();
+    let (check, k) = pieces(&head, PW);
+    head.extend_from_slice(&check);
+    let (k, l) = (k, if z.is_empty() { vec![z] } else { z.chunks(1 << 20).collect::<Vec<_>>() });
     let mut f = head.clone();
     for (n, p) in l.iter().enumerate() { let mut b = p.to_vec(); k.seal_in_place_append_tag(nonce(n, n + 1 == l.len()), ring::aead::Aad::from(&head[..]), &mut b).unwrap(); f.extend_from_slice(&b); }
     f
@@ -274,7 +280,7 @@ async fn everything_of_a_comes_to_b_and_nothing_of_b_changes() {
     // What there is, counted beside.
     let end = Instant::now() + Duration::from_secs(30);
     let g = loop { let g = a.get("/api/v1/manage/move").await; if g["counting"] == false { break g; } assert!(Instant::now() < end); tokio::time::sleep(Duration::from_millis(30)).await; };
-    assert_eq!(g["kinds"].as_array().unwrap().iter().map(|k| (k["key"].as_str().unwrap(), k["n"].as_u64().unwrap())).collect::<Vec<_>>(), [("chats", 12), ("memory", 2), ("settings", 12), ("voices", 2), ("gallery", 3), ("code", 2), ("models", 8)], "{g}");
+    assert_eq!(g["kinds"].as_array().unwrap().iter().map(|k| (k["key"].as_str().unwrap(), k["n"].as_u64().unwrap())).collect::<Vec<_>>(), [("chats", 12), ("memory", 2), ("settings", 12), ("voices", 2), ("gallery", 3), ("code", 2), ("models", 8), ("skills", 0)], "{g}");
     assert_eq!((g["code"][0]["name"].clone(), g["code"][0]["bytes"].clone(), g["models"].as_array().unwrap().iter().find(|m| m["name"] == "extra.gguf").unwrap()["bytes"].clone()), (json!("my game"), json!(40_000 + 11 + 6 + 6), json!(17_000)));
     let p = a.export(json!({ "models": true, "code": true })).await;
     assert_eq!(a.state().await, was, "an export changes nothing");
@@ -599,6 +605,100 @@ async fn a_file_from_another_version_or_from_somebody_else() {
     let j = c.go("in", json!({})).await;
     assert_eq!((part(&j, "voices")["left"].clone(), numbers(&j, "chats")[1], numbers(&j, "gallery")[1]), (json!(["The voice One is damaged in this file."]), 1, 1), "{j}");
     c.tidy();
+}
+/// A file with these things in it, all right by its own list. `lie`: how long the list says that one is.
+fn made_up_file(l: &[(&str, &[u8])], lie: &[(&str, u64)]) -> Vec<u8> {
+    let list: Vec<Value> = l.iter().map(|(n, b)| json!({ "path": n, "bytes": lie.iter().find(|x| x.0 == *n).map_or(b.len() as u64, |x| x.1), "sha256": sha(b) })).collect();
+    let mut z: BTreeMap<String, Vec<u8>> = l.iter().map(|(n, b)| (n.to_string(), b.to_vec())).collect();
+    z.insert("about.json".into(), br#"{"northstar":{"format":1,"version":"1.0.0","made":1}}"#.to_vec());
+    z.entry("manifest.json".into()).or_insert_with(|| json!({ "files": list }).to_string().into_bytes());
+    closed(&pack(&z))
+}
+/// The list of what is in a file says one thing and the file another, or a value is of the right kind and would still do harm.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_would_do_harm() {
+    let bring = async |a: &Pc, b: Vec<u8>| { let f = a.home.join("in.northstar"); put(f.clone(), b); let l = a.go("look", json!({ "path": f })).await; if l["state"] != "looked" { return l; } a.go("in", json!({})).await };
+    // So small a request that no chat can be saved any more.
+    for (file, name, values) in [("northstar.json", "bodyMaxMb", ["0.0001", "1e-300", "0", "2000"]), ("northstar.json", "downloadStallSec", ["0", "1", "5000", "1e6"]), ("search.json", "timeoutSec", ["0", "4", "61", "1e6"]), ("code-settings.json", "loop_reads", ["0", "2.5", "100", "1e6"])] { for v in values {
+        let a = pc(|_, _| {});
+        let j = bring(&a, made_up_file(&[("settings.json", format!(r#"{{"{file}":{{"{name}":{v}}}}}"#).as_bytes())], &[])).await;
+        assert_eq!((numbers(&j, "settings")[1], part(&j, "settings")["left"].as_array().unwrap().len()), (0, 1), "{name} {v}: {j}");
+        assert_eq!(a.post("/gw/chats/save", chat("c_after001", 2)).await.0, 200, "{name} {v}");
+    } }
+    // It says one byte, and is a lot more. Nothing of it is even written.
+    let a = pc(|_, _| {});
+    let j = bring(&a, made_up_file(&[("models/llm/big.gguf", &noise(5, 3 << 20)), ("voices/Long.wav", &noise(6, 4000))], &[("models/llm/big.gguf", 1), ("voices/Long.wav", 3999)])).await;
+    assert_eq!((part(&j, "models")["left"].clone(), part(&j, "voices")["left"].clone()), (json!(["big.gguf is damaged in this file."]), json!(["The voice Long is damaged in this file."])), "{j}");
+    let mut b = pc(|_, _| {});
+    b.again(&[("NORTHSTAR_TEST_FULL", "1000000")]);
+    assert_eq!(part(&bring(&b, made_up_file(&[("models/llm/big.gguf", &noise(5, 3 << 20))], &[("models/llm/big.gguf", 1)])).await, "models")["left"], json!(["big.gguf is damaged in this file."]), "a small disk never notices");
+    b.tidy();
+    // A list that is small in the file and huge in the memory.
+    #[cfg(target_os = "linux")]
+    {
+        let peak = |p: &Child| std::fs::read_to_string(format!("/proc/{}/status", p.id())).unwrap().lines().find_map(|l| l.strip_prefix("VmHWM:")).unwrap().trim().trim_end_matches(" kB").parse::<u64>().unwrap() / 1024;
+        let zeros = |before: &str, after: &str, n: usize| [before.as_bytes(), &b"0,".repeat(n << 19), b"0", after.as_bytes()].concat();
+        for (name, b) in [("manifest.json", zeros("{\"files\":[", "]}", 40)), ("settings.json", zeros("{\"x\":[", "]}", 15)), ("memory.json", zeros("{\"items\":[", "]}", 15)), ("chats/c_zeros001.json", zeros("{\"branches\":[],\"chat\":{\"id\":\"c_zeros001\",\"x\":[", "]}}", 40)), ("gallery/gallery.jsonl", zeros("{\"id\":\"a\",\"x\":[", "]}", 40))] {
+            let a = pc(|_, _| {});
+            let j = bring(&a, made_up_file(&[(name, &b)], &[])).await;
+            assert!(peak(&a.door) < 400, "{name}: {} MB, {j}", peak(&a.door));
+            assert!(if name == "manifest.json" { j["state"] == "failed" } else { j["parts"][0]["left"][0].as_str().unwrap().contains("is damaged in this file") }, "{name}: {j}");
+        }
+    }
+    // A drawing of his own, with the same content as one in the file that could do something.
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg"><use href="#a"/></svg>"##;
+    let a = pc(|_, h| { for d in ["Studio", "Copy/Studio"] { put(h.join(d).join("logo.svg"), svg); } });
+    let g = format!("{}\n", json!({ "id": "zz1", "kind": "image", "created": 1, "file": "logo.svg" }));
+    let j = bring(&a, made_up_file(&[("gallery/gallery.jsonl", g.as_bytes()), ("gallery/files/logo.svg", svg)], &[])).await;
+    assert!(numbers(&j, "gallery")[1] == 0 && ["Studio", "Copy/Studio"].iter().all(|d| a.home.join(d).join("logo.svg").is_file()), "{j}");
+    // How he has Studio's picture models laid out stays, also when the models' own setup comes in.
+    let a = pc(|r, _| r.set("models.json", &json!({ "ui": { "mine": 1 } })));
+    bring(&a, made_up_file(&[("models/image/a.safetensors", &noise(4, 3000)), ("models/image-settings.json", br#"{"ui":{"x":1},"preload":{"diffusion_model":"a.safetensors"}}"#)], &[])).await;
+    let m: Value = serde_json::from_slice(&std::fs::read(a.r.0.join("config/models.json")).unwrap()).unwrap();
+    assert_eq!((&m["ui"], &m["preload"]["diffusion_model"]), (&json!({ "mine": 1 }), &json!("a.safetensors")));
+    // Another file under the same name, between the look and the import. It even has the same password and salt.
+    let (a, one) = (pc(|_, _| {}), |id: &str| { let c = json!({ "chat": chat(id, 1), "branches": [] }).to_string(); made_up_file(&[(&format!("chats/{id}.json"), c.as_bytes())], &[]) });
+    let f = a.home.join("in.northstar");
+    put(f.clone(), one("c_first001"));
+    assert_eq!(a.go("look", json!({ "path": f })).await["state"], "looked");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    put(f.clone(), one("c_other001"));
+    let j = a.go("in", json!({})).await;
+    assert_eq!((&j["state"], &j["error"]), (&json!("failed"), &json!("The file has changed since it was opened. Select it again.")));
+    assert!(a.get("/gw/chats").await["chats"].as_array().unwrap().is_empty());
+    // Cut off anywhere, with the right password: it says so, and never asks for the password again.
+    let whole = made_up_file(&[("voices/A.wav", &noise(3, 3 << 20))], &[]);
+    for end in [35, 50, 1000, (1 << 20) + 50, whole.len() - 1] {
+        std::fs::write(&f, &whole[..end]).unwrap();
+        let j = a.go("look", json!({ "path": f })).await;
+        assert!(j["state"] == "failed" && j["error"].as_str().unwrap().contains("damaged or incomplete"), "{end}: {j}");
+    }
+}
+/// A phone that loses its network in the middle of an upload.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upload_that_sends_nothing_any_more() {
+    let mut a = pc(|_, _| {});
+    a.again(&[("NORTHSTAR_TEST_QUIET", "3")]);
+    let begin = |a: &Pc| {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", a.port)).unwrap();
+        write!(s, "POST /api/v1/manage/move/upload?name=a.northstar HTTP/1.1\r\nHost: 127.0.0.1:{0}\r\nOrigin: http://127.0.0.1:{0}\r\nContent-Length: 100000000\r\n\r\n{1}", a.port, "x".repeat(1000)).unwrap();
+        s
+    };
+    let running = async |a: &Pc| { let end = Instant::now() + Duration::from_secs(5); while a.job().await["state"] != "running" { assert!(Instant::now() < end); tokio::time::sleep(Duration::from_millis(20)).await; } };
+    let over = async |a: &Pc| { let t = Instant::now(); while a.job().await["state"] == "running" { assert!(t.elapsed() < Duration::from_secs(8), "it never ends"); tokio::time::sleep(Duration::from_millis(20)).await; } (t.elapsed(), a.job().await) };
+    let s = begin(&a);
+    running(&a).await;
+    a.post("/api/v1/manage/move/stop", json!({})).await;
+    let (t, j) = over(&a).await;
+    assert!(t < Duration::from_secs(2) && j["state"] == "stopped", "{t:?} {j}");
+    a.export(json!({})).await;
+    // And by itself, when nobody presses anything.
+    let s2 = begin(&a);
+    running(&a).await;
+    let (t, j) = over(&a).await;
+    assert!(t > Duration::from_secs(1) && j["state"] == "failed" && j["error"] == "Connection lost during the transfer. Select the file again.", "{t:?} {j}");
+    a.tidy();
+    drop((s, s2));
 }
 /// Chats are saved the whole time while the file is made: each in it is one that was once there, whole, and no save has to wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

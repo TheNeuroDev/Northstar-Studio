@@ -42,6 +42,12 @@ const PORTABLE: [(&str, &str, &str, &str); 38] = [
     ("search.json", "idleStopMin", "Private web search: idle timeout", "15"), ("search.json", "timeoutSec", "Private web search: request timeout", "20"), ("search.json", "perMinute", "Private web search: searches per minute", "10"),
     ("electricity.json", "edited", "Electricity price entered manually", "false"),
 ];
+/// The lowest and the highest number of each setting, and whether it is a whole one: what today's gateway and the programs take (llm-config.ps1,
+/// fetch, energy.ps1). With less of some of them a part of Northstar stops working, and nobody would look for the cause in an import.
+const SPAN: [(&str, f64, f64, bool); 12] = [
+    ("bodyMaxMb", 16.0, 1024.0, false), ("importMaxMb", 16.0, 100_000.0, false), ("downloadStallSec", 10.0, 3600.0, false), ("idleMinutes", 0.0, 1440.0, false), ("loop_reads", 1.0, 99.0, true), ("loop_compactions", 1.0, 99.0, true), ("mcp_share", 0.0, 100.0, true),
+    ("price_c", 0.0, 200.0, false), ("chatPages", 0.0, 5.0, true), ("idleStopMin", 1.0, 240.0, true), ("timeoutSec", 5.0, 60.0, true), ("perMinute", 1.0, 60.0, true),
+];
 pub struct Choice { pub file: &'static str, pub name: &'static str, pub label: &'static str, start: Value }
 pub fn portable() -> impl Iterator<Item = Choice> { PORTABLE.iter().map(|(file, name, label, start)| Choice { file, name, label, start: serde_json::from_str(start).unwrap_or_default() }) }
 /// 25, 25.0 and 2.5e1 are the same.
@@ -68,8 +74,7 @@ impl Choice {
         fn short(s: &str) -> bool { s.chars().count() <= 100 && !s.contains(['\\', '/']) && !s.contains("..") && !s.chars().any(char::is_control) }
         match (v, &self.start) {
             (Value::Bool(_), Value::Bool(_)) => true,
-            // How much one request may send into the memory (64 MB) is no place for a million.
-            (Value::Number(n), Value::Number(_)) => n.as_f64().is_some_and(|n| (0.0..=if self.name == "bodyMaxMb" { 1024.0 } else { 1e6 }).contains(&n)),
+            (Value::Number(n), Value::Number(_)) => n.as_f64().is_some_and(|n| SPAN.iter().any(|(k, low, high, whole)| *k == self.name && (*low..=*high).contains(&n) && (!whole || n.fract() == 0.0))),
             (Value::String(s), Value::String(_)) => short(s),
             (Value::Array(l), Value::Array(_)) => l.len() <= 50 && l.iter().all(|s| s.as_str().is_some_and(short)),
             (Value::Object(o), Value::Object(s)) => o.iter().all(|(k, v)| s.get(k).is_some_and(|w| match (v, w) { (Value::String(s), Value::String(_)) => short(s), (Value::Bool(_), Value::Bool(_)) => true, _ => false })),
@@ -133,7 +138,13 @@ struct Sizes { at: Option<Instant>, v: Value, counting: bool }
 /// The file that somebody wants to take in.
 #[derive(Clone)]
 pub struct Looked { pub file: PathBuf, pub name: String, /// It was brought here for this, so it goes when it is done.
-    pub ours: bool, pub key: Option<Key> }
+    pub ours: bool, pub key: Option<Key>, /// How long it was and when it was written: what comes in is what was shown.
+    was: Option<(u64, std::time::SystemTime)> }
+impl Looked {
+    pub fn new(file: PathBuf, name: String, ours: bool) -> Looked { let was = stamp(&file); Looked { file, name, ours, key: None, was } }
+    pub fn changed(&self) -> bool { self.was.is_none() || stamp(&self.file) != self.was }
+}
+fn stamp(p: &Path) -> Option<(u64, std::time::SystemTime)> { let m = std::fs::metadata(p).ok()?; Some((m.len(), m.modified().ok()?)) }
 
 pub struct Work { pub door: Arc<Door>, what: &'static str, stop: AtomicBool, done: AtomicU64, total: AtomicU64, said: Mutex<(String, Instant)>, _awake: Option<platform::Awake> }
 impl Work {
@@ -239,7 +250,7 @@ pub fn tidy(door: &Arc<Door>) {
         "in" if file.is_file() => {
             let name = text::text(going.get("name")).to_string();
             now = json!({ "do": "in", "state": "cut", "name": name, "text": format!("Northstar was closed while importing {name}. Items imported so far are complete. The import can continue.") });
-            if let Ok(mut l) = door.manage.moving.looked.lock() { *l = Some(Looked { file: file.clone(), name, ours: going.get("ours") == Some(&Value::Bool(true)), key: None }); }
+            if let Ok(mut l) = door.manage.moving.looked.lock() { *l = Some(Looked::new(file.clone(), name, going.get("ours") == Some(&Value::Bool(true)))); }
             keep = Some(file);
         }
         _ => {}

@@ -10,7 +10,7 @@ use axum::{body::Body, http::{Request, Response}};
 use http_body_util::BodyExt;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::{BTreeMap, HashMap, HashSet}, io::{Read, Seek, SeekFrom}, path::{Path, PathBuf}, sync::Arc};
+use std::{collections::{BTreeMap, HashMap, HashSet}, io::{Read, Seek, SeekFrom}, path::{Path, PathBuf}, sync::Arc, time::{Duration, Instant}};
 use tokio::io::AsyncWriteExt;
 
 const NEWER: &str = "This file was made by a newer version of Northstar. Update Northstar on this PC, then import it again.";
@@ -55,18 +55,34 @@ pub fn check(p: &Path, password: &str) -> Res<Value> {
     let mut z = match open(p, Pass::Word(password))? { Open::It(z, _) => z, Open::Not(_, e) => return Err(Fault(format!("the file that was made can't be opened again: {e}"))), Open::Password => return Err(Fault("the file that was made has a password that nobody gave".into())) };
     let v = about(&mut z).map_err(|e| Fault(format!("the file that was made can't be read again: {}", e.1)))?;
     let list = list(&mut z)?;
-    if list.iter().any(|(_, f)| z.entries.get(f.at).is_none_or(|e| e.bytes != f.bytes)) { return Err(Fault("the file that was made isn't whole".into())); }
+    if list.values().any(|f| f.at == NOWHERE) { return Err(Fault("the file that was made isn't whole".into())); }
     Ok(v)
+}
+/// How many values one text may hold, once it is taken apart. Each takes a hundred bytes of memory and only two in the text, so a small file could
+/// fill all of it. No chat and no setting of anybody comes near.
+const VALUES: usize = 1_000_000;
+/// The text as a value. None: it can't be read, or there is more in it than `most`, which is counted before anything is taken apart.
+fn parsed(b: &[u8], most: usize) -> Option<(Value, bool)> {
+    let (mut n, mut inside, mut skip) = (0usize, false, false);
+    for c in b {
+        if skip { skip = false; continue; }
+        match c { b'"' => inside = !inside, b'\\' if inside => skip = true, b',' | b'[' | b'{' | b':' if !inside => { n += 1; if n > most { return None; } } _ => {} }
+    }
+    text::read(b)
 }
 pub struct There { pub at: usize, pub bytes: u64, pub sha256: String }
 /// Every file that was whole when it was put in, by its name.
 fn list(z: &mut Zip) -> Res<HashMap<String, There>> {
-    let v = z.find("manifest.json").map(|i| z.json(i, LIST)).transpose()?.unwrap_or_default();
+    let b = z.find("manifest.json").map(|i| Reader::whole(z, i, LIST)).transpose()?.unwrap_or_default();
+    // Each file in it is one thing with three values. A list of a million zeros is none of ours.
+    let v = parsed(&b, 1000 + 8 * z.entries.len()).unwrap_or_default().0;
     let at: HashMap<String, usize> = z.entries.iter().enumerate().map(|(i, e)| (e.name.clone(), i)).collect();
     let l = v.get("files").and_then(Value::as_array).ok_or_else(|| Fault("its list of files is missing".into()))?;
-    // One that the list names and that isn't there is found out where it is wanted.
-    Ok(l.iter().filter_map(|f| { let n = text::text(f.get("path")); Some((n.to_string(), There { at: *at.get(n)?, bytes: f.get("bytes")?.as_u64()?, sha256: text::text(f.get("sha256")).into() })) }).collect())
+    // One that the list names and that isn't there is found out where it is wanted. So is one that isn't as long as the list says: it has no place
+    // to be read from (NOWHERE), so nothing of it is ever written. It could be a thousand times as long.
+    Ok(l.iter().filter_map(|f| { let (n, bytes) = (text::text(f.get("path")), f.get("bytes")?.as_u64()?); let i = *at.get(n)?; Some((n.to_string(), There { at: if z.entries.get(i).is_some_and(|e| e.bytes == bytes) { i } else { NOWHERE }, bytes, sha256: text::text(f.get("sha256")).into() })) }).collect())
 }
+const NOWHERE: usize = usize::MAX;
 
 /* ---------------- one kind after the other ---------------- */
 /// What became of everything of one kind.
@@ -118,7 +134,7 @@ impl In<'_> {
         let b = self.zip.whole(t.at, most).ok()?;
         (crate::sha256_hex(&b) == t.sha256).then_some(b)
     }
-    fn json(&mut self, name: &str, most: u64) -> Option<Value> { text::read(&self.text(name, most)?).filter(|v| !v.1).map(|v| v.0) }
+    fn json(&mut self, name: &str, most: u64) -> Option<Value> { parsed(&self.text(name, most)?, VALUES).filter(|v| !v.1).map(|v| v.0) }
     /// Writes one file beside its place, holds it against the list, and gives it its name. False: it is damaged, and nothing was left behind.
     fn file(&mut self, name: &str, beside: &Path, to: &Path) -> Res<bool> {
         let Some(t) = self.list.get(name) else { return Ok(false) };
@@ -222,7 +238,7 @@ impl In<'_> {
         // An entry got another number here when its own was taken: what was made from it follows.
         let mut other: HashMap<String, String> = HashMap::new();
         for l in b.split(|c| *c == b'\n').filter(|l| !l.is_empty()) {
-            let Some((mut v @ Value::Object(_), _)) = text::read(l) else { p.not(format!("An entry of the gallery {DAMAGED}.")); continue };
+            let Some((mut v @ Value::Object(_), _)) = parsed(l, VALUES) else { p.not(format!("An entry of the gallery {DAMAGED}.")); continue };
             let id = gallery::id(&v);
             let mark = gallery::hash(&v);
             // The same number made at the same moment is the same thing, whatever its files are called here.
@@ -269,9 +285,10 @@ impl In<'_> {
             if used.contains(&new.to_lowercase()) { continue; }
             let Some(to) = files::inside(&base, &new) else { return Ok(None) };
             let Some(t) = self.list.get(&name) else { return Ok(None) };
-            if to.exists() { if !same(&to, t) { continue; } self.w.step(t.bytes)?; } else if !self.file(&name, &nest(&base).join("file"), &to)? { return Ok(None); }
-            // Drawings are text, and could do something when they are opened.
-            if new.to_lowercase().ends_with(".svg") && std::fs::read(&to).is_ok_and(|b| lively(&String::from_utf8_lossy(&b))) { let _ = std::fs::remove_file(&to); return Ok(None); }
+            let was = to.exists();
+            if was { if !same(&to, t) { continue; } self.w.step(t.bytes)?; } else if !self.file(&name, &nest(&base).join("file"), &to)? { return Ok(None); }
+            // Drawings are text, and could do something when they are opened. One that was there before is not this import's to remove.
+            if new.to_lowercase().ends_with(".svg") && std::fs::read(&to).is_ok_and(|b| lively(&String::from_utf8_lossy(&b))) { if !was { let _ = std::fs::remove_file(&to); } return Ok(None); }
             used.insert(new.to_lowercase());
             return Ok(Some(new));
         }
@@ -425,7 +442,8 @@ impl In<'_> {
             _ => {}
         } }
         if !o.contains_key("profiles") && !o.contains_key("preload") { return Ok(()); }
-        config::change(&self.root, "models.json", |n| { n.extend(o); Ok(()) }).map_err(Fault)
+        // What was chosen for Studio's page on this PC stays.
+        config::change(&self.root, "models.json", |n| { if n.get("ui").and_then(Value::as_object).is_some_and(|u| !u.is_empty()) { o.remove("ui"); } n.extend(o); Ok(()) }).map_err(Fault)
     }
 }
 fn short(t: &str) -> String { let s: String = t.chars().filter(|c| !c.is_control()).take(60).collect(); if t.chars().count() > 60 { format!("{s}\u{2026}") } else { s } }
@@ -459,6 +477,7 @@ pub fn told(parts: &Parts) -> Vec<Value> { KINDS.iter().filter_map(|(k, _)| part
 fn prepare<'a>(w: &'a Work, l: &Looked, really: bool) -> Result<(In<'a>, Value), Value> {
     let not = |t: &str, more: String| json!({ "do": "in", "state": "failed", "name": l.name, "error": t, "details": more });
     let fault = |e: Fault| w.failed(&e, "The file could not be read.", "No data was changed.");
+    if l.changed() { return Err(not("The file has changed since it was opened. Select it again.", String::new())); }
     let pass = l.key.clone().map_or(Pass::None, Pass::Key);
     let mut zip = match open(&l.file, pass).map_err(fault)? { Open::It(z, _) => z, Open::Not(t, more) => return Err(not(t, more)), Open::Password => return Err(json!({ "do": "in", "state": "password", "name": l.name })) };
     let v = about(&mut zip).map_err(|(t, more)| not(t, more))?;
@@ -494,7 +513,8 @@ pub async fn look(door: &Arc<Door>, ask: &Ask<'_>, here: bool) -> Said {
         if !here { return Err(no(403, "A file path can be entered only on the PC that runs Northstar. Select the file instead.")); }
         let p = PathBuf::from(&path);
         if !p.is_absolute() || !tokio::fs::metadata(&p).await.is_ok_and(|m| m.is_file()) { return Err(no(404, "File not found. Enter the full path, including the drive, for example D:\\.")); }
-        Looked { name: p.file_name().unwrap_or_default().to_string_lossy().into_owned(), file: p, ours: false, key: None }
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        Looked::new(p, name, false)
     };
     let w = Work::begin(door, "in", "Opening the file")?;
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -507,7 +527,8 @@ pub async fn look(door: &Arc<Door>, ask: &Ask<'_>, here: bool) -> Said {
                 Ok(Open::It(_, k)) => l.key = Some(k),
                 // The password is right, and what it opened is damaged or something else: asked for a password again, nobody would find that out.
                 Ok(Open::Not(t, more)) => { let _ = tx.send(Ok(json!({ "ok": true }))); w.end(json!({ "do": "in", "state": "failed", "name": l.name, "error": t, "details": more })); return; }
-                _ => {} // told by the look itself
+                Ok(Open::Password) => {} // told by the look itself
+                Err(e) => { let _ = tx.send(Ok(json!({ "ok": true }))); w.end(w.failed(&e, "The file could not be read.", "No data was changed.")); return; }
             }
         }
         if let Ok(mut n) = w.door.manage.moving.looked.lock() && let Some(was) = n.replace(l.clone()) && was.ours && was.file != l.file { let _ = std::fs::remove_file(was.file); }
@@ -578,9 +599,20 @@ pub async fn upload(door: &Arc<Door>, who: &Caller, req: Request<Body>) -> Respo
         Err(((c, t), w)) => {
             if let Some(w) = w { w.end(if t == STOPPED { json!({ "do": "in", "state": "stopped", "text": "Stopped. No data was changed." }) } else { json!({ "do": "in", "state": "failed", "name": name, "error": t }) }); }
             // The rest is still on its way. Unread, it would break the connection before the page has the reason.
-            tokio::spawn(async move { while let Some(Ok(_)) = body.frame().await {} });
+            tokio::spawn(async move { while let Ok(Some(Ok(_))) = tokio::time::timeout(quiet(), body.frame()).await {} });
             files::problem(c, &t)
         }
+    }
+}
+/// So long may an upload send nothing: a phone that loses its network says nothing about it, and this PC would stay awake for it.
+fn quiet() -> Duration { Duration::from_secs(moving::told("NORTHSTAR_TEST_QUIET").unwrap_or(60)) }
+/// The next piece of an upload. Stop is heard also while nothing comes.
+async fn next(w: &Work, body: &mut Body) -> std::io::Result<Option<Result<hyper::body::Frame<axum::body::Bytes>, axum::Error>>> {
+    let since = Instant::now();
+    loop {
+        if let Ok(b) = tokio::time::timeout(Duration::from_millis(300), body.frame()).await { return Ok(b); }
+        w.step(0)?;
+        if since.elapsed() > quiet() { return Ok(Some(Err(axum::Error::new(std::io::Error::other("nothing came any more"))))); }
     }
 }
 async fn bring(w: &Arc<Work>, body: &mut Body, name: &str, says: u64) -> Result<(), No> {
@@ -595,7 +627,7 @@ async fn bring(w: &Arc<Work>, body: &mut Body, name: &str, says: u64) -> Result<
     let r = async {
         let mut f = tokio::io::BufWriter::with_capacity(4 << 20, tokio::fs::File::create(&part).await.map_err(e)?);
         let mut n = 0u64;
-        while let Some(b) = body.frame().await {
+        while let Some(b) = next(w, body).await.map_err(e)? {
             let Ok(b) = b.map_err(|_| no(400, "Connection lost during the transfer. Select the file again."))?.into_data() else { continue };
             n += b.len() as u64;
             if n > free { return Err(no(507, "Insufficient disk space on this PC for this file.")); }
@@ -610,7 +642,7 @@ async fn bring(w: &Arc<Work>, body: &mut Body, name: &str, says: u64) -> Result<
         tokio::fs::rename(&part, &to).await.map_err(e)
     }.await;
     if let Err(e) = r { let _ = tokio::fs::remove_file(&part).await; return Err(e); }
-    let l = Looked { file: to, name: name.into(), ours: true, key: None };
+    let l = Looked::new(to, name.into(), true);
     let w = w.clone();
     tokio::task::spawn_blocking(move || {
         if let Ok(mut n) = w.door.manage.moving.looked.lock() && let Some(was) = n.replace(l.clone()) && was.ours { let _ = std::fs::remove_file(was.file); }
