@@ -230,7 +230,7 @@ async fn a_file_that_is_brought_is_looked_at_first() {
         m.site.put(&format!("/models.example/{n}.safetensors"), Made::of(&st(&["double_blocks.0.img_attn.qkv.weight"], more)));
         let (_, a) = m.post("/gw/models/download", json!({ "kind": "llm", "url": format!("https://models.example/{n}.safetensors"), "use": ["chat"] })).await;
         let d = m.state(a["id"].as_str().unwrap(), "failed").await;
-        assert!(d["why"].as_str().unwrap().contains("This is a picture model") && m.file(&format!("models/{n}.safetensors")).is_none(), "{d}");
+        assert!(d["why"].as_str().unwrap().contains("This is an image model") && m.file(&format!("models/{n}.safetensors")).is_none(), "{d}");
     }
     // What the page of its maker says of a model stays with the file.
     for (repo, l) in [("somebody/Thing-9B-Uncensored-GGUF", "uncensored"), ("unsloth/Thing-9B-GGUF", "censored"), ("somebody/Thing-9B-GGUF", "")] {
